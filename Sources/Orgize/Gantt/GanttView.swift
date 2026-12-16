@@ -59,6 +59,8 @@ struct GanttView: View {
                     .frame(height: Self.headerHeight)
                     .clipped()
             }
+            // The vertical Divider would otherwise grow the row: keep the header hugging its two lines.
+            .frame(height: Self.headerHeight)
             Divider()
             ScrollView(.vertical) {
                 HStack(alignment: .top, spacing: 0) {

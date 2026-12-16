@@ -5,7 +5,7 @@ import OrgizeCore
 struct AddToOrgizeIntent: AppIntent {
     static let title: LocalizedStringResource = "Zu Orgize hinzufügen"
     static let description = IntentDescription("Legt Text als Notiz im Orgize-Eingang ab. Aufgaben darin werden als Knoten vorgeschlagen.")
-    static let openAppWhenRun = false
+    static let openAppWhenRun = true
 
     @Parameter(title: "Text")
     var text: String

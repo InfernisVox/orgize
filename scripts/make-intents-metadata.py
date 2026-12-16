@@ -36,7 +36,7 @@ action = {
     "mangledTypeNameByBundleIdentifier": {},
     "mangledTypeNameByBundleIdentifierV2": {},
     "mangledTypeNameV2": "6Orgize17AddToOrgizeIntentV",
-    "openAppWhenRun": False,
+    "openAppWhenRun": True,
     "outputFlags": 0,
     "parameters": [{
         "capabilities": 0,

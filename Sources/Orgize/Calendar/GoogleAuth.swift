@@ -83,7 +83,14 @@ enum Keychain {
     static let service = "de.orgize.google"
     static let shareService = "de.orgize.share"
 
+    /// Every Keychain read can raise a macOS prompt (the app is only ad-hoc signed, so the "always allow" choice
+    /// does not survive an update). Each secret is therefore read at most once per launch and kept in memory.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: String?] = [:]
+
     static func set(_ value: String?, for account: String, service: String = Keychain.service) {
+        lock.lock(); defer { lock.unlock() }
+        cache["\(service)/\(account)"] = .some(value)
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrService as String: service,
                                    kSecAttrAccount as String: account]
@@ -97,14 +104,19 @@ enum Keychain {
     }
 
     static func get(_ account: String, service: String = Keychain.service) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        let key = "\(service)/\(account)"
+        if let hit = cache[key] { return hit }
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: service,
                                 kSecAttrAccount as String: account,
                                 kSecReturnData as String: true,
                                 kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        var value: String?
+        if SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data { value = String(data: d, encoding: .utf8) }
+        cache[key] = .some(value)
+        return value
     }
 }
 

@@ -8,7 +8,7 @@ struct AddTaskIntent: AppIntent {
     static let title: LocalizedStringResource = "Aufgabe in Orgize anlegen"
     static let description = IntentDescription(
         "Diktierte Aufgabe: Orgize nimmt Titel, Termin, Priorität, Personen, Projekt und Subtasks heraus und legt sie an.")
-    static let openAppWhenRun = false
+    static let openAppWhenRun = true
 
     @Parameter(title: "Aufgabe", requestValueDialog: "Was soll ich in Orgize eintragen?")
     var text: String
@@ -101,7 +101,7 @@ enum VoiceTaskAI {
 struct QuickTaskIntent: AppIntent {
     static let title: LocalizedStringResource = "Aufgabe"
     static let description = IntentDescription("Aufgabe direkt eintippen: „Folien machen bis Fr !! mit Anna #Uni“. Termin, Wichtigkeit, Personen und Projekt werden herausgelesen.")
-    static let openAppWhenRun = false
+    static let openAppWhenRun = true
 
     @Parameter(title: "Aufgabe", requestValueDialog: "Welche Aufgabe? (z. B. „Folien machen bis Fr !! mit Anna #Uni“)")
     var text: String

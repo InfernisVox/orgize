@@ -179,7 +179,12 @@ public enum RecipeParser {
         var rest = line.trimmingCharacters(in: .whitespaces)
         var amount: Double?
         let fractions: [Character: Double] = ["½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1.0 / 3, "⅔": 2.0 / 3]
-        if let r = rest.range(of: #"^(\d+)\s*/\s*(\d+)"#, options: .regularExpression) {
+        if let r = rest.range(of: #"^\d+\s+\d+\s*/\s*\d+"#, options: .regularExpression) {
+            // Mixed number "1 1/2"
+            let parts = rest[r].split(whereSeparator: { $0 == " " || $0 == "/" }).compactMap { Double($0) }
+            if parts.count == 3 { amount = parts[0] + parts[1] / max(parts[2], 1) }
+            rest = String(rest[r.upperBound...])
+        } else if let r = rest.range(of: #"^(\d+)\s*/\s*(\d+)"#, options: .regularExpression) {
             let parts = rest[r].split(separator: "/").map { Double($0.trimmingCharacters(in: .whitespaces)) ?? 1 }
             amount = parts[0] / max(parts[1], 1)
             rest = String(rest[r.upperBound...])

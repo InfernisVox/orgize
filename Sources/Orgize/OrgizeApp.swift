@@ -28,6 +28,11 @@ struct OrgizeApp: App {
         AppDelegate.cookShare = cookShare
         AppDelegate.store = store
         AppDelegate.reminders = reminders
+        // Metric units and step links for all recipes right at launch, not only when the recipe page opens.
+        if !CommandLine.arguments.contains("--render-previews") {
+            store.structureRecipes()
+            store.seedColorNames()
+        }
     }
 
     var body: some Scene {

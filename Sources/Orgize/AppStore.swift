@@ -446,7 +446,11 @@ final class AppStore {
     func structureRecipes() {
         var any = false
         // German recipes: metric units right away (translated ones get it during translation).
-        for i in data.recipes.indices where data.recipes[i].metric == nil && data.recipes[i].translatedFrom == nil
+        // Translated by an older version: metric again from the original lines, German names kept.
+        for i in data.recipes.indices where (data.recipes[i].metric ?? 0) < RecipeMetric.version && data.recipes[i].translatedFrom != nil {
+            data.recipes[i] = RecipeMetric.repairTranslated(data.recipes[i]); data.recipes[i].structured = nil; any = true
+        }
+        for i in data.recipes.indices where (data.recipes[i].metric ?? 0) < RecipeMetric.version && data.recipes[i].translatedFrom == nil
             && (!data.translateRecipes || RecipeTranslator.foreignLanguage(data.recipes[i]) == nil) {
             data.recipes[i] = RecipeMetric.apply(data.recipes[i]); data.recipes[i].structured = nil; any = true
         }
@@ -454,6 +458,15 @@ final class AppStore {
             data.recipes[i] = RecipeStructure.apply(data.recipes[i]); any = true
         }
         if any { changed(tasks: false) }
+    }
+
+    /// Names from the user's Google Calendar (Google does not hand them to other apps), matched by hue once.
+    /// Editable in Settings → Kalender → Namen der Farben.
+    func seedColorNames() {
+        guard data.colorNames.isEmpty, !UserDefaults.standard.bool(forKey: "colorNames.seeded") else { return }
+        UserDefaults.standard.set(true, forKey: "colorNames.seeded")
+        data.colorNames = ["11": "Master", "6": "Arbeit", "2": "Leigh", "1": "Uni Work", "3": "Events"]
+        changed(tasks: false)
     }
 
     func setTranslateRecipes(_ on: Bool) { data.translateRecipes = on; changed(tasks: false) }

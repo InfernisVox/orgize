@@ -75,6 +75,7 @@ struct AutoTranslateRecipes: ViewModifier {
     @Environment(AppStore.self) private var store
     @ViewState private var config: TranslationSession.Configuration?
     @ViewState private var source: Locale.Language?
+    @ViewState private var failed: Set<UUID> = []
 
     func body(content: Content) -> some View {
         content
@@ -83,12 +84,13 @@ struct AutoTranslateRecipes: ViewModifier {
             .translationTask(config) { session in
                 guard let lang = source else { return }
                 let id = lang.minimalIdentifier
-                for r in store.data.recipes {
-                    if RecipeTranslator.foreignLanguage(r)?.minimalIdentifier == id {
-                        if let t = try? await RecipeTranslator.translate(r, with: session, from: lang) { store.replaceRecipe(t) }
-                    } else if r.metric == nil, let from = r.translatedFrom,
-                              Locale.Language(identifier: from).minimalIdentifier == id {
-                        if let t = try? await RecipeTranslator.translate(r, with: session, from: lang, stepsToo: false) { store.replaceRecipe(t) }
+                for r in store.data.recipes where RecipeTranslator.foreignLanguage(r)?.minimalIdentifier == id {
+                    if let t = try? await RecipeTranslator.translate(r, with: session, from: lang) {
+                        store.replaceRecipe(t)
+                    } else {
+                        // Not translatable now (language not downloaded, error): at least metric, and no retry loop.
+                        failed.insert(r.id)
+                        store.replaceRecipe(RecipeStructure.apply(RecipeMetric.apply(r)))
                     }
                 }
                 config = nil
@@ -99,9 +101,7 @@ struct AutoTranslateRecipes: ViewModifier {
 
     private func next() {
         guard config == nil, store.data.translateRecipes else { return }
-        // New recipes in another language, or ones an older version translated with broken units.
-        let lang = store.data.recipes.lazy.compactMap({ RecipeTranslator.foreignLanguage($0) }).first
-            ?? store.data.recipes.lazy.filter { $0.metric == nil }.compactMap { $0.translatedFrom.map { Locale.Language(identifier: $0) } }.first
+        let lang = store.data.recipes.lazy.filter { !failed.contains($0.id) }.compactMap({ RecipeTranslator.foreignLanguage($0) }).first
         guard let lang else { return }
         source = lang
         config = TranslationSession.Configuration(source: lang, target: Locale.Language(identifier: "de"))

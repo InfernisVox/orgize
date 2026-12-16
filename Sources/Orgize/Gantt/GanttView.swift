@@ -27,6 +27,9 @@ struct GanttView: View {
     static let rowHeight: CGFloat = 36
     static let headerHeight: CGFloat = 44
     static let leftWidth: CGFloat = 272
+    @AppStorage("width.ganttTasks") private var storedLeftW: Double = 272
+    @ViewState private var dragBase: CGFloat?
+    private var leftW: CGFloat { CGFloat(storedLeftW) }
 
     struct BarDrag: Equatable {
         enum Mode { case move, resizeEnd, create }
@@ -53,8 +56,18 @@ struct GanttView: View {
                     Spacer()
                 }
                 .padding(.horizontal, Theme.l)
-                .frame(width: Self.leftWidth, height: Self.headerHeight)
-                Divider()
+                .frame(width: leftW, height: Self.headerHeight)
+                // Drag the line to widen or narrow the task column; double-click resets it.
+                Rectangle().fill(Theme.border).frame(width: 1)
+                    .overlay(Color.clear.frame(width: 9).contentShape(Rectangle())
+                        .onHover { $0 ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
+                        .gesture(DragGesture(minimumDistance: 1)
+                            .onChanged { v in
+                                if dragBase == nil { dragBase = leftW }
+                                storedLeftW = min(max(Double((dragBase ?? leftW) + v.translation.width), 180), 560)
+                            }
+                            .onEnded { _ in dragBase = nil })
+                        .onTapGesture(count: 2) { storedLeftW = Double(Self.leftWidth) })
                 GanttHeader(start: range.start, days: totalDays, dayW: dayW, scrollX: scrollX)
                     .frame(height: Self.headerHeight)
                     .clipped()
@@ -65,11 +78,11 @@ struct GanttView: View {
             ScrollView(.vertical) {
                 HStack(alignment: .top, spacing: 0) {
                     leftColumn(rows, planner: planner)
-                        .frame(width: Self.leftWidth)
+                        .frame(width: leftW)
                     Divider()
                     ScrollView(.horizontal) {
                         GanttCanvas(rows: rows, planner: planner, start: range.start, days: totalDays, dayW: dayW,
-                                    selection: store.selection, preview: preview, projectColors: projectColors)
+                                    selection: store.selection, preview: preview, projectColors: projectColors, taskColors: taskColors)
                             .frame(width: width, height: max(CGFloat(rows.count) * Self.rowHeight, 200))
                             .contentShape(Rectangle())
                             .gesture(barDrag(rows: rows, planner: planner, start: range.start, dayW: dayW))
@@ -119,6 +132,20 @@ struct GanttView: View {
         }
         .padding(.horizontal, Theme.l)
         .frame(height: 48)
+    }
+
+    private var taskColors: [UUID: Color] {
+        var out: [UUID: Color] = [:]
+        for t in store.data.tasks where t.googleColorID != nil || t.parentID != nil {
+            // Only own or parent colours here; plain project colours stay with `projectColors`.
+            var cur: TaskItem? = t
+            var n = 0
+            while let c = cur, n < 20 {
+                if let id = c.googleColorID { out[t.id] = Color(hex: GoogleEventColor.byID(id).hex); break }
+                cur = c.parentID.flatMap { p in store.task(p) }; n += 1
+            }
+        }
+        return out
     }
 
     private var projectColors: [UUID: Color]? {
@@ -462,6 +489,8 @@ struct GanttCanvas: View {
     let preview: GanttView.BarDrag?
     /// Overview mode: bars take the project colour.
     var projectColors: [UUID: Color]? = nil
+    /// Tasks with their own (or inherited) Google colour.
+    var taskColors: [UUID: Color] = [:]
 
     var body: some View {
         Canvas { ctx, size in
@@ -545,7 +574,9 @@ struct GanttCanvas: View {
                 case .task(let t, let depth, let hasChildren):
                     guard let r = rect(for: t) else { continue }
                     var color = Palette.color(kind: t.kind, depth: depth, hasChildren: hasChildren)
-                    if let pc = projectColors, let pid = t.projectID, let c = pc[pid], !t.kind.isMarker, t.kind != .deadline {
+                    if let own = taskColors[t.id], !t.kind.isMarker, t.kind != .deadline {
+                        color = depth == 0 ? own : own.opacity(depth == 1 ? 0.75 : 0.55)
+                    } else if let pc = projectColors, let pid = t.projectID, let c = pc[pid], !t.kind.isMarker, t.kind != .deadline {
                         color = depth == 0 ? c : c.opacity(depth == 1 ? 0.7 : 0.5)
                     }
                     var layer = ctx

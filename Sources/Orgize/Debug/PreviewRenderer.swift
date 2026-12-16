@@ -44,6 +44,7 @@ enum PreviewRenderer {
         long.category = .drink
         store.addRecipe(long)
         store.structureRecipes()
+        for (k, v) in ["11": "Master", "6": "Arbeit", "2": "Leigh", "1": "Uni Work", "3": "Events"] { store.setColorName(k, v) }
         // Sample Google events for the calendar page (preview only, nothing is saved).
         let week = Cal.week(containing: Date()).start
         func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { Cal.shared.date(byAdding: .minute, value: h * 60 + m, to: Cal.add(days: d, to: week))! }

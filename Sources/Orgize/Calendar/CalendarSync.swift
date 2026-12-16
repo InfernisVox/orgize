@@ -143,7 +143,7 @@ final class CalendarSync {
             let wanted = t.exportToCalendar && t.interval != nil && t.sourceEventID == nil
             // A project tied to a Google colour exports its tasks in that colour.
             let rootProject = store.data.projects.first { $0.id == t.projectID }
-            let taskColor = rootProject?.googleColorID ?? color
+            let taskColor = store.data.colorID(of: t) ?? rootProject?.googleColorID ?? color
             if wanted {
                 let fp = t.exportFingerprint + "|" + taskColor + "|" + cal
                 guard t.googleEventID == nil || t.exportedFingerprint != fp else { continue }

@@ -55,6 +55,8 @@ struct InspectorView: View {
                 .buttonStyle(OutlineButtonStyle())
             }
 
+            TaskColorPicker(task: task)
+
             HStack {
                 Label("Aufwand", systemImage: "clock").font(.ui(13)).foregroundStyle(.secondary)
                 Spacer()
@@ -150,5 +152,41 @@ struct FlowLayout: Layout {
             x += size.width + spacing
             rowH = max(rowH, size.height)
         }
+    }
+}
+
+/// Google colour of a task, shown with the user's own names ("Master", "Arbeit" …).
+struct TaskColorPicker: View {
+    @Environment(AppStore.self) private var store
+    let task: TaskItem
+
+    var body: some View {
+        let current = task.googleColorID
+        let inherited = store.data.colorID(of: task)
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Farbe", systemImage: "paintpalette").font(.ui(13)).foregroundStyle(.secondary)
+            FlowLayout(spacing: 5) {
+                chip(nil, name: "Wie Projekt", hex: nil, on: current == nil)
+                ForEach(store.data.namedColorsFirst) { c in
+                    chip(c.id, name: store.data.colorName(c.id), hex: c.hex, on: current == c.id)
+                }
+            }
+            if current == nil, let i = inherited {
+                Text("Erbt „\(store.data.colorName(i))“").font(.ui(11.5)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func chip(_ id: String?, name: String, hex: String?, on: Bool) -> some View {
+        Button { store.edit(task.id, "Farbe") { $0.googleColorID = id } } label: {
+            HStack(spacing: 5) {
+                if let hex { Circle().fill(Color(hex: hex)).frame(width: 9, height: 9) }
+                Text(name).font(.ui(12, on ? .medium : .regular))
+            }
+            .padding(.horizontal, 8).frame(height: 24)
+            .background(Capsule().fill(on ? Theme.accentSoft : Theme.muted))
+            .overlay(Capsule().strokeBorder(on ? Theme.accent.opacity(0.6) : Theme.border))
+        }
+        .buttonStyle(.plain)
     }
 }

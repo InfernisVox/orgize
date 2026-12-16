@@ -130,6 +130,9 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     public var projectID: UUID? = nil
     /// Google event this task was pasted from; its dates follow the event on every sync.
     public var sourceEventID: String? = nil
+    /// Own Google colour ("1"…"11", named by the user, e.g. "Master"); overrides the project colour
+    /// in the Gantt and on export. Subtasks inherit it.
+    public var googleColorID: String? = nil
 
     public init(
         id: UUID = UUID(),

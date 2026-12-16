@@ -159,8 +159,8 @@ struct NoteEditor: View {
                 }
                 .padding(Theme.l)
             }
-            .frame(width: 304)
             .background(Theme.sidebar)
+            .resizableWidth("notesDrawer", default: 304, range: 260...560, edge: .leading)
             .transition(.move(edge: .trailing).combined(with: .opacity))
         } else {
             // Collapsed: a small pill at the side.

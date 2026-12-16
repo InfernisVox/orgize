@@ -63,8 +63,8 @@ public enum RecipeMetric {
         var p = RecipeParser.parseIngredient(line)
         // A metric amount the source already gives in brackets wins: "1 lb (~450 g)" → 450 g.
         var metric: (Double, String)?
-        if let r = line.range(of: #"\(\s*(?:~|ca\.?|about)?\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\b"#, options: [.regularExpression, .caseInsensitive]) {
-            let inner = String(line[r])
+        if let r = line.range(of: #"\([^)]*?(?:~|ca\.?|about)?\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\b"#, options: [.regularExpression, .caseInsensitive]) {
+            let inner = String(line[r]).components(separatedBy: CharacterSet(charactersIn: ",;")).last { $0.range(of: #"\d\s*(g|kg|ml|l)\b"#, options: [.regularExpression, .caseInsensitive]) != nil } ?? String(line[r])
             let num = inner.range(of: #"\d+(?:[.,]\d+)?"#, options: .regularExpression).flatMap { Double(inner[$0].replacingOccurrences(of: ",", with: ".")) }
             let unit = inner.range(of: #"(g|kg|ml|l)\b"#, options: [.regularExpression, .caseInsensitive]).map { inner[$0].lowercased() }
             if let num, let unit { metric = (num, unit) }
@@ -122,6 +122,43 @@ public enum RecipeMetric {
         return b == a + 1 ? a : s
     }
 
+    /// Words a translation leaves in front of a German name ("Stab gesalzene Butter", "Eine Esslöffel …").
+    static let germanLeftovers = ["ein ", "eine ", "einen ", "stab ", "stäbchen ", "stück ", "tassenvoll ", "tasse ", "tassen ",
+                                  "esslöffel ", "teelöffel ", "pfund ", "unze ", "unzen ", "liter ", "gramm ", "becher ", "mit "]
+
+    static func cleanGermanName(_ name: String) -> String {
+        var n = name.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: #"^[\d\s/½¼¾.,]+"#, with: "", options: .regularExpression)
+        var changed = true
+        while changed {
+            changed = false
+            for w in germanLeftovers where n.lowercased().hasPrefix(w) && n.count > w.count + 2 {
+                n = String(n.dropFirst(w.count)).trimmingCharacters(in: .whitespaces); changed = true
+            }
+        }
+        n = n.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: #"\s*\(.*$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " )]"))
+        if let f = n.first, f.isLowercase { n = f.uppercased() + n.dropFirst() }
+        return n
+    }
+
+    /// A recipe an older version translated: amounts and units come again from the original line (metric),
+    /// the German name stays (cleaned of unit words). Works without the translation service.
+    public static func repairTranslated(_ r: Recipe) -> Recipe {
+        var out = r
+        for i in out.ingredients.indices where out.ingredients[i].edited != true && !out.ingredients[i].text.isEmpty {
+            let line = ingredient(fromLine: out.ingredients[i].text)
+            out.ingredients[i].amount = line.amount
+            out.ingredients[i].unit = line.unit
+            out.ingredients[i].name = cleanGermanName(out.ingredients[i].name)
+        }
+        for s in out.steps.indices { out.steps[s].text = stepText(out.steps[s].text) }
+        out.servings = fixedServings(out.servings)
+        if out.macros?.estimated != false { out.macros = nil }
+        out.metric = version
+        return out
+    }
+
     /// Converts a German (not translated) recipe in place: units in ingredients and °F / inches in steps.
     public static func apply(_ r: Recipe) -> Recipe {
         var out = r
@@ -129,7 +166,8 @@ public enum RecipeMetric {
             let ing = out.ingredients[i]
             var unit = ing.unit, name = ing.name
             if (unit ?? "").isEmpty, let first = name.split(separator: " ").first.map(String.init),
-               let u = unitWords[first.lowercased()], ["lb", "oz", "cup", "stick", "quart", "pint", "gallon"].contains(u) {
+               let u = unitWords[first.lowercased()], ["lb", "oz", "cup", "stick", "quart", "pint", "gallon", "g", "kg", "ml", "l", "EL", "TL"].contains(u),
+               name.split(separator: " ").count > 1 {
                 unit = first; name = String(name.dropFirst(first.count)).trimmingCharacters(in: .whitespaces)
             }
             let (a, u) = convert(amount: ing.amount, unit: unit, name: name)
@@ -141,5 +179,5 @@ public enum RecipeMetric {
         return out
     }
 
-    public static let version = 1
+    public static let version = 2
 }

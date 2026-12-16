@@ -25,3 +25,22 @@ public extension AppData {
         return GoogleEventColor.byID(id).name
     }
 }
+
+public extension AppData {
+    /// Google colour of a task: its own, else its parent's, else its project's.
+    func colorID(of task: TaskItem) -> String? {
+        var t: TaskItem? = task
+        var guardCount = 0
+        while let cur = t, guardCount < 20 {
+            if let c = cur.googleColorID { return c }
+            t = cur.parentID.flatMap { pid in tasks.first { $0.id == pid } }
+            guardCount += 1
+        }
+        return projects.first { $0.id == task.projectID }?.googleColorID
+    }
+
+    /// Google colours that have a name of the user's, first; then the rest.
+    var namedColorsFirst: [GoogleEventColor] {
+        GoogleEventColor.all.filter { colorNames[$0.id] != nil } + GoogleEventColor.all.filter { colorNames[$0.id] == nil }
+    }
+}

@@ -457,6 +457,16 @@ struct NodeContextMenu: View {
                 Button(p.label) { store.edit(task.id, "Priorität") { $0.priority = p } }
             }
         }
+        Menu("Farbe") {
+            let current = task.googleColorID
+            Button((current == nil ? "✓ " : "") + "Wie Projekt") { store.edit(task.id, "Farbe") { $0.googleColorID = nil } }
+            Divider()
+            ForEach(store.data.namedColorsFirst) { c in
+                Button((current == c.id ? "✓ " : "") + store.data.colorName(c.id)) {
+                    store.edit(task.id, "Farbe") { $0.googleColorID = c.id }
+                }
+            }
+        }
         Menu("Art") {
             ForEach(TaskKind.allCases) { k in
                 Button(k.label) { store.edit(task.id, "Art ändern") { $0.kind = k } }

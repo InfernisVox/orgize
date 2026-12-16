@@ -40,7 +40,34 @@ enum WindowSnapshot {
         var ourChange = -1
         let eventID = "snap-" + UUID().uuidString.prefix(6)
         guard let dir = ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT"] else { return }
-        let steps: [(String, () -> Void)] = [
+        func editor() -> MarkdownTextView? {
+            func find(_ v: NSView) -> MarkdownTextView? {
+                if let m = v as? MarkdownTextView { return m }
+                for s in v.subviews { if let f = find(s) { return f } }
+                return nil
+            }
+            return NSApp.windows.lazy.compactMap { $0.contentView.flatMap(find) }.first
+        }
+        let notesSteps: [(String, () -> Void)] = [
+            ("notes-md", {
+                let id = store.newNote(body: "# Projektplan\nEin Absatz mit **fett** und *kursiv* und `code`.\n## Aufgaben\n- [ ] Folien bauen\n- [x] Raum buchen\n- Erster Punkt\n- Zweiter Punkt\n\t- Eingerückt\n1. Eins\n2. Zwei\n▾ Details zum Ablauf\n\tVersteckter Inhalt\n▸ Eingeklappt\n\tDas sieht man nicht\n> Ein Zitat\n💡 Hinweis-Kasten\n---\n```\nlet x = 1\n```\nEnde")
+                store.openNoteID = id
+                store.section = .notes
+            }),
+            ("notes-slash", {
+                guard let tv = editor() else { print("no editor"); return }
+                tv.window?.makeFirstResponder(tv)
+                tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+                tv.insertText("\n/to", replacementRange: tv.selectedRange())
+            }),
+            ("notes-slash-applied", {
+                guard let tv = editor(), let m = tv.menuState, let c = m.items.first else { print("no menu"); return }
+                m.choose(c)
+                tv.insertText("Neue Aufgabe", replacementRange: tv.selectedRange())
+                print("text tail:", tv.string.suffix(40))
+            }),
+        ]
+        let steps: [(String, () -> Void)] = ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "notes" ? notesSteps : [
             ("recipes-grid", { store.section = .recipes; store.openRecipeID = nil }),
             ("recipes-click-kochen", { click(x: 432, yFromTop: 534) }),
             ("recipes-reset", { store.openRecipeID = nil }),
@@ -86,7 +113,7 @@ enum WindowSnapshot {
                     if !items.isEmpty { NSPasteboard.general.writeObjects(items) }
                 }
             }),
-        ]
+        ] as [(String, () -> Void)]
         var i = 0
         func next() {
             guard i < steps.count else { NSApp.terminate(nil); return }

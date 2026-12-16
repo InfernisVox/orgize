@@ -12,6 +12,9 @@ final class IslandModel {
     var expanded = false
     var editing = false
     var notchSize = CGSize(width: 200, height: 32)
+    /// Transparent space around the island inside its window, for the shadow.
+    static let shadowMargin: CGFloat = 30
+    var shadowTop: CGFloat = 0
     var hasNotch = false
     /// Sits exactly over a physical notch (then the middle of the collapsed island stays empty).
     var atNotch = false
@@ -161,7 +164,13 @@ final class IslandController {
         model.expandedSize = expanded
 
         let size = large ? expanded : collapsed
-        let frame = NSRect(x: anchor.x - size.width / 2, y: anchor.y - size.height, width: size.width, height: size.height).integral
+        // Room around the island for its shadow; without it the window edge cuts the shadow into a square box.
+        let m = IslandModel.shadowMargin
+        let top = floating ? m : 0
+        model.shadowTop = top
+        let frame = NSRect(x: anchor.x - size.width / 2 - m, y: anchor.y - size.height - m,
+                           width: size.width + 2 * m, height: size.height + m + top).integral
+        (panel.contentView as? IslandHostingView)?.hotInsets = NSEdgeInsets(top: top, left: m, bottom: m, right: m)
         guard panel.frame != frame else { return }
         // Window resizes are never animated: the island stays pinned at its anchor, only its shape moves.
         NSAnimationContext.runAnimationGroup { ctx in
@@ -297,7 +306,7 @@ final class IslandController {
         collapseWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.model.editing, !self.model.dragging, !self.model.resizing else { return }
-            if let p = self.panel, !p.frame.contains(NSEvent.mouseLocation) { self.setExpanded(false) }
+            if let p = self.panel, !p.frame.insetBy(dx: IslandModel.shadowMargin, dy: IslandModel.shadowMargin).contains(NSEvent.mouseLocation) { self.setExpanded(false) }
         }
         collapseWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
@@ -441,11 +450,17 @@ final class IslandHostingView: NSHostingView<AnyView> {
     var onHover: ((Bool) -> Void)?
     var onClick: (() -> Void)?
     private var area: NSTrackingArea?
+    /// Shadow margin around the island: hovering there does not count.
+    var hotInsets = NSEdgeInsets() { didSet { updateTrackingAreas() } }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let area { removeTrackingArea(area) }
-        let a = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        // Flipped coordinates aside: NSHostingView is flipped, so "top" is minY.
+        let r = NSRect(x: bounds.minX + hotInsets.left, y: bounds.minY + (isFlipped ? hotInsets.top : hotInsets.bottom),
+                       width: max(bounds.width - hotInsets.left - hotInsets.right, 1),
+                       height: max(bounds.height - hotInsets.top - hotInsets.bottom, 1))
+        let a = NSTrackingArea(rect: r, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
         addTrackingArea(a)
         area = a
     }

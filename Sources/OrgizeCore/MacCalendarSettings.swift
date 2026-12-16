@@ -39,6 +39,10 @@ public extension AppData {
         return projects.first { $0.id == task.projectID }?.googleColorID
     }
 
+    /// Google colours the user named ("Master", "Arbeit" …) and the rest.
+    var namedColors: [GoogleEventColor] { GoogleEventColor.all.filter { !(colorNames[$0.id] ?? "").isEmpty } }
+    var otherColors: [GoogleEventColor] { GoogleEventColor.all.filter { (colorNames[$0.id] ?? "").isEmpty } }
+
     /// Google colours that have a name of the user's, first; then the rest.
     var namedColorsFirst: [GoogleEventColor] {
         GoogleEventColor.all.filter { colorNames[$0.id] != nil } + GoogleEventColor.all.filter { colorNames[$0.id] == nil }

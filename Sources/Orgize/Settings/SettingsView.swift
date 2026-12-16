@@ -136,7 +136,7 @@ private struct GoogleCalendarSettings: View {
             }
             .padding(.vertical, Theme.m)
         }
-        SettingsCard(title: "Google-Zugang einrichten (einmalig, ca. 5 Minuten)",
+        SettingsCard(title: "Google-Zugang einrichten (einmalig, ca. 5 Minuten)", faq: true,
                      subtitle: "Google lässt private Apps nur mit einem eigenen, kostenlosen Zugang zu. Er gehört dir, keine Daten laufen über fremde Server.") {
             VStack(alignment: .leading, spacing: Theme.m) {
                 Button { withAnimation(Theme.snappy) { showSetup.toggle() } } label: {
@@ -263,7 +263,12 @@ struct ColorDots: View {
                 }
                 .buttonStyle(.plain).help("Keine")
             }
-            ForEach(GoogleEventColor.all) { c in
+            // Named colours first, a thin line, then the rest.
+            let named = store.data.namedColors
+            ForEach(named + store.data.otherColors) { c in
+                if c.id == store.data.otherColors.first?.id, !named.isEmpty {
+                    Rectangle().fill(Theme.border).frame(width: 1, height: 14).padding(.horizontal, 2)
+                }
                 Button { pick(c.id) } label: {
                     Circle().fill(Color(hex: c.hex)).frame(width: 16, height: 16)
                         .overlay(Circle().strokeBorder(Theme.foreground, lineWidth: selected == c.id ? 1.5 : 0).padding(-3))
@@ -331,7 +336,7 @@ private struct PhoneSettings: View {
                     }
                 }
             }
-            SettingsCard(title: "So geht's auf dem iPhone") {
+            SettingsCard(title: "So geht's auf dem iPhone", faq: true) {
                 example("„Hey Siri, erinnere mich in Orgize an Folien vorbereiten bis Freitag“",
                         "Aufgabe „Folien vorbereiten“, fällig Freitag.")
                 example("„Hey Siri, füge Milch und Eier zu Orgize hinzu“ oder Eintrag „Einkauf: Milch, Eier“",
@@ -341,7 +346,7 @@ private struct PhoneSettings: View {
                 example("Projekt nennen: „… für Masterarbeit“",
                         "Die Aufgabe landet im genannten Projekt, sonst in „Ohne Projekt in“.")
             }
-            SettingsCard(title: "Datenschutz") {
+            SettingsCard(title: "Datenschutz", faq: true) {
                 point("icloud", "Kein Orgize-Server",
                       "Die Liste gleicht Apple über iCloud ab, verschlüsselt übertragen und gespeichert. Mit „Erweiterter Datenschutz für iCloud“ ist sie Ende-zu-Ende-verschlüsselt.")
                 point("eye", "Nur diese eine Liste",
@@ -390,19 +395,19 @@ private struct EverywhereSettings: View {
                 .toggleStyle(ShadSwitch()).padding(.vertical, Theme.m)
             }
             IslandSettingsCards()
-            SettingsCard(title: "Siri und Kurzbefehle") {
+            SettingsCard(title: "Siri und Kurzbefehle", faq: true) {
                 SettingRow(title: "„Hey Siri, neue Aufgabe in Orgize“",
                            detail: "Frei sprechen, auch länger. Orgize nimmt Titel, Termin, Priorität, Personen, Projekt und Teilschritte heraus.") {
                     Image(systemName: "waveform").foregroundStyle(Theme.mutedText)
                 }
-                SettingRow(title: "Kurzbefehle-App öffnen", detail: "Dort findest du „Aufgabe anlegen“ und „Zu Orgize hinzufügen“.") {
+                SettingRow(title: "Kurzbefehle-App öffnen", detail: "Dort findest du „Aufgabe“, „Aufgabe diktieren“ und „Zu Orgize hinzufügen“. Für einen eigenen Kurzbefehl: „Text erfragen“ → „URL öffnen“ mit orgize://aufgabe?text=[Eingabe].") {
                     Button("Öffnen") { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app")) }
                         .buttonStyle(OutlineButtonStyle())
                 }
             }
-            SettingsCard(title: "Spotlight") {
-                SettingRow(title: "⌘ Leertaste → „org“ → Tab → Aufgabe → ↩",
-                           detail: "Der schnellste Weg: Aufgabe mit Termin, ! Priorität und @Person tippen, Return. Tipp: In Spotlight lässt sich „org – Aufgabe“ auch ein Kurzbefehl (Quick Key) geben.") {
+            SettingsCard(title: "Spotlight", faq: true) {
+                SettingRow(title: "⌘ Leertaste → „Orgize“ → Tab → „Aufgabe“ → Tab → Text → ↩",
+                           detail: "Zum Beispiel „Folien machen bis Fr !! mit Anna #Uni“: Termin, Wichtigkeit (!, !!, wichtig, dringend), Personen (@Name, „mit Anna“) und Projekt (#Name) werden herausgelesen. In den Spotlight-Einstellungen kannst du der Aktion „Aufgabe“ das Kürzel „org“ geben.") {
                     Image(systemName: "bolt").foregroundStyle(Theme.mutedText)
                 }
                 SettingRow(title: "⌘ Leertaste → „Zu Orgize hinzufügen“",
@@ -410,7 +415,7 @@ private struct EverywhereSettings: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.mutedText)
                 }
             }
-            SettingsCard(title: "Widgets", subtitle: "Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „Orgize“ suchen und ziehen.") {
+            SettingsCard(title: "Widgets", faq: true, subtitle: "Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „Orgize“ suchen und ziehen.") {
                 VStack(alignment: .leading, spacing: Theme.m) {
                     HStack(alignment: .top, spacing: 10) {
                         WidgetThumb { FocusWidgetContent(family: .small, date: Date(), data: store.data) }
@@ -519,7 +524,7 @@ private struct PeopleSettings: View {
 private struct PrivacySettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gutter) {
-            SettingsCard(title: "Wohin sich Orgize verbindet") {
+            SettingsCard(title: "Wohin sich Orgize verbindet", faq: true) {
                 point("network", "Zu Google nur, wenn der Kalender verbunden ist",
                       "oauth2.googleapis.com und www.googleapis.com. Jede Anfrage wird gegen diese Liste geprüft, andere Ziele sind gesperrt.")
                 point("link", "Rezept-Links nur auf deinen Klick",
@@ -531,7 +536,7 @@ private struct PrivacySettings: View {
                 point("waveform", "Siri und Apple Intelligence bleiben auf dem Mac",
                       "Die Zusammenfassung läuft mit dem On-Device-Modell, nicht in der Cloud.")
             }
-            SettingsCard(title: "Wie die Verbindungen geschützt sind") {
+            SettingsCard(title: "Wie die Verbindungen geschützt sind", faq: true) {
                 point("lock", "Nur HTTPS mit TLS 1.2 oder neuer",
                       "Zertifikate werden von macOS geprüft. Unverschlüsselte Verbindungen und Weiterleitungen zu anderen Servern werden abgelehnt.")
                 point("key", "Google-Anmeldung mit PKCE",
@@ -543,7 +548,7 @@ private struct PrivacySettings: View {
                 point("eye.slash", "Keine Cookies, kein Cache, keine Tracker",
                       "Jede Verbindung ist flüchtig und hinterlässt nichts auf der Platte.")
             }
-            SettingsCard(title: "Wo deine Daten liegen") {
+            SettingsCard(title: "Wo deine Daten liegen", faq: true) {
                 point("internaldrive", "Lokal in einer Datei",
                       "\(DataFile.url.path), nur für deinen Benutzer lesbar. Beim Start wird daneben eine Sicherung angelegt.")
                 point("photo", "Rezeptfotos werden neu kodiert",

@@ -44,3 +44,21 @@ struct RecipeKeywordTests {
         #expect(RecipeStructure.keywords("Lassen Sie den Teig 30 Minuten ruhen.") == ["Teig 30 Minuten ruhen lassen"])
     }
 }
+
+struct RecipeLaneTests {
+    @Test func ingredientsAndToolsGetLanes() {
+        let egg = RecipeIngredient(text: "", amount: 2, name: "Eier")
+        let pork = RecipeIngredient(text: "", amount: 450, unit: "g", name: "Schweinefleisch")
+        var r = Recipe(title: "T", ingredients: [egg, pork], steps: [
+            RecipeStep(text: "Schweinefleisch würfeln."),
+            RecipeStep(text: "Schweinefleisch in der Pfanne 10 Minuten braten."),
+            RecipeStep(text: "Eier verquirlen und dazugeben."),
+        ])
+        r = RecipeStructure.apply(r)
+        let lanes = RecipeStructure.lanes(r)
+        #expect(lanes.first?.name == "Pfanne" && lanes.first?.isTool == true)
+        let porkLane = lanes.first { $0.name == "Schweinefleisch" }
+        #expect(porkLane?.spans.count == 1 && porkLane?.spans.first?.steps == [0, 1], "two uses in a row merge")
+        #expect(lanes.contains { $0.name == "Eier" })
+    }
+}

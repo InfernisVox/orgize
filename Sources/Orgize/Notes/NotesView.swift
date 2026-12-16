@@ -55,6 +55,7 @@ struct NoteEditor: View {
     @ViewState private var analysis = NoteAnalysis()
     @ViewState private var aiExtra: NoteAnalysis?
     @ViewState private var aiBusy = false
+    @ViewState private var slash = SlashMenu()
 
     var body: some View {
         let note = store.note(noteID) ?? Note()
@@ -67,11 +68,25 @@ struct NoteEditor: View {
                     if linked > 0 { Badge(text: "\(linked) Aufgaben", systemImage: "square.stack.3d.up") }
                 }
                 .padding(.horizontal, 5)
-                TextEditor(text: Binding(get: { store.note(noteID)?.body ?? "" },
-                                         set: { store.setNoteBody(noteID, $0) }))
-                    .font(.ui(16))
-                    .lineSpacing(5)
-                    .scrollContentBackground(.hidden)
+                MarkdownEditor(text: Binding(get: { store.note(noteID)?.body ?? "" },
+                                             set: { store.setNoteBody(noteID, $0) }), menu: slash)
+                    .id(noteID)
+                    .overlay(alignment: .topLeading) {
+                        GeometryReader { g in
+                            if slash.active {
+                                // Opens upwards when there is no room below the line.
+                                let h = min(CGFloat(max(slash.items.count, 1)) * 44 + 40, 340)
+                                let below = slash.anchor.y + 4
+                                let y = below + h > g.size.height ? max(slash.anchor.y - 28 - h, 0) : below
+                                SlashMenuView(menu: slash)
+                                    .offset(x: min(max(slash.anchor.x - 6, 0), max(g.size.width - 290, 0)), y: y)
+                                    .transition(.opacity)
+                            }
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        Text("/ für Blöcke").font(.ui(11)).foregroundStyle(Theme.mutedText.opacity(0.7)).padding(6)
+                    }
             }
             .frame(maxWidth: 760)
             .padding(.horizontal, Theme.xxl)

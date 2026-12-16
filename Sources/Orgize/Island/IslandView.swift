@@ -51,7 +51,10 @@ struct IslandView: View {
             .overlay(alignment: .bottomTrailing) { if expanded { resizeGrip(corner: corner) } }
             // Content is revealed by the growing shape, like a curtain from the top.
             .clipShape(shape)
-            .shadow(color: .black.opacity(expanded || floating ? 0.35 : 0), radius: expanded ? 16 : 8, y: expanded ? 6 : 3)
+            // Soft shadow in two layers; the window has room for it (IslandModel.shadowMargin).
+            .shadow(color: .black.opacity(expanded || floating ? 0.22 : 0), radius: expanded ? 18 : 9, y: expanded ? 8 : 4)
+            .shadow(color: .black.opacity(expanded || floating ? 0.18 : 0), radius: 2, y: 1)
+            .padding(.top, model.shadowTop)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .environment(\.colorScheme, .dark)
         .onChange(of: editorFocused) { _, f in model.editing = f }

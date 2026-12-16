@@ -220,14 +220,14 @@ struct CookShareSettings: View {
                 }
             }
 
-            SettingsCard(title: "Einmal einrichten") {
+            SettingsCard(title: "Einmal einrichten", faq: true) {
                 step(1, "Repo in Vercel importieren", "github.com/InfernisVox/orgize-share als neues Projekt hinzufügen. Keine Build-Einstellungen nötig.")
                 step(2, "Speicher verbinden", "Im Projekt unter Storage „Upstash Redis“ (Marketplace, Gratis-Tarif) anlegen und verbinden. Die Zugangsdaten setzt Vercel selbst.")
                 step(3, "Schlüssel eintragen", "Oben „Kopieren“ und in Vercel als Umgebungsvariable ORGIZE_SHARE_SECRET speichern, dann neu deployen.")
                 step(4, "Adresse eintragen und prüfen", "Die Adresse des Projekts oben einfügen, „Prüfen“ klicken. Danach im Rezept „Link erstellen“.")
             }
 
-            SettingsCard(title: "Datenschutz") {
+            SettingsCard(title: "Datenschutz", faq: true) {
                 point("lock", "Ende-zu-Ende verschlüsselt",
                       "Rezept und Haken werden auf deinem Mac bzw. im Browser mit AES-256-GCM verschlüsselt. Der Schlüssel steht nur im Link hinter dem #, den Browser nie an Server schicken.")
                 point("key", "Zusätzlich ein Passwort",

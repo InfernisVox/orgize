@@ -99,12 +99,14 @@ enum VoiceTaskAI {
 /// Fastest way in: ⌘Space, type "org", Tab, type the task, Return. Same parsing as dictation
 /// (dates, priority, people, project), without the on-device model so it is instant.
 struct QuickTaskIntent: AppIntent {
-    static let title: LocalizedStringResource = "org – Aufgabe"
+    static let title: LocalizedStringResource = "Aufgabe"
     static let description = IntentDescription("Aufgabe direkt eintippen: „Folien machen bis Fr !! mit Anna #Uni“. Termin, Wichtigkeit, Personen und Projekt werden herausgelesen.")
     static let openAppWhenRun = false
 
-    @Parameter(title: "Aufgabe")
+    @Parameter(title: "Aufgabe", requestValueDialog: "Welche Aufgabe? (z. B. „Folien machen bis Fr !! mit Anna #Uni“)")
     var text: String
+
+    static var parameterSummary: some ParameterSummary { Summary("Aufgabe \(\.$text)") }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {

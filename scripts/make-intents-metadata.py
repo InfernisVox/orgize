@@ -78,7 +78,7 @@ task_action = make_action(
     "Aufgabe", ["orgize", "aufgabe", "task", "todo", "siri", "erinnern"])
 
 quick_action = make_action(
-    "QuickTaskIntent", "6Orgize15QuickTaskIntentV", "org – Aufgabe", "${text}",
+    "QuickTaskIntent", "6Orgize15QuickTaskIntentV", "Aufgabe", "Aufgabe ${text}",
     "Aufgabe direkt eintippen: Termin, Wichtigkeit, Personen und Projekt werden herausgelesen.",
     "Aufgabe", ["org", "orgize", "aufgabe", "task", "todo"])
 
@@ -90,15 +90,16 @@ data = {
     "autoShortcuts": [{
         "actionIdentifier": "QuickTaskIntent",
         "availabilityAnnotations": AVAIL,
-        "phraseTemplates": [s("org ${applicationName}"), s("${applicationName} org"), s("Schnell Aufgabe in ${applicationName}")],
-        "shortTitle": s("org"),
+        "phraseTemplates": [s("Aufgabe in ${applicationName}"), s("${applicationName} Aufgabe"), s("org ${applicationName}"),
+                            s("Schnell Aufgabe in ${applicationName}")],
+        "shortTitle": s("Aufgabe"),
         "systemImageName": "plus.circle",
     }, {
         "actionIdentifier": "AddTaskIntent",
         "availabilityAnnotations": AVAIL,
-        "phraseTemplates": [s("Neue Aufgabe in ${applicationName}"), s("Aufgabe in ${applicationName} anlegen"),
+        "phraseTemplates": [s("Neue Aufgabe in ${applicationName}"), s("Aufgabe in ${applicationName} diktieren"),
                             s("${applicationName} Aufgabe hinzufügen"), s("Task in ${applicationName} hinzufügen")],
-        "shortTitle": s("Aufgabe anlegen"),
+        "shortTitle": s("Aufgabe diktieren"),
         "systemImageName": "checklist",
     }, {
         "actionIdentifier": "AddToOrgizeIntent",

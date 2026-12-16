@@ -205,3 +205,72 @@ public extension RecipeStructure {
         return out.isEmpty ? [text] : out
     }
 }
+
+// MARK: Element lanes (ingredients and equipment over time)
+
+public extension RecipeStructure {
+    struct Span: Sendable, Hashable {
+        public var start: Int
+        public var end: Int
+        public var steps: [Int]
+        public var passive: Bool
+    }
+
+    struct Lane: Sendable, Hashable, Identifiable {
+        public var id: String
+        public var name: String
+        public var detail: String?
+        public var isTool: Bool
+        public var spans: [Span]
+    }
+
+    /// Equipment named in steps: (shown name, words that point to it).
+    static let tools: [(String, [String])] = [
+        ("Ofen", ["ofen", "backofen", "oven", "backen", "bake", "überbacken"]),
+        ("Grill", ["grill"]),
+        ("Pfanne", ["pfanne", "skillet", "pan ", "braten", "anbraten"]),
+        ("Wok", ["wok"]),
+        ("Topf", ["topf", "pot ", "kochen", "köcheln", "aufkochen", "simmer", "boil"]),
+        ("Backblech", ["blech", "baking sheet", "tray"]),
+        ("Schüssel", ["schüssel", "bowl"]),
+        ("Mixer", ["mixer", "rührgerät", "küchenmaschine", "pürieren", "stabmixer", "blender", "mixen"]),
+        ("Sieb", ["sieb", "abgießen", "abtropfen", "drain", "sieve"]),
+        ("Kühlschrank", ["kühlschrank", "kühlen", "kalt stellen", "chill", "refrigerat", "fridge"]),
+        ("Heißluftfritteuse", ["heißluftfritteuse", "airfryer", "air fryer"]),
+        ("Mikrowelle", ["mikrowelle", "microwave"]),
+    ]
+
+    /// Lanes for the time line: equipment first, then ingredients in order of first use.
+    /// Neighbouring uses of the same thing merge into one bar.
+    static func lanes(_ r: Recipe) -> [Lane] {
+        let slots = timeline(r)
+        var out: [Lane] = []
+        func add(_ id: String, _ name: String, _ detail: String?, tool: Bool, slot: Slot) {
+            let span = Span(start: slot.start, end: slot.start + slot.minutes, steps: [slot.step], passive: slot.passive)
+            if let i = out.firstIndex(where: { $0.id == id }) {
+                if var last = out[i].spans.last, span.start <= last.end + 1 {
+                    last.end = max(last.end, span.end); last.steps.append(slot.step); last.passive = last.passive && span.passive
+                    out[i].spans[out[i].spans.count - 1] = last
+                } else { out[i].spans.append(span) }
+            } else {
+                out.append(Lane(id: id, name: name, detail: detail, isTool: tool, spans: [span]))
+            }
+        }
+        for s in slots {
+            let step = r.steps[s.step]
+            let text = " " + step.text.lowercased() + " "
+            for (name, words) in tools where words.contains(where: { text.contains($0) }) {
+                add("tool:" + name, name, nil, tool: true, slot: s)
+            }
+            for id in step.ingredientIDs ?? [] {
+                guard let ing = r.ingredients.first(where: { $0.id == id }) else { continue }
+                let amount = ing.amount.map { RecipeFormat.amount($0, unit: ing.unit) }
+                let detail = [amount, ing.note].compactMap { $0 }.joined(separator: " · ")
+                add(id.uuidString, ing.name, detail.isEmpty ? nil : detail, tool: false, slot: s)
+            }
+        }
+        // Equipment on top, then ingredients by first use.
+        return out.filter(\.isTool).sorted { ($0.spans.first?.start ?? 0) < ($1.spans.first?.start ?? 0) }
+            + out.filter { !$0.isTool }.sorted { ($0.spans.first?.start ?? 0) < ($1.spans.first?.start ?? 0) }
+    }
+}

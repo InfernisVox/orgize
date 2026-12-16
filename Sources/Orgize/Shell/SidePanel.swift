@@ -447,12 +447,16 @@ struct GoogleColorMenu: View {
             Button { store.setProjectGoogleColor(project.id, nil) } label: {
                 if project.googleColorID == nil { Label("Keine", systemImage: "checkmark") } else { Text("Keine") }
             }
-            Divider()
-            ForEach(GoogleEventColor.all) { c in
-                let owner = store.data.projects.first { $0.googleColorID == c.id && $0.id != project.id }
-                Button { store.setProjectGoogleColor(project.id, c.id) } label: {
-                    let title = owner.map { "\(c.name) (jetzt \($0.name))" } ?? c.name
-                    if project.googleColorID == c.id { Label(title, systemImage: "checkmark") } else { Text(title) }
+            // Your named colours first, then Google's standard ones.
+            ForEach([store.data.namedColors, store.data.otherColors].filter { !$0.isEmpty }, id: \.self) { group in
+                Divider()
+                ForEach(group) { c in
+                    let owner = store.data.projects.first { $0.googleColorID == c.id && $0.id != project.id }
+                    Button { store.setProjectGoogleColor(project.id, c.id) } label: {
+                        let name = store.data.colorName(c.id)
+                        let title = owner.map { "\(name) (jetzt \($0.name))" } ?? name
+                        if project.googleColorID == c.id { Label(title, systemImage: "checkmark") } else { Text(title) }
+                    }
                 }
             }
         }

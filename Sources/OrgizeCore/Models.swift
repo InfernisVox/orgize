@@ -421,11 +421,21 @@ public struct Note: Codable, Identifiable, Hashable, Sendable {
 
     /// Like Apple Notes: the first line is the title.
     public var title: String {
-        lines.first.map { $0.trimmingCharacters(in: .whitespaces) } ?? "Neue Notiz"
+        lines.first.map { Note.plain(String($0)) } ?? "Neue Notiz"
     }
 
     public var preview: String {
-        lines.dropFirst().first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        lines.dropFirst().first.map { Note.plain(String($0)) } ?? ""
+    }
+
+    /// A Markdown line without its markers ("## Titel" → "Titel", "**fett**" → "fett").
+    public static func plain(_ line: String) -> String {
+        var t = line.trimmingCharacters(in: .whitespaces)
+        for p in ["### ", "## ", "# ", "- [ ] ", "- [x] ", "- [X] ", "- ", "* ", "> ", "▾ ", "▸ "] where t.hasPrefix(p) {
+            t = String(t.dropFirst(p.count)); break
+        }
+        return t.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "~~", with: "")
+            .replacingOccurrences(of: "`", with: "")
     }
 }
 

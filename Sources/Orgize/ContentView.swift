@@ -106,6 +106,15 @@ struct ContentView: View {
         case "recipe":
             store.openRecipeID = UUID(uuidString: url.lastPathComponent)
             store.section = .recipes
+        case "aufgabe", "add-task":
+            // orgize://aufgabe?text=Folien%20machen%20bis%20Fr%20!!%20mit%20Anna — for Shortcuts and Spotlight.
+            let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "text" }?.value ?? ""
+            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { store.showQuickAdd = true; return }
+            let v = TypedTaskParser.parse(text, knownPeople: store.data.people.map(\.name), projects: store.data.projects.map(\.name))
+            let id = store.addVoiceTask(v)
+            store.selection = id
+            store.goToBoard(id)
         case "capture":
             let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first { $0.name == "text" }?.value ?? ""

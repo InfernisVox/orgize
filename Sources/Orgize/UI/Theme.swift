@@ -568,11 +568,12 @@ struct SettingsCard<Content: View>: View {
     @AppStorage private var collapsed: Bool
     @ViewState private var hover = false
 
-    init(title: String, subtitle: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+    /// `faq`: help text you need once (how-tos, privacy notes): starts folded.
+    init(title: String, faq: Bool = false, subtitle: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.subtitle = subtitle
         self.content = content
-        _collapsed = AppStorage(wrappedValue: false, "settings.collapsed." + title)
+        _collapsed = AppStorage(wrappedValue: faq, "settings.collapsed." + title)
     }
 
     var body: some View {

@@ -30,15 +30,16 @@ struct OrgizeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: QuickTaskIntent(),
-            phrases: ["org \(.applicationName)", "\(.applicationName) org", "Schnell Aufgabe in \(.applicationName)"],
-            shortTitle: "org",
+            phrases: ["Aufgabe in \(.applicationName)", "\(.applicationName) Aufgabe", "org \(.applicationName)",
+                      "Schnell Aufgabe in \(.applicationName)"],
+            shortTitle: "Aufgabe",
             systemImageName: "plus.circle"
         )
         AppShortcut(
             intent: AddTaskIntent(),
-            phrases: ["Neue Aufgabe in \(.applicationName)", "Aufgabe in \(.applicationName) anlegen",
+            phrases: ["Neue Aufgabe in \(.applicationName)", "Aufgabe in \(.applicationName) diktieren",
                       "\(.applicationName) Aufgabe hinzufügen", "Task in \(.applicationName) hinzufügen"],
-            shortTitle: "Aufgabe anlegen",
+            shortTitle: "Aufgabe diktieren",
             systemImageName: "checklist"
         )
         AppShortcut(

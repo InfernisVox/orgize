@@ -426,10 +426,13 @@ struct GoogleColorMenuItems: View {
     let project: Project
     var body: some View {
         Button("Keine") { store.setProjectGoogleColor(project.id, nil) }
-        Divider()
-        ForEach(GoogleEventColor.all) { c in
-            Button { store.setProjectGoogleColor(project.id, c.id) } label: {
-                if project.googleColorID == c.id { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+        ForEach([store.data.namedColors, store.data.otherColors].filter { !$0.isEmpty }, id: \.self) { group in
+            Divider()
+            ForEach(group) { c in
+                let name = store.data.colorName(c.id)
+                Button { store.setProjectGoogleColor(project.id, c.id) } label: {
+                    if project.googleColorID == c.id { Label(name, systemImage: "checkmark") } else { Text(name) }
+                }
             }
         }
     }

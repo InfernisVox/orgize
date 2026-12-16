@@ -18,9 +18,9 @@ APP="$OUT/Orgize.app"
 SIGN_ID="${ORGIZE_SIGN_IDENTITY:-}"
 if [[ -z "$SIGN_ID" ]]; then
   SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null \
-    | grep -E '"(Apple Development|Developer ID Application|Mac Developer)' | head -1 | awk '{print $2}')"
+    | grep -E '"(Apple Development|Developer ID Application|Mac Developer)' | head -1 | awk '{print $2}' || true)"
 fi
-[[ -z "$SIGN_ID" ]] && SIGN_ID="-"
+if [[ -z "$SIGN_ID" ]]; then SIGN_ID="-"; fi
 
 echo "› Compiling ($CONFIG)…"
 swift build --build-system native -c "$CONFIG" --product Orgize

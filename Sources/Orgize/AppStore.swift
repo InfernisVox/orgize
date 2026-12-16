@@ -715,6 +715,11 @@ final class AppStore {
         changed(tasks: false)
     }
 
+    func setShowMenuBarItem(_ on: Bool) {
+        data.showMenuBarItem = on
+        changed(tasks: false)
+    }
+
     func setShowFocusInMenuBar(_ on: Bool) {
         data.showFocusInMenuBar = on
         changed(tasks: false)

@@ -50,7 +50,7 @@ struct OrgizeApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands { commands }
 
-        MenuBarExtra {
+        MenuBarExtra(isInserted: Binding(get: { store.data.showMenuBarItem }, set: { store.setShowMenuBarItem($0) })) {
             MenuBarView()
                 .environment(store)
                 .environment(calendar)

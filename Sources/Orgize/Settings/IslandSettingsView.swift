@@ -61,9 +61,12 @@ struct IslandSettingsCards: View {
                             .disabled(s.showTasks && !s.showNotes)
                     }
                 }
-                SettingRow(title: "Schnellnotizen", detail: "Vier Notizzettel mit Senden-Knopf.") {
+                SettingRow(title: "Schnellnotizen", detail: "Vier Notizzettel, Wechsel am linken Rand. Kurzbefehle wie in Notion: „- “ Liste, „[] “ Checkbox, „1. “ Nummern, „-> “ Pfeil, „--- “ Linie.") {
                     Toggle("", isOn: bind(\.showNotes)).toggleStyle(ShadSwitch()).labelsHidden()
                         .disabled(s.showNotes && !s.showTasks)
+                }
+                SettingRow(title: "Musik", detail: "Was in Musik oder Spotify läuft, mit Pause und Weiter. macOS fragt beim ersten Mal, ob Orgize die App steuern darf.") {
+                    Toggle("", isOn: bind(\.showMusic)).toggleStyle(ShadSwitch()).labelsHidden()
                 }
                 if s.showTasks && s.showNotes {
                     SettingRow(title: "Reihenfolge") {
@@ -114,6 +117,7 @@ struct IslandSettingsCards: View {
             Text("Offene Aufgaben").tag(IslandSettings.Wing.openCount)
             Text("Nächste Frist").tag(IslandSettings.Wing.nextDue)
             Text("Heute erledigt (Ring)").tag(IslandSettings.Wing.todayProgress)
+            Text("Musik (läuft gerade)").tag(IslandSettings.Wing.music)
             Text("Nichts").tag(IslandSettings.Wing.none)
         }
         .labelsHidden().fixedSize()

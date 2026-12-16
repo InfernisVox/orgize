@@ -18,9 +18,9 @@ struct ContentView: View {
             IconRail()
             if showPanel && hasPanel {
                 SidePanel()
-                    .frame(width: 232)
                     .background(Theme.sidebar)
                     .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
+                    .resizableWidth("sidepanel", default: 232, range: 190...420)
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             VStack(spacing: 0) {
@@ -387,7 +387,7 @@ struct DetailsPanel: View {
 
     var body: some View {
         InspectorView(task: task)
-            .frame(width: 340)
+            .resizableWidth("inspector", default: 340, range: 300...560, edge: .leading)
             .frame(maxHeight: .infinity)
             .glassPanel(radius: Theme.cardRadius)
     }

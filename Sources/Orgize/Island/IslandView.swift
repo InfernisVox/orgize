@@ -179,6 +179,12 @@ struct IslandView: View {
             }
             .frame(width: 13, height: 13)
             .help(today.isEmpty ? "Heute nichts fällig" : "Heute \(done) von \(today.count) erledigt")
+        case .music:
+            if let t = NowPlaying.shared.track {
+                MusicBars(playing: t.playing).frame(width: 14, height: 11).help("\(t.title) – \(t.artist)")
+            } else {
+                Image(systemName: "music.note").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.35))
+            }
         case .none:
             Color.clear
         }
@@ -187,6 +193,14 @@ struct IslandView: View {
     // MARK: Expanded
 
     private func expandedContent(_ s: IslandSettings) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if s.showMusic, let t = NowPlaying.shared.track { MusicStrip(track: t) }
+            columns(s)
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func columns(_ s: IslandSettings) -> some View {
         HStack(alignment: .top, spacing: 18) {
             let notesWidth = min(250, model.expandedSize.width * 0.38)
             if s.showNotes && s.notesFirst { notesColumn.frame(maxWidth: s.showTasks ? notesWidth : .infinity) }
@@ -233,68 +247,57 @@ struct IslandView: View {
         }
     }
 
+    /// One note pad. The four notes sit as small filled symbols inside the pad, at its left edge, and only show
+    /// when the pointer is on that edge; otherwise a short line hints that there is something to pick.
     private var notesColumn: some View {
         let notes = store.data.quickNotes
         let current = notes.first { $0.id == selectedNote } ?? notes[0]
         let empty = current.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return VStack(alignment: .leading, spacing: 8) {
-            // Hotbar: four plain shapes
-            HStack(spacing: 4) {
-                ForEach(notes) { q in
-                    Button { selectedNote = q.id; converted = nil } label: {
-                        QuickNoteShape(index: q.id, filled: q.id == current.id)
-                            .frame(width: 14, height: 14)
-                            .frame(width: 32, height: 26)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(q.id == current.id ? 0.16 : 0.05)))
-                            .overlay(alignment: .topTrailing) {
-                                if !q.text.isEmpty && q.id != current.id {
-                                    Circle().fill(Color.orange).frame(width: 5, height: 5).offset(x: -3, y: 3)
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .help(["Dreieck", "Kreis", "Raute", "Rechteck"][q.id % 4])
-                }
-                Spacer()
-                if let id = converted {
-                    Button { onOpen(.note(id)) } label: {
-                        Label("Notiz öffnen", systemImage: "checkmark.circle.fill").font(.system(size: 11, weight: .medium))
-                    }
-                    .buttonStyle(.plain).foregroundStyle(.green)
-                }
+        return ZStack(alignment: .topLeading) {
+            TextEditor(text: Binding(get: { store.data.quickNotes.first { $0.id == current.id }?.text ?? "" },
+                                     set: { new in
+                                         let old = store.data.quickNotes.first { $0.id == current.id }?.text ?? ""
+                                         store.setQuickNote(current.id, text: QuickMarkdown.apply(old: old, new: new))
+                                     }))
+                .font(.system(size: 12.5))
+                .scrollContentBackground(.hidden)
+                .focused($editorFocused)
+                .padding(.leading, 14).padding(.trailing, 30)
+            if current.text.isEmpty {
+                Text("Schnellnotiz …  „- “ Liste, „[] “ Checkbox")
+                    .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.35))
+                    .padding(.leading, 19).allowsHitTesting(false)
             }
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: Binding(get: { store.data.quickNotes.first { $0.id == current.id }?.text ?? "" },
-                                         set: { store.setQuickNote(current.id, text: $0) }))
-                    .font(.system(size: 12.5))
-                    .scrollContentBackground(.hidden)
-                    .focused($editorFocused)
-                    .padding(.trailing, 30)
-                if current.text.isEmpty {
-                    Text("Schnellnotiz …").font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.35))
-                        .padding(.leading, 5).allowsHitTesting(false)
+            NotePicker(notes: notes, current: current.id) { selectedNote = $0; converted = nil }
+        }
+        .padding(8)
+        .frame(maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        .overlay(alignment: .topTrailing) {
+            if let id = converted {
+                Button { onOpen(.note(id)) } label: {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 14))
                 }
+                .buttonStyle(.plain).foregroundStyle(.green).padding(8).help("Notiz öffnen")
             }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
-            .overlay(alignment: .bottomTrailing) {
-                // Send: turn the quick note into a full note with bullet points.
-                Button { convert(current) } label: {
-                    ZStack {
-                        Circle().fill(Color.orange.opacity(empty ? 0.35 : 1))
-                        if converting {
-                            ProgressView().controlSize(.mini).tint(.white)
-                        } else {
-                            Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                        }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            // Send: turn the quick note into a full note with bullet points.
+            Button { convert(current) } label: {
+                ZStack {
+                    Circle().fill(Color.orange.opacity(empty ? 0.35 : 1))
+                    if converting {
+                        ProgressView().controlSize(.mini).tint(.white)
+                    } else {
+                        Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
                     }
-                    .frame(width: 26, height: 26)
                 }
-                .buttonStyle(.plain)
-                .disabled(empty || converting)
-                .help("Als Notiz mit Stichpunkten speichern")
-                .padding(6)
+                .frame(width: 26, height: 26)
             }
+            .buttonStyle(.plain)
+            .disabled(empty || converting)
+            .help("Als Notiz mit Stichpunkten speichern")
+            .padding(6)
         }
     }
 
@@ -475,5 +478,100 @@ struct IslandShape: Shape {
         p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY), control: CGPoint(x: r.maxX - t, y: r.minY))
         p.closeSubpath()
         return p
+    }
+}
+
+/// Left edge of the note pad: a short line at rest; on hover four small filled symbols to switch notes.
+struct NotePicker: View {
+    let notes: [QuickNote]
+    let current: Int
+    let pick: (Int) -> Void
+    @ViewState private var hover = false
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Capsule().fill(.white.opacity(0.3))
+                .frame(width: 2.5, height: 16)
+                .padding(.leading, 3).padding(.top, 6)
+                .opacity(hover ? 0 : 1)
+            VStack(spacing: 5) {
+                ForEach(notes) { q in
+                    Button { pick(q.id) } label: {
+                        QuickNoteShape(index: q.id, filled: true)
+                            .opacity(q.id == current ? 1 : 0.45)
+                            .frame(width: 8, height: 8)
+                            .frame(width: 16, height: 15)
+                            .background(Circle().fill(.white.opacity(q.id == current ? 0.16 : 0)))
+                            .overlay(alignment: .topTrailing) {
+                                if !q.text.isEmpty && q.id != current {
+                                    Circle().fill(Color.orange).frame(width: 3.5, height: 3.5)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .help(["Dreieck", "Kreis", "Raute", "Rechteck"][q.id % 4])
+                }
+            }
+            .padding(.top, 2)
+            .opacity(hover ? 1 : 0)
+            .offset(x: hover ? 0 : -4)
+        }
+        .frame(width: 18, alignment: .topLeading)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .contentShape(Rectangle())
+        .onHover { h in withAnimation(.easeOut(duration: 0.16)) { hover = h } }
+        .offset(x: -6)
+    }
+}
+
+/// Now-playing strip at the top of the open island.
+struct MusicStrip: View {
+    let track: NowPlaying.Track
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.1))
+                MusicBars(playing: track.playing).frame(width: 14, height: 12)
+            }
+            .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                Text(track.artist.isEmpty ? track.player.rawValue : "\(track.artist) · \(track.player.rawValue)")
+                    .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 14) {
+                control("backward.fill") { NowPlaying.shared.previous() }
+                control(track.playing ? "pause.fill" : "play.fill", size: 15) { NowPlaying.shared.playPause() }
+                control("forward.fill") { NowPlaying.shared.next() }
+            }
+            .padding(.trailing, 6)
+        }
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
+    }
+
+    private func control(_ symbol: String, size: CGFloat = 12, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: size)).frame(width: 18, height: 18).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.85))
+    }
+}
+
+/// Three small bars that bounce while music plays.
+struct MusicBars: View {
+    let playing: Bool
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 12, paused: !playing)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(0..<3, id: \.self) { i in
+                    let h = playing ? 0.35 + 0.65 * abs(sin(t * (3.1 + Double(i) * 1.3) + Double(i))) : 0.3
+                    Capsule().fill(Color.green).frame(width: 3).frame(height: nil)
+                        .scaleEffect(x: 1, y: h, anchor: .bottom)
+                }
+            }
+        }
     }
 }

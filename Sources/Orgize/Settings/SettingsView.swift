@@ -82,6 +82,7 @@ private struct GoogleCalendarSettings: View {
                     .padding(Theme.m).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.red.opacity(0.08)))
             }
+            MacCalendarCard()
             if s.isConnected { connected(s) } else { signIn(s) }
             SettingsCard(title: "Projekte und Kalenderfarben",
                          subtitle: "Ordne jedem Projekt eine Google-Farbe zu. Termine in dieser Farbe erscheinen im Zeitplan des Projekts, exportierte Aufgaben bekommen sie, und das Projekt übernimmt sie im Board, im Zeitplan und im Cluster.") {

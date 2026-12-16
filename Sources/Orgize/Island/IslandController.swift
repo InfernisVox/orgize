@@ -72,6 +72,12 @@ final class IslandController {
     private func apply() {
         guard let store else { return }
         if store.data.islandEnabled { show(); layout(); updateFullscreen() } else { hide() }
+        let s = store.data.island
+        if store.data.islandEnabled && (s.showMusic || s.leftWing == .music || s.rightWing == .music) {
+            NowPlaying.shared.start()
+        } else {
+            NowPlaying.shared.stop()
+        }
     }
 
     private func show() {

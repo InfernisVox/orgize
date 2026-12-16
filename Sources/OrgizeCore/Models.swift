@@ -301,13 +301,16 @@ public struct AppData: Codable, Sendable {
     public var reminders = ReminderSettings()
     public var share = ShareSettings()
     public var island = IslandSettings()
+    /// Calendar events the user chose to show in the Gantt chart (none by default).
+    public var ganttEventIDs: [String] = []
+    public var macCalendars = MacCalendarSettings()
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
         case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
-        case projects, recipes, reminders, share, island
+        case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars
     }
 
     // Tolerant decoding so new fields never break old data files.
@@ -333,6 +336,8 @@ public struct AppData: Codable, Sendable {
         reminders = try c.decodeIfPresent(ReminderSettings.self, forKey: .reminders) ?? ReminderSettings()
         share = (try? c.decodeIfPresent(ShareSettings.self, forKey: .share)) ?? ShareSettings()
         island = (try? c.decodeIfPresent(IslandSettings.self, forKey: .island)) ?? IslandSettings()
+        ganttEventIDs = (try? c.decodeIfPresent([String].self, forKey: .ganttEventIDs)) ?? []
+        macCalendars = (try? c.decodeIfPresent(MacCalendarSettings.self, forKey: .macCalendars)) ?? MacCalendarSettings()
         migrateProjects()
     }
 

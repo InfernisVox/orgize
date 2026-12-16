@@ -7,6 +7,7 @@ struct OrgizeApp: App {
     @ViewState private var store: AppStore
     @ViewState private var calendar: CalendarSync
     @ViewState private var reminders: RemindersInbox
+    @ViewState private var macCalendars: MacCalendarSync
     @ViewState private var cookShare: CookShareSession
 
     init() {
@@ -19,6 +20,9 @@ struct OrgizeApp: App {
         _calendar = State(initialValue: CalendarSync(store: store))
         let reminders = RemindersInbox(store: store)
         _reminders = State(initialValue: reminders)
+        let macCalendars = MacCalendarSync(store: store)
+        _macCalendars = State(initialValue: macCalendars)
+        AppDelegate.macCalendars = macCalendars
         let cookShare = CookShareSession(store: store)
         _cookShare = State(initialValue: cookShare)
         AppDelegate.cookShare = cookShare
@@ -32,6 +36,7 @@ struct OrgizeApp: App {
                 .environment(store)
                 .environment(calendar)
                 .environment(reminders)
+                .environment(macCalendars)
                 .environment(cookShare)
                 .frame(minWidth: 980, minHeight: 620)
         }
@@ -110,6 +115,7 @@ struct OrgizeApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var store: AppStore?
     @MainActor static var reminders: RemindersInbox?
+    @MainActor static var macCalendars: MacCalendarSync?
     @MainActor static var cookShare: CookShareSession?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -120,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else {
                     IslandController.shared.start(store: store)
                     AppDelegate.reminders?.start()
+                    AppDelegate.macCalendars?.start()
                 }
                 ClipboardKeys.install(store: store)
             }

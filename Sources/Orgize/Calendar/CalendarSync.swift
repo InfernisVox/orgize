@@ -65,7 +65,7 @@ final class CalendarSync {
             s.calendars = []
             s.accountHint = ""
         }
-        store.setEvents([])
+        store.setEvents([], fromMac: false)
         status = .idle
     }
 
@@ -126,7 +126,7 @@ final class CalendarSync {
             let color = settings.calendars.first { $0.id == id }?.colorHex
             all += try await api.events(calendarID: id, from: from, to: to, calendarColor: color)
         }
-        store.setEvents(all)
+        store.setEvents(all, fromMac: false)
     }
 
     private func exportTasks(_ api: GoogleCalendarAPI) async throws {

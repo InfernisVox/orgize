@@ -160,21 +160,24 @@ struct GanttView: View {
             rows.append(.task(t, depth: depth, hasChildren: !kids.isEmpty))
             if !collapsed.contains(t.id) { kids.forEach { walk($0, depth: depth + 1) } }
         }
-        // Google events: those already turned into tasks show as the task; the rest go to the
-        // project whose Google colour they carry, or to "Google Kalender".
+        // Calendar events appear only when picked in the calendar („Im Gantt zeigen“). Those already turned
+        // into tasks show as the task; the rest go to the project whose colour they carry, or to "Kalender".
         let linked = Set(planner.data.tasks.compactMap(\.sourceEventID))
-        let events = planner.data.events.filter { !$0.isFromOrgize && !linked.contains($0.id) }.sorted { $0.start < $1.start }
+        let picked = Set(planner.data.ganttEventIDs)
+        let events = planner.data.events
+            .filter { picked.contains($0.id) && !$0.isFromOrgize && !linked.contains($0.id) }
+            .sorted { $0.start < $1.start }
         let byProject = Dictionary(grouping: events) { planner.data.project(forEvent: $0)?.id }
         if let projectID {
             planner.roots.filter { $0.projectID == projectID }.forEach { walk($0, depth: 0) }
             if let own = byProject[projectID], !own.isEmpty {
-                rows.append(.section("Termine aus Google"))
+                rows.append(.section("Termine aus dem Kalender"))
                 rows += own.map(Row.event)
             }
             return rows
         }
         if let loose = byProject[nil], !loose.isEmpty {
-            rows.append(.section("Google Kalender"))
+            rows.append(.section("Kalender"))
             rows += loose.map(Row.event)
         }
         for p in store.data.projects {
@@ -194,7 +197,8 @@ struct GanttView: View {
         for t in planner.data.tasks where projectID == nil || t.projectID == projectID {
             if let i = t.interval { lo = min(lo, Cal.add(days: -14, to: i.start)); hi = max(hi, Cal.add(days: 30, to: i.end)) }
         }
-        for e in planner.data.events { lo = min(lo, Cal.day(e.start)); hi = max(hi, Cal.add(days: 7, to: e.end)) }
+        let picked = Set(planner.data.ganttEventIDs)
+        for e in planner.data.events where picked.contains(e.id) { lo = min(lo, Cal.day(e.start)); hi = max(hi, Cal.add(days: 7, to: e.end)) }
         return (Cal.week(containing: lo).start, Cal.week(containing: hi).end)
     }
 

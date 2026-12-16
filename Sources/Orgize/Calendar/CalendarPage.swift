@@ -252,6 +252,12 @@ struct CalendarPage: View {
                     }
                 } label: { Label("Als Aufgabe in …", systemImage: "square.stack.3d.up") }
                     .menuStyle(.button).buttonStyle(PrimaryButtonStyle(height: 30)).fixedSize()
+                let ids = Set(selected.map(\.id))
+                let inGantt = ids.isSubset(of: Set(store.data.ganttEventIDs))
+                Button { store.setInGantt(ids, !inGantt) } label: {
+                    Label(inGantt ? "Aus Gantt entfernen" : "Im Gantt zeigen", systemImage: inGantt ? "chart.bar.xaxis" : "chart.bar.doc.horizontal")
+                }
+                .buttonStyle(OutlineButtonStyle(height: 30))
                 if selected.count == 1, let t = store.data.task(linkedTo: selected[0].id) {
                     Button { reveal(t.id) } label: { Label("Zur Aufgabe", systemImage: "arrow.right") }
                         .buttonStyle(OutlineButtonStyle(height: 30))
@@ -280,6 +286,15 @@ struct CalendarPage: View {
 
 /// One event in the week grid.
 struct EventChip: View {
+    /// White text on dark/saturated colours, near-black on light ones (yellow, light green …).
+    static func textColor(on hex: String) -> Color {
+        let h = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard h.count >= 6, let v = UInt32(h.prefix(6), radix: 16) else { return .white }
+        func lin(_ c: UInt32) -> Double { let x = Double(c) / 255; return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        let l = 0.2126 * lin(v >> 16 & 0xFF) + 0.7152 * lin(v >> 8 & 0xFF) + 0.0722 * lin(v & 0xFF)
+        return l > 0.45 ? Color.black.opacity(0.85) : .white
+    }
+
     @Environment(AppStore.self) private var store
     let event: CalendarEvent
     let selected: Bool
@@ -299,13 +314,22 @@ struct EventChip: View {
                 Text(event.timeText).font(.ui(11)).monospacedDigit().opacity(0.75)
             }
         }
-        .foregroundStyle(Theme.foreground)
+        .foregroundStyle(EventChip.textColor(on: event.colorHex ?? "#3B82F6"))
         .padding(.horizontal, 6).padding(.vertical, compact ? 2 : 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(c.opacity(selected ? 0.32 : hover ? 0.24 : 0.16)))
-        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 3).padding(.vertical, 2) }
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(selected ? c : .clear, lineWidth: 1.5))
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        // Strong colour with a Liquid-Glass sheen: saturated fill, glass on top, a light rim.
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+            ZStack {
+                shape.fill(c.opacity(selected ? 0.95 : hover ? 0.85 : 0.75))
+                shape.fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.0)], startPoint: .top, endPoint: .center))
+            }
+            .glassEffect(.regular.tint(c.opacity(0.55)), in: shape)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .strokeBorder(selected ? Theme.foreground.opacity(0.85) : .white.opacity(0.35), lineWidth: selected ? 1.5 : 0.6))
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .shadow(color: c.opacity(hover || selected ? 0.45 : 0.25), radius: hover || selected ? 6 : 3, y: 1.5)
         .scaleEffect(selected ? 1.02 : 1)
         .contentShape(Rectangle())
         .onTapGesture { tap(NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift)) }
@@ -315,6 +339,8 @@ struct EventChip: View {
         .help(event.clipboardText)
         .contextMenu {
             Button("Kopieren") { store.copyEvents([event.id]) }
+            let inGantt = store.data.ganttEventIDs.contains(event.id)
+            Button(inGantt ? "Aus Gantt entfernen" : "Im Gantt zeigen") { store.setInGantt([event.id], !inGantt) }
             Menu("Als Aufgabe in") {
                 ForEach(store.data.projects) { p in
                     Button(p.name) { store.addTask(fromEvent: event, projectID: p.id) }

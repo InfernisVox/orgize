@@ -207,3 +207,13 @@ public enum Base64URL {
         return Data(base64Encoded: t)
     }
 }
+
+/// Every participant gets an animal as picture, the same on Mac and phone (derived from the name).
+public enum ShareAvatar {
+    public static let animals = ["🐸", "🐭", "🦊", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🐵", "🐧", "🐙", "🦉", "🐢", "🦔", "🐰"]
+    public static func emoji(for name: String) -> String {
+        var h: UInt32 = 2166136261
+        for b in name.lowercased().utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+        return animals[Int(h % UInt32(animals.count))]
+    }
+}

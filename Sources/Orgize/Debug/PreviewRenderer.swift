@@ -28,6 +28,7 @@ enum PreviewRenderer {
         store.selection = store.data.tasks.first { $0.title == "UI Design" }?.id
         let sync = CalendarSync(store: store)
         let inbox = RemindersInbox(store: store) // never started in previews: no Reminders access
+        let macCals = MacCalendarSync(store: store) // never started in previews: no Calendar access
         let share = CookShareSession(store: store) // never connects in previews
         store.addShopping("Milch"); store.addShopping("Eier"); store.addShopping("Holzschrauben")
         store.addShopping("Bananen"); store.addShopping("Akkus"); store.addShopping("Spülmittel")
@@ -109,7 +110,7 @@ enum PreviewRenderer {
                    scheme: scheme, to: dir.appendingPathComponent("calendar-panel-\(suffix).png"))
             for tab in [SettingsTab.calendar, .phone, .share, .everywhere, .privacy] {
                 store.settingsTab = tab
-                render(SettingsPage(scrolls: false).environment(store).environment(share).environment(sync).environment(inbox), size: CGSize(width: 900, height: 1100),
+                render(SettingsPage(scrolls: false).environment(store).environment(share).environment(sync).environment(inbox).environment(macCals), size: CGSize(width: 900, height: 1100),
                        scheme: scheme, to: dir.appendingPathComponent("settings-\(tab.rawValue)-\(suffix).png"))
             }
             render(RecipesPanelPreview().environment(store).environment(share), size: CGSize(width: 232, height: 760),
@@ -146,6 +147,10 @@ enum PreviewRenderer {
                    size: expanded ? island.expandedSize : island.collapsedSize, scheme: .dark, to: dir.appendingPathComponent("\(name).png"))
         }
         islandShot("island", expanded: true)
+        NowPlaying.shared.previewSet(.init(title: "Teardrop", artist: "Massive Attack", playing: true, player: .music))
+        islandShot("island-music", expanded: true) { $0.showMusic = true; $0.height = 300; $0.rightWing = .music }
+        islandShot("island-music-collapsed", expanded: false) { $0.rightWing = .music }
+        NowPlaying.shared.previewSet(nil)
         islandShot("island-collapsed", expanded: false)
         islandShot("island-wings", expanded: false) { $0.leftWing = .todayProgress; $0.rightWing = .nextDue; $0.wingWidth = 54 }
         islandShot("island-floating", expanded: true, floating: true, atNotch: false) {

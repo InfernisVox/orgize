@@ -63,7 +63,7 @@ struct CookTogetherBar: View {
 
     private func detail(configured: Bool) -> String {
         if sharingHere {
-            let who = share.people.isEmpty ? "Noch niemand hat etwas abgehakt." : "Dabei: \(share.people.joined(separator: ", "))"
+            let who = share.people.isEmpty ? "Noch niemand hat etwas abgehakt." : "Dabei: \(share.people.map { "\(ShareAvatar.emoji(for: $0)) \($0)" }.joined(separator: "  "))"
             return copied ? "Link kopiert, schick ihn per Nachricht. \(who)" : who
         }
         if let other = otherRecipe { return "Läuft gerade für „\(other.title)“." }

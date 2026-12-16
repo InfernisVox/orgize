@@ -5,7 +5,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
     public enum Placement: String, Codable, CaseIterable, Sendable { case top, floating }
     public enum Display: String, Codable, CaseIterable, Sendable { case automatic, main, builtIn }
     public enum Trigger: String, Codable, CaseIterable, Sendable { case hover, click }
-    public enum Wing: String, Codable, CaseIterable, Sendable { case openCount, nextDue, todayProgress, none }
+    public enum Wing: String, Codable, CaseIterable, Sendable { case openCount, nextDue, todayProgress, music, none }
     public enum Look: String, Codable, CaseIterable, Sendable { case black, glass }
 
     /// Docked at the top edge (default: over the notch) or floating anywhere as a pill.
@@ -32,6 +32,8 @@ public struct IslandSettings: Codable, Hashable, Sendable {
     public var showTasks = true
     public var showNotes = true
     public var notesFirst = false
+    /// Shows what Music or Spotify is playing, with play/pause and skip.
+    public var showMusic = false
     public var taskCount = 6
     public var look: Look = .black
 
@@ -72,7 +74,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case placement, topOffset, floatX, floatY, width, height, wingWidth, cornerRadius, display, trigger, hoverDelay
-        case hideInFullscreen, haptics, leftWing, rightWing, showTasks, showNotes, notesFirst, taskCount, look
+        case hideInFullscreen, haptics, leftWing, rightWing, showTasks, showNotes, notesFirst, showMusic, taskCount, look
     }
 
     /// Tolerant: every field is optional, unknown enum values fall back to the default.
@@ -88,6 +90,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
         hideInFullscreen = v(.hideInFullscreen, d.hideInFullscreen); haptics = v(.haptics, d.haptics)
         leftWing = v(.leftWing, d.leftWing); rightWing = v(.rightWing, d.rightWing)
         showTasks = v(.showTasks, d.showTasks); showNotes = v(.showNotes, d.showNotes); notesFirst = v(.notesFirst, d.notesFirst)
+        showMusic = v(.showMusic, d.showMusic)
         taskCount = v(.taskCount, d.taskCount); look = v(.look, d.look)
         self = self.clamped
     }

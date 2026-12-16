@@ -575,6 +575,24 @@ final class AppStore {
         changed(tasks: false)
     }
 
+    /// Shows or hides calendar events in the Gantt chart (only events picked here appear there).
+    func setInGantt(_ ids: Set<String>, _ on: Bool) {
+        data.ganttEventIDs.removeAll { ids.contains($0) }
+        if on { data.ganttEventIDs += ids.sorted() }
+        changed(tasks: false)
+    }
+
+    func updateMacCalendars(_ mutate: (inout MacCalendarSettings) -> Void) {
+        mutate(&data.macCalendars)
+        changed(tasks: false)
+    }
+
+    /// Replaces the events of one source: Google (default) or the macOS calendars (ids start with "ek:").
+    func setEvents(_ events: [CalendarEvent], fromMac: Bool = false) {
+        let keep = data.events.filter { $0.id.hasPrefix(MacCalendarSettings.idPrefix) != fromMac }
+        setEvents(keep + events)
+    }
+
     func setEvents(_ events: [CalendarEvent]) {
         data.events = events
         // Tasks pasted from events follow them (date moved in Google → task and Gantt bar move too).

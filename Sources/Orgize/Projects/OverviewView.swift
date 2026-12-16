@@ -1,22 +1,33 @@
 import SwiftUI
 import OrgizeCore
 
-/// All projects at once: project cards on the left, a small 3D cluster of every task at the side.
+/// All projects at once: project cards, and the 3D cluster of every task in a sidebar on the right
+/// that can be closed (and reopened from the header).
 struct OverviewView: View {
     @Environment(AppStore.self) private var store
     @AppStorage("cluster.today") private var todayOnly = false
+    @AppStorage("cluster.sidebar") private var showCluster = true
     /// Previews only: a precomputed cluster layout.
     var clusterPreset: [UUID: Point3]? = nil
 
-    static let clusterSize = CGSize(width: 300, height: 210)
+    static let sidebarWidth: CGFloat = 340
+    static let clusterSize = CGSize(width: 340, height: 380)
 
     var body: some View {
         let planner = store.planner
         let running = planner.runningToday
-        HStack(alignment: .top, spacing: Theme.xl) {
+        HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: Theme.l) {
                 PageHeader(title: "Übersicht",
-                           subtitle: "\(store.data.projects.count) Projekte · \(store.data.tasks.filter { !$0.isDone }.count) offen · \(running.count) laufen heute parallel")
+                           subtitle: "\(store.data.projects.count) Projekte · \(store.data.tasks.filter { !$0.isDone }.count) offen · \(running.count) laufen heute parallel") {
+                    if !showCluster {
+                        Button { withAnimation(Theme.snappy) { showCluster = true } } label: {
+                            Label("3D-Cluster", systemImage: "sidebar.right")
+                        }
+                        .buttonStyle(OutlineButtonStyle())
+                        .transition(.opacity)
+                    }
+                }
                 MaybeScroll(scrolls: clusterPreset == nil) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 188, maximum: 188), spacing: Theme.m, alignment: .topLeading)],
                               alignment: .leading, spacing: Theme.m) {
@@ -43,26 +54,36 @@ struct OverviewView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .padding(.horizontal, Theme.xl)
+            .padding(.top, Theme.xl)
+            .padding(.bottom, Theme.l)
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            clusterCard
-                .zIndex(1)
+            if showCluster {
+                clusterSidebar
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .zIndex(1)
+            }
         }
-        .padding(.horizontal, Theme.xl)
-        .padding(.top, Theme.xl)
-        .padding(.bottom, Theme.l)
     }
 
-    /// The 3D cluster as a small card at the side: drag to rotate, scroll to zoom, hover for details.
-    private var clusterCard: some View {
-        VStack(alignment: .leading, spacing: Theme.s) {
-            HStack {
-                Text("Alle Aufgaben in 3D").font(.ui(13, .medium)).foregroundStyle(Theme.mutedText)
+    /// The 3D cluster as a full-height sidebar: drag to rotate, scroll to zoom, hover for details, ✕ to close.
+    private var clusterSidebar: some View {
+        let planner = store.planner
+        return VStack(alignment: .leading, spacing: Theme.m) {
+            HStack(spacing: Theme.s) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("3D-Cluster").font(.ui(15, .semibold))
+                    Text("Alle Aufgaben und ihre Abhängigkeiten").font(.ui(12)).foregroundStyle(Theme.mutedText)
+                }
                 Spacer()
-                SegmentedTabs(items: [(false, "Alle"), (true, "Heute")], selection: $todayOnly, fill: false)
-                    .fixedSize()
-                    .scaleEffect(0.88, anchor: .trailing)
+                Button { withAnimation(Theme.snappy) { showCluster = false } } label: {
+                    Image(systemName: "sidebar.right").font(.system(size: 13, weight: .medium))
+                }
+                .buttonStyle(GhostButtonStyle(padding: 6)).foregroundStyle(Theme.mutedText)
+                .help("Seitenleiste schließen")
             }
+            SegmentedTabs(items: [(false, "Alle"), (true, "Heute")], selection: $todayOnly)
             Group {
                 if let clusterPreset {
                     ClusterView(todayOnly: todayOnly, compact: true, preset: clusterPreset, presetSize: Self.clusterSize)
@@ -70,11 +91,35 @@ struct OverviewView: View {
                     ClusterView(todayOnly: todayOnly, compact: true)
                 }
             }
-            .frame(width: Self.clusterSize.width, height: Self.clusterSize.height)
-            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardColor))
+            .frame(maxWidth: .infinity, minHeight: 260, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.background.opacity(0.6)))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.border))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            // Projects as legend: colour, name, open tasks.
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(store.data.projects) { p in
+                    let open = store.data.tasks.filter { $0.projectID == p.id && !$0.isDone }.count
+                    HStack(spacing: 8) {
+                        Circle().fill(Color(hex: p.colorHex)).frame(width: 8, height: 8)
+                        Text(p.name).font(.ui(12.5)).lineLimit(1)
+                        Spacer()
+                        Text("\(open)").font(.ui(12)).monospacedDigit().foregroundStyle(Theme.mutedText)
+                    }
+                }
+                HStack(spacing: 6) {
+                    Circle().strokeBorder(Theme.green, lineWidth: 1.5).frame(width: 10, height: 10)
+                    Text("läuft heute · \(planner.runningToday.count)").font(.ui(12)).foregroundStyle(Theme.mutedText)
+                    Spacer()
+                    Text("Ziehen dreht · ⌥ verschiebt").font(.ui(11)).foregroundStyle(Theme.mutedText.opacity(0.8))
+                }
+                .padding(.top, 2)
+            }
         }
-        .frame(width: Self.clusterSize.width)
+        .padding(Theme.l)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Theme.cardColor)
+        .overlay(alignment: .leading) { Rectangle().fill(Theme.border).frame(width: 1) }
+        .resizableWidth("cluster", default: Self.sidebarWidth, range: 280...720, edge: .leading)
     }
 }
 

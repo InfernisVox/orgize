@@ -5,33 +5,31 @@ import OrgizeCore
 /// Single source of truth for the app. All mutations go through here so that
 /// saving, undo, widget refresh and calendar export stay consistent.
 enum AppSection: String, CaseIterable, Identifiable {
-    case home, board, timeline, notes, shopping
+    case home, projects, notes, recipes, shopping
     var id: String { rawValue }
     var label: String {
         switch self {
         case .home: "Start"
-        case .board: "Board"
-        case .timeline: "Zeitplan"
+        case .projects: "Projekte"
         case .notes: "Notizen"
+        case .recipes: "Rezepte"
         case .shopping: "Einkaufsliste"
-        }
-    }
-    var selectedSymbol: String {
-        switch self {
-        case .home: "house.fill"
-        case .shopping: "cart.fill"
-        default: symbol
         }
     }
     var symbol: String {
         switch self {
         case .home: "house"
-        case .board: "point.3.connected.trianglepath.dotted"
-        case .timeline: "chart.bar.xaxis"
+        case .projects: "square.stack.3d.up"
         case .notes: "note.text"
+        case .recipes: "fork.knife"
         case .shopping: "cart"
         }
     }
+    var selectedSymbol: String { symbol }
+}
+
+enum RecipeFilter: Hashable {
+    case all, favorites, quick, source(String)
 }
 
 @MainActor
@@ -44,6 +42,12 @@ final class AppStore {
     var showQuickAdd = false
     var section: AppSection = .home
     var openNoteID: UUID?
+    /// Project shown in "Projekte"; nil = Übersicht (all projects).
+    var currentProjectID: UUID?
+    var openRecipeID: UUID?
+    var notesSearch = ""
+    var recipeSearch = ""
+    var recipeFilter: RecipeFilter = .all
 
     @ObservationIgnored weak var undoManager: UndoManager?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -129,6 +133,7 @@ final class AppStore {
             t.people = p.people
             t.exportToCalendar = false
         }
+        t.projectID = task(parent)?.projectID ?? activeProjectID
         data.tasks.append(t)
         if select { selection = t.id }
         if editTitle { editingTitleID = t.id }
@@ -217,6 +222,145 @@ final class AppStore {
         data.tasks.append(t)
         selection = t.id
         changed()
+    }
+
+    // MARK: - Projects
+
+    var currentProject: Project? { data.projects.first { $0.id == currentProjectID } }
+
+    /// Project new tasks go to: the open one, else the first.
+    var activeProjectID: UUID? {
+        if let id = currentProjectID, data.projects.contains(where: { $0.id == id }) { return id }
+        if data.projects.isEmpty {
+            data.projects = [Project(name: "Mein Projekt", colorIndex: 0)]
+            changed(tasks: false)
+        }
+        return data.projects.first?.id
+    }
+
+    func project(_ id: UUID?) -> Project? {
+        guard let id else { return nil }
+        return data.projects.first { $0.id == id }
+    }
+
+    func tasks(in projectID: UUID?) -> [TaskItem] {
+        guard let projectID else { return data.tasks }
+        return data.tasks.filter { $0.projectID == projectID }
+    }
+
+    @discardableResult
+    func addProject(name: String = "Neues Projekt") -> UUID {
+        checkpoint("Projekt anlegen")
+        let used = Set(data.projects.map(\.colorIndex))
+        let color = (0..<Project.palette.count).first { !used.contains($0) } ?? data.projects.count
+        let p = Project(name: name, colorIndex: color)
+        data.projects.append(p)
+        currentProjectID = p.id
+        section = .projects
+        changed(tasks: false)
+        return p.id
+    }
+
+    func renameProject(_ id: UUID, _ name: String) {
+        guard let i = data.projects.firstIndex(where: { $0.id == id }) else { return }
+        data.projects[i].name = name
+        changed(tasks: false)
+    }
+
+    func recolorProject(_ id: UUID, _ index: Int) {
+        guard let i = data.projects.firstIndex(where: { $0.id == id }) else { return }
+        data.projects[i].colorIndex = index
+        changed(tasks: false)
+    }
+
+    /// Deletes a project together with its tasks (undo restores everything).
+    func deleteProject(_ id: UUID) {
+        checkpoint("Projekt löschen")
+        let ids = Set(data.tasks.filter { $0.projectID == id }.map(\.id))
+        for t in data.tasks where ids.contains(t.id) {
+            if let ev = t.googleEventID { data.calendar.pendingDeletes.append(ev) }
+        }
+        data.tasks.removeAll { ids.contains($0.id) }
+        data.dependencies.removeAll { ids.contains($0.from) || ids.contains($0.to) }
+        data.projects.removeAll { $0.id == id }
+        if currentProjectID == id { currentProjectID = nil }
+        if let s = selection, ids.contains(s) { selection = nil }
+        changed()
+    }
+
+    /// Moves a task (with its subtasks) into another project.
+    func moveTask(_ id: UUID, toProject pid: UUID) {
+        checkpoint("In Projekt verschieben")
+        let ids = Set([id] + planner.descendants(of: id).map(\.id))
+        for i in data.tasks.indices where ids.contains(data.tasks[i].id) { data.tasks[i].projectID = pid }
+        // A moved subtask leaves its old parent if that stays behind.
+        if let i = data.tasks.firstIndex(where: { $0.id == id }), let p = task(data.tasks[i].parentID), p.projectID != pid {
+            data.tasks[i].parentID = nil
+        }
+        changed()
+    }
+
+    /// Opens the board of the task's project.
+    func goToBoard(_ taskID: UUID?) {
+        if let pid = task(taskID)?.projectID { currentProjectID = pid } else if currentProjectID == nil { currentProjectID = data.projects.first?.id }
+        section = .projects
+    }
+
+    func openProject(_ id: UUID?) {
+        currentProjectID = id
+        section = .projects
+    }
+
+    // MARK: - Recipes
+
+    func recipe(_ id: UUID?) -> Recipe? {
+        guard let id else { return nil }
+        return data.recipes.first { $0.id == id }
+    }
+
+    func addRecipe(_ r: Recipe) {
+        data.recipes.insert(r, at: 0)
+        changed(tasks: false)
+        saveNow()
+    }
+
+    func updateRecipe(_ id: UUID, _ mutate: (inout Recipe) -> Void) {
+        guard let i = data.recipes.firstIndex(where: { $0.id == id }) else { return }
+        mutate(&data.recipes[i])
+        changed(tasks: false)
+    }
+
+    func toggleStep(_ recipeID: UUID, _ stepID: UUID) {
+        updateRecipe(recipeID) { r in
+            if let i = r.steps.firstIndex(where: { $0.id == stepID }) { r.steps[i].done.toggle() }
+        }
+    }
+
+    func resetSteps(_ recipeID: UUID) {
+        updateRecipe(recipeID) { r in for i in r.steps.indices { r.steps[i].done = false } }
+    }
+
+    func deleteRecipe(_ id: UUID) {
+        checkpoint("Rezept löschen")
+        if let file = recipe(id)?.imageFile { RecipeImages.remove(file) }
+        data.recipes.removeAll { $0.id == id }
+        if openRecipeID == id { openRecipeID = nil }
+        changed(tasks: false)
+    }
+
+    /// Puts the ingredients (scaled to `servings`) on the shopping list.
+    func addIngredientsToShopping(_ r: Recipe, servings: Int) {
+        let factor = Double(servings) / Double(max(r.servings, 1))
+        for ing in r.ingredients {
+            let name = ing.name
+            guard !name.isEmpty else { continue }
+            addShopping(name)
+            if let i = data.shopping.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }),
+               let a = ing.amount {
+                data.shopping[i].note = RecipeFormat.amount(a * factor, unit: ing.unit)
+            }
+        }
+        changed(tasks: false)
     }
 
     // MARK: - Relations
@@ -344,6 +488,16 @@ final class AppStore {
         openNoteID = n.id
         changed(tasks: false)
         return n.id
+    }
+
+    var sortedNotes: [Note] {
+        let q = notesSearch.trimmingCharacters(in: .whitespaces).lowercased()
+        return data.notes
+            .filter { q.isEmpty || $0.body.lowercased().contains(q) }
+            .sorted { a, b in
+                if a.isPinned != b.isPinned { return a.isPinned }
+                return a.updatedAt > b.updatedAt
+            }
     }
 
     func note(_ id: UUID?) -> Note? {
@@ -548,6 +702,26 @@ final class AppStore {
 
     // MARK: - Sample data
 
+    static func sampleRecipe() -> Recipe {
+        var r = RecipeParser.parse(text: """
+        Spaghetti Carbonara
+        Zutaten
+        400 g Spaghetti
+        150 g Pancetta
+        4 Eier
+        60 g Parmesan
+        1 Prise Pfeffer
+        Zubereitung
+        Spaghetti in reichlich Salzwasser bissfest kochen. Pancetta würfeln und in einer Pfanne knusprig braten. Eier mit dem geriebenen Parmesan und Pfeffer verquirlen. Nudeln abgießen, dabei eine Tasse Nudelwasser auffangen. Nudeln in die Pfanne geben, vom Herd nehmen und die Eimasse unterrühren. Mit etwas Nudelwasser cremig rühren und sofort servieren.
+        """)
+        r.servings = 4
+        r.totalMinutes = 25
+        r.sourceURL = "https://www.chefkoch.de/rezepte/carbonara.html"
+        r.macros = RecipeParser.estimateMacros(r.ingredients, servings: 4)
+        if r.steps.count > 2 { r.steps[0].done = true }
+        return r
+    }
+
     static func sampleData() -> AppData {
         var d = AppData()
         let today = Cal.day(Date())
@@ -574,16 +748,58 @@ final class AppStore {
         let launch = TaskItem(title: "Abgabe Prototyp", kind: .milestone, priority: .urgent,
                               position: Point(x: 1080, y: 120),
                               start: Cal.add(days: 22, to: today), end: Cal.add(days: 22, to: today))
-        d.tasks = [research, ui, wcag, tokens, review, launch]
+        let web = Project(name: "Website Relaunch", colorIndex: 0)
+        let move = Project(name: "Umzug", colorIndex: 1)
+        let thesis = Project(name: "Masterarbeit", colorIndex: 4)
+        d.projects = [web, move, thesis]
+        var webTasks = [research, ui, wcag, tokens, review, launch]
+        for i in webTasks.indices { webTasks[i].projectID = web.id }
+
+        func t(_ title: String, _ p: Project, parent: TaskItem? = nil, kind: TaskKind = .task, priority: Priority = .normal,
+               from a: Int, to b: Int, done: Bool = false) -> TaskItem {
+            var x = TaskItem(title: title, kind: kind, priority: priority, parentID: parent?.id,
+                             start: Cal.add(days: a, to: today), end: Cal.add(days: b, to: today))
+            x.projectID = p.id
+            if done { x.status = .done; x.completedAt = Date() }
+            return x
+        }
+        let boxes = t("Kartons besorgen", move, from: -3, to: 1, done: true)
+        let cancel = t("Alte Wohnung kündigen", move, priority: .high, from: -1, to: 2)
+        let van = t("Umzugswagen buchen", move, from: 2, to: 4)
+        let admin = t("Ummelden", move, from: 10, to: 16)
+        let power = t("Strom ummelden", move, parent: admin, from: 10, to: 12)
+        let internet = t("Internet umziehen", move, parent: admin, from: 12, to: 16)
+        let movein = t("Einzug", move, kind: .milestone, priority: .urgent, from: 9, to: 9)
+        let lit = t("Literatur sichten", thesis, from: -6, to: 6)
+        let expose = t("Exposé", thesis, priority: .high, from: 3, to: 12)
+        let outline = t("Gliederung", thesis, parent: expose, from: 3, to: 6)
+        let method = t("Methodik skizzieren", thesis, parent: expose, from: 6, to: 11)
+        let talk = t("Gespräch Betreuerin", thesis, kind: .appointment, from: 13, to: 13)
+        let ch1 = t("Kapitel 1 schreiben", thesis, from: 14, to: 30)
+        d.tasks = webTasks + [boxes, cancel, van, admin, power, internet, movein, lit, expose, outline, method, talk, ch1]
         d.dependencies = [
             Dependency(from: research.id, to: ui.id),
             Dependency(from: ui.id, to: review.id),
             Dependency(from: review.id, to: launch.id),
+            Dependency(from: boxes.id, to: van.id),
+            Dependency(from: cancel.id, to: movein.id),
+            Dependency(from: van.id, to: movein.id),
+            Dependency(from: movein.id, to: admin.id),
+            Dependency(from: lit.id, to: expose.id),
+            Dependency(from: expose.id, to: talk.id),
+            Dependency(from: talk.id, to: ch1.id),
+            Dependency(from: research.id, to: lit.id),      // across projects
+            Dependency(from: movein.id, to: ch1.id),        // across projects
         ]
-        // Tidy, non-overlapping start layout.
-        for (id, p) in BoardLayout.flow(d, sizes: [:], defaultSize: BoardLayout.Size(w: 264, h: 300)) {
-            if let k = d.tasks.firstIndex(where: { $0.id == id }) { d.tasks[k].position = p }
+        // Tidy, non-overlapping start layout per project.
+        for p in d.projects {
+            var sub = d
+            sub.tasks = d.tasks.filter { $0.projectID == p.id }
+            for (id, pos) in BoardLayout.flow(sub, sizes: [:], defaultSize: BoardLayout.Size(w: 264, h: 300)) {
+                if let k = d.tasks.firstIndex(where: { $0.id == id }) { d.tasks[k].position = pos }
+            }
         }
+        d.recipes = [sampleRecipe()]
         return d
     }
 }

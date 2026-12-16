@@ -21,17 +21,35 @@ enum PreviewRenderer {
            let end = ui.interval?.end {
             store.update(wcag.id) { $0.end = Cal.add(days: 3, to: end) } // demo conflict
         }
+        let web = store.data.projects.first?.id
         let island = IslandModel()
         island.expanded = true
         island.notchSize = CGSize(width: 200, height: 32)
 
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .light ? "light" : "dark"
+            store.section = .projects
+            store.currentProjectID = nil
+            render(ContentView().environment(store).environment(sync), size: CGSize(width: 1440, height: 900),
+                   scheme: scheme, to: dir.appendingPathComponent("shell-\(suffix).png"))
+            render(ClusterPreview().environment(store), size: CGSize(width: 1100, height: 620),
+                   scheme: scheme, to: dir.appendingPathComponent("cluster-\(suffix).png"))
+            render(HStack(spacing: 12) {
+                ForEach(store.data.projects) { p in ProjectCard(project: p, planner: store.planner, running: 1) }
+            }.padding(16).environment(store), size: CGSize(width: 760, height: 150),
+                   scheme: scheme, to: dir.appendingPathComponent("projectcards-\(suffix).png"))
+            store.currentProjectID = web
+            render(RecipesView(scrolls: false).environment(store), size: CGSize(width: 1100, height: 720),
+                   scheme: scheme, to: dir.appendingPathComponent("recipes-\(suffix).png"))
+            store.openRecipeID = store.data.recipes.first?.id
+            render(RecipesView(scrolls: false).environment(store), size: CGSize(width: 1200, height: 900),
+                   scheme: scheme, to: dir.appendingPathComponent("recipe-detail-\(suffix).png"))
+            store.openRecipeID = nil
             render(BoardPreview().environment(store).environment(sync), size: CGSize(width: 1300, height: 640),
                    scheme: scheme, to: dir.appendingPathComponent("board-\(suffix).png"))
             render(GanttPreview().environment(store), size: CGSize(width: 1300, height: 360),
                    scheme: scheme, to: dir.appendingPathComponent("gantt-\(suffix).png"))
-            render(MenuBarView().environment(store).environment(sync), size: CGSize(width: 340, height: 640),
+            render(MenuBarView().environment(store).environment(sync), size: CGSize(width: 368, height: 680),
                    scheme: scheme, to: dir.appendingPathComponent("menubar-\(suffix).png"))
             render(HomeView(scrolls: false).environment(store).environment(sync), size: CGSize(width: 1000, height: 980),
                    scheme: scheme, to: dir.appendingPathComponent("home-\(suffix).png"))
@@ -90,7 +108,7 @@ private struct BoardPreview: View {
         ZStack(alignment: .topLeading) {
             DotGrid(offset: offset, zoom: 1)
             EdgeLayer(planner: planner, frameOf: frames, link: nil)
-            ForEach(store.data.tasks) { t in
+            ForEach(store.data.tasks.filter { $0.projectID == store.currentProjectID }) { t in
                 NodeView(task: t, planner: planner, selected: store.selection == t.id, linkTarget: false,
                          onPortDrag: { _, _ in }, onPortDragEnd: { _, _ in })
                     .frame(width: BoardView.nodeWidth)
@@ -106,17 +124,21 @@ private struct GanttPreview: View {
     var body: some View {
         let planner = store.planner
         let start = Cal.week(containing: Cal.add(days: -7, to: Date())).start
-        var rows: [GanttView.Row] = [.section("Aufgaben & Meilensteine")]
+        var rows: [GanttView.Row] = []
         func walk(_ t: TaskItem, _ d: Int) {
             rows.append(.task(t, depth: d, hasChildren: !planner.kids(t.id).isEmpty))
             planner.kids(t.id).forEach { walk($0, d + 1) }
         }
-        planner.roots.forEach { walk($0, 0) }
+        for p in store.data.projects {
+            rows.append(.project(p, open: 0))
+            planner.roots.filter { $0.projectID == p.id }.forEach { walk($0, 0) }
+        }
+        let colors = Dictionary(uniqueKeysWithValues: store.data.projects.map { ($0.id, Color(hex: $0.colorHex)) })
         return VStack(spacing: 0) {
             GanttHeader(start: start, days: 42, dayW: 30, scrollX: 0).frame(height: GanttView.headerHeight)
             Divider()
             GanttCanvas(rows: rows, planner: planner, start: start, days: 42, dayW: 30,
-                        selection: store.selection, preview: nil)
+                        selection: store.selection, preview: nil, projectColors: colors)
                 .frame(height: CGFloat(rows.count) * GanttView.rowHeight)
         }
     }
@@ -126,4 +148,16 @@ private struct GanttPreview: View {
 private struct InspectorStatic: View {
     let task: TaskItem
     var body: some View { InspectorView(task: task, scrolls: false) }
+}
+
+/// Cluster with a synchronously computed layout (the live view lays out in the background).
+private struct ClusterPreview: View {
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        let idx = Dictionary(uniqueKeysWithValues: store.data.projects.enumerated().map { ($1.id, $0) })
+        let nodes = store.data.tasks.map { ClusterLayout.Node(id: $0.id, group: idx[$0.projectID ?? UUID()] ?? 0) }
+        let edges = store.data.tasks.compactMap { t in t.parentID.map { ($0, t.id) } } + store.data.dependencies.map { ($0.from, $0.to) }
+        let pos = ClusterLayout.layout(nodes: nodes, edges: edges, groups: idx.count).mapValues { CGPoint(x: $0.x, y: $0.y) }
+        ClusterView(todayOnly: false, preset: pos, presetSize: CGSize(width: 1100, height: 620))
+    }
 }

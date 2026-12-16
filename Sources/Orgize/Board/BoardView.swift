@@ -17,6 +17,7 @@ struct BoardView: View {
     @ViewState private var toast: String?
     @AppStorage("boardHideDone") private var hideDone = false
     @AppStorage("boardSnap") private var snapToGrid = true
+    @AppStorage("board.lastProject") private var lastProject = ""
     @FocusState private var boardFocused: Bool
 
     static let nodeWidth: CGFloat = 264
@@ -68,6 +69,12 @@ struct BoardView: View {
             input.onZoom = { f, p in zoom(by: f, at: p) }
             input.start()
             boardFocused = true
+            // Opening another project: frame its tasks once.
+            let pid = store.currentProjectID?.uuidString ?? ""
+            if pid != lastProject {
+                lastProject = pid
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { fitAll() }
+            }
         }
         .onDisappear { input.stop() }
         .onReceive(NotificationCenter.default.publisher(for: .orgizeNewNode)) { note in
@@ -161,7 +168,7 @@ struct BoardView: View {
     private func removeButton(at p: CGPoint, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: "xmark")
-                .font(.system(size: 9, weight: .bold))
+                .font(.ui(9, .bold))
                 .frame(width: 18, height: 18)
                 .background(Circle().fill(Theme.card))
                 .overlay(Circle().strokeBorder(Theme.borderStrong))
@@ -176,22 +183,22 @@ struct BoardView: View {
     private var overlays: some View {
         ZStack(alignment: .bottom) {
             Color.clear
-            if store.data.tasks.isEmpty { hint.padding(.bottom, 104) }
+            if !store.data.tasks.contains(where: inProject) { hint.padding(.bottom, Theme.xxl) }
             HStack {
                 Spacer()
                 zoomControls
             }
             .padding(.horizontal, Theme.l)
-            .padding(.bottom, Theme.l + 8)
+            .padding(.bottom, Theme.l)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .top) {
             if let toast {
                 Text(toast)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.ui(14, .medium))
                     .padding(.horizontal, Theme.l).padding(.vertical, Theme.s + 2)
-                    .glassPanel(radius: 20)
-                    .padding(.top, 96)
+                    .glassPanel(radius: 10)
+                    .padding(.top, Theme.l)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -201,10 +208,10 @@ struct BoardView: View {
 
     private var hint: some View {
         Label("Doppelklick oder ⌘N legt eine Aufgabe an", systemImage: "cursorarrow.click.2")
-            .font(.system(size: 14))
+            .font(.ui(14))
             .foregroundStyle(.secondary)
             .padding(.horizontal, Theme.l).padding(.vertical, Theme.s + 2)
-            .glassPanel(radius: 20)
+            .glassPanel(radius: 10)
             .allowsHitTesting(false)
     }
 
@@ -219,9 +226,9 @@ struct BoardView: View {
             Button { fitAll() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.help("Alles zeigen")
         }
         .buttonStyle(GhostButtonStyle(padding: 8))
-        .font(.system(size: 13, weight: .medium))
+        .font(.ui(13, .medium))
         .padding(Theme.xs)
-        .glassEffect(.regular, in: Capsule())
+        .glassPanel(radius: 10)
     }
 
     // MARK: - Organise (right-click on the board)
@@ -244,7 +251,9 @@ struct BoardView: View {
                          _ layout: (AppData, [UUID: BoardLayout.Size], BoardLayout.Size) -> [UUID: Point]) {
         let sz = sizes.mapValues { BoardLayout.Size(w: $0.width, h: $0.height) }
         let def = BoardLayout.Size(w: Self.defaultSize.width, h: Self.defaultSize.height)
-        let positions = layout(store.data, sz, def)
+        var d = store.data
+        d.tasks = d.tasks.filter(inProject)
+        let positions = layout(d, sz, def)
         withAnimation(.spring(duration: 0.5, bounce: 0.12)) { store.arrange(positions, name: name) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { fitAll() }
     }
@@ -253,7 +262,11 @@ struct BoardView: View {
         arrange("Subtasks anordnen") { d, sz, def in BoardLayout.children(of: id, in: d, sizes: sz, defaultSize: def) }
     }
 
-    private func isVisible(_ t: TaskItem) -> Bool { !(hideDone && t.isDone) }
+    private func inProject(_ t: TaskItem) -> Bool {
+        store.currentProjectID == nil || t.projectID == store.currentProjectID
+    }
+
+    private func isVisible(_ t: TaskItem) -> Bool { inProject(t) && !(hideDone && t.isDone) }
 
     // MARK: - Geometry
 
@@ -299,7 +312,7 @@ struct BoardView: View {
     }
 
     private func fitAll() {
-        let tasks = store.data.tasks
+        let tasks = store.data.tasks.filter(isVisible)
         guard !tasks.isEmpty, boardSize.width > 0 else { return }
         var r = CGRect.null
         for t in tasks {

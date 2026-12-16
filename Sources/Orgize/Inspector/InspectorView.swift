@@ -19,12 +19,12 @@ struct InspectorView: View {
                         Image(systemName: "xmark")
                     }
                     .buttonStyle(GhostButtonStyle(padding: 4))
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.ui(11, .semibold))
                     .help("Details schließen")
                 }
                 TextField("Titel", text: binding(\.title), axis: .vertical)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.ui(20, .semibold))
             }
 
             Picker("", selection: editBinding(\.status, "Status")) {
@@ -36,7 +36,7 @@ struct InspectorView: View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel("Notizen")
                 TextEditor(text: binding(\.notes))
-                    .font(.system(size: 14))
+                    .font(.ui(14))
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 120)
                     .padding(6)
@@ -56,13 +56,13 @@ struct InspectorView: View {
             }
 
             HStack {
-                Label("Aufwand", systemImage: "clock").font(.system(size: 13)).foregroundStyle(.secondary)
+                Label("Aufwand", systemImage: "clock").font(.ui(13)).foregroundStyle(.secondary)
                 Spacer()
                 TextField("–", value: binding(\.estimateHours), format: .number)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 60)
                     .multilineTextAlignment(.trailing)
-                Text("Std.").font(.system(size: 13)).foregroundStyle(.secondary)
+                Text("Std.").font(.ui(13)).foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -72,18 +72,18 @@ struct InspectorView: View {
                 .disabled(!store.data.calendar.isConnected)
                 if !store.data.calendar.isConnected {
                     Text("Google Kalender in den Einstellungen verbinden.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(.ui(12)).foregroundStyle(.secondary)
                 } else if task.exportToCalendar && task.interval == nil {
                     Text("Braucht einen Zeitraum, um exportiert zu werden.")
-                        .font(.system(size: 12)).foregroundStyle(.orange)
+                        .font(.ui(12)).foregroundStyle(.orange)
                 }
             }
             .toggleStyle(.switch)
             .controlSize(.small)
-            .font(.system(size: 13))
+            .font(.ui(13))
 
             Text("Zeitraum, Dringlichkeit, Personen und Verbindungen bearbeitest du direkt am Knoten.")
-                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .font(.ui(12)).foregroundStyle(.secondary)
         }
         .padding(16)
 
@@ -117,7 +117,7 @@ struct ChipStyle: ButtonStyle {
     let on: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .medium))
+            .font(.ui(12, .medium))
             .padding(.horizontal, 9).padding(.vertical, 4)
             .foregroundStyle(on ? Color(nsColor: .windowBackgroundColor) : .primary)
             .background(Capsule().fill(on ? Color.primary.opacity(0.88) : (configuration.isPressed ? Theme.muted : .clear)))

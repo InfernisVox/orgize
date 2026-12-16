@@ -1,48 +1,57 @@
 import SwiftUI
 import OrgizeCore
 
+/// App shell in the shadcn dashboard style:
+/// icon rail · section panel (tree, search) · top bar + content.
 struct ContentView: View {
     @Environment(AppStore.self) private var store
     @Environment(CalendarSync.self) private var sync
     @Environment(\.undoManager) private var undoManager
     @ViewState private var showDetails = false
+    @AppStorage("shell.panel") private var showPanel = true
 
-    private var taskSection: Bool { store.section == .board || store.section == .timeline }
+    private var hasPanel: Bool { store.section != .home && store.section != .shopping }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Theme.background.ignoresSafeArea()
-            Group {
-                switch store.section {
-                case .home: HomeView()
-                case .board: BoardPage(showDetails: $showDetails)
-                case .timeline: GanttView().background(Theme.cardColor)
-                case .notes: NotesView()
-                case .shopping: ShoppingView()
+        HStack(spacing: 0) {
+            IconRail()
+            if showPanel && hasPanel {
+                SidePanel()
+                    .frame(width: 272)
+                    .background(Theme.sidebar)
+                    .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            VStack(spacing: 0) {
+                TopBar(showPanel: $showPanel, hasPanel: hasPanel, showDetails: $showDetails)
+                ZStack(alignment: .top) {
+                    Theme.background
+                    page
+                        .id(store.section)
+                        .transition(.opacity.combined(with: .offset(y: 6)))
+                    if store.showQuickAdd {
+                        QuickAddPanel()
+                            .padding(.top, Theme.l)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
-            }
-            .transition(.opacity)
-
-            if store.showQuickAdd {
-                QuickAddPanel()
-                    .padding(.top, Theme.l)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .overlay(alignment: .trailing) {
-            if showDetails && taskSection, let t = store.selectedTask {
-                DetailsPanel(task: t) { showDetails = false }
-                    .padding(Theme.l)
-                    .padding(.bottom, 80)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                .overlay(alignment: .trailing) {
+                    if showDetails && store.section == .projects, let t = store.selectedTask {
+                        DetailsPanel(task: t) { showDetails = false }
+                            .padding(Theme.m)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .clipped()
             }
         }
-        .overlay(alignment: .bottom) {
-            TabBar().padding(.bottom, Theme.l)
-        }
+        .background(Theme.background)
+        .font(Typo.body)
+        .animation(Theme.snappy, value: showPanel)
+        .animation(Theme.snappy, value: hasPanel)
         .animation(.spring(duration: 0.3), value: store.showQuickAdd)
-        .animation(.spring(duration: 0.32), value: showDetails)
-        .animation(.easeInOut(duration: 0.18), value: store.section)
+        .animation(.spring(duration: 0.3), value: showDetails)
+        .animation(.easeOut(duration: 0.18), value: store.section)
         .tint(Theme.accent)
         .onAppear { store.undoManager = undoManager }
         .onChange(of: undoManager) { _, m in store.undoManager = m }
@@ -54,26 +63,41 @@ struct ContentView: View {
                 showDetails = false
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .orgizeTogglePanel)) { _ in showPanel.toggle() }
         .onOpenURL(perform: open)
         .onReceive(NotificationCenter.default.publisher(for: .orgizeSetMode)) { note in
             if let m = note.object as? AppSection { store.section = m }
         }
     }
 
-    /// orgize://task/<uuid> · orgize://note/<uuid> · orgize://home · orgize://notes · orgize://shopping
+    @ViewBuilder
+    private var page: some View {
+        switch store.section {
+        case .home: HomeView()
+        case .projects: ProjectsPage()
+        case .notes: NotesView()
+        case .recipes: RecipesView()
+        case .shopping: ShoppingView()
+        }
+    }
+
+    /// orgize://task/<uuid> · orgize://note/<uuid> · orgize://recipe/<uuid> · orgize://home · orgize://notes …
     /// orgize://capture?text=…
     private func open(_ url: URL) {
         switch url.host {
         case "task":
             guard let id = UUID(uuidString: url.lastPathComponent) else { return }
             store.selection = id
-            if !taskSection { store.section = .board }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            store.goToBoard(id)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
             }
         case "note":
             store.openNoteID = UUID(uuidString: url.lastPathComponent)
             store.section = .notes
+        case "recipe":
+            store.openRecipeID = UUID(uuidString: url.lastPathComponent)
+            store.section = .recipes
         case "capture":
             let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first { $0.name == "text" }?.value ?? ""
@@ -82,8 +106,8 @@ struct ContentView: View {
             store.section = .notes
         case "notes": store.section = .notes
         case "shopping": store.section = .shopping
-        case "board": store.section = .board
-        case "timeline": store.section = .timeline
+        case "recipes": store.section = .recipes
+        case "board", "timeline", "projects": store.section = .projects
         default: store.section = .home
         }
     }
@@ -91,109 +115,226 @@ struct ContentView: View {
 
 extension Notification.Name {
     static let orgizeSetMode = Notification.Name("orgize.setMode")
+    static let orgizeToggleTimeline = Notification.Name("orgize.toggleTimeline")
+    static let orgizeTogglePanel = Notification.Name("orgize.togglePanel")
 }
 
-// MARK: - Floating glass tab bar (iOS 26 style)
+// MARK: - Icon rail
 
-struct TabBar: View {
+struct IconRail: View {
     @Environment(AppStore.self) private var store
     @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: Theme.m) {
-            HStack(spacing: 0) {
-                ForEach(AppSection.allCases) { s in
-                    let on = store.section == s
-                    Button { store.section = s } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: on ? s.selectedSymbol : s.symbol)
-                                .font(.system(size: 17, weight: .medium))
-                                .frame(height: 22)
-                            Text(s.label).font(.system(size: 11, weight: .medium))
-                        }
-                        .foregroundStyle(on ? Theme.accent : Color.primary)
-                        .frame(width: 84, height: 52)
-                        .background {
-                            if on {
-                                Capsule().fill(Theme.accent.opacity(0.14))
-                                    .matchedGeometryEffect(id: "tab", in: ns)
-                            }
-                        }
-                        .overlay(alignment: .topTrailing) { badge(s).offset(x: -18, y: 4) }
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help("\(s.label) (⌘\((AppSection.allCases.firstIndex(of: s) ?? 0) + 1))")
-                }
+        VStack(spacing: Theme.xs) {
+            Logo().padding(.top, 40).padding(.bottom, Theme.l)
+            ForEach(AppSection.allCases) { s in
+                item(s)
             }
-            .padding(Theme.xs)
-            .glassEffect(.regular, in: Capsule())
-
+            Spacer()
             Button { store.showQuickAdd.toggle() } label: { Image(systemName: "plus") }
-                .buttonStyle(GlassCircleButtonStyle(tint: Theme.accent))
-                .scaleEffect(1.2)
+                .buttonStyle(IconButtonStyle(tint: Theme.accent, size: 36))
                 .help("Schnell hinzufügen (⌥ Leertaste)")
+            SettingsLink { Image(systemName: "gearshape").font(.system(size: 15)).frame(width: 40, height: 40) }
+                .buttonStyle(GhostButtonStyle(padding: 0))
+                .foregroundStyle(Theme.mutedText)
+                .help("Einstellungen (⌘,)")
+                .padding(.bottom, Theme.m)
         }
-        .animation(.spring(duration: 0.3, bounce: 0.2), value: store.section)
+        .frame(width: 64)
+        .frame(maxHeight: .infinity)
+        .background(Theme.sidebar)
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
+        .animation(Theme.snappy, value: store.section)
+    }
+
+    private func item(_ s: AppSection) -> some View {
+        let on = store.section == s
+        return Button { store.section = s } label: {
+            Image(systemName: s.symbol)
+                .font(.system(size: 17, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Theme.foreground : Theme.mutedText)
+                .symbolEffect(.bounce, value: on)
+                .frame(width: 44, height: 44)
+                .background {
+                    if on {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill)
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.border))
+                            .matchedGeometryEffect(id: "rail", in: ns)
+                    }
+                }
+                .overlay(alignment: .leading) {
+                    if on {
+                        Capsule().fill(Theme.accent).frame(width: 3, height: 18)
+                            .shadow(color: Theme.accent.opacity(0.7), radius: 6)
+                            .offset(x: -10)
+                            .matchedGeometryEffect(id: "rail-bar", in: ns)
+                    }
+                }
+                .overlay(alignment: .topTrailing) { badge(s) }
+                .contentShape(Rectangle())
+                .modifier(HoverHighlight(enabled: !on))
+        }
+        .buttonStyle(.plain)
+        .help("\(s.label) (⌘\((AppSection.allCases.firstIndex(of: s) ?? 0) + 1))")
     }
 
     @ViewBuilder
     private func badge(_ s: AppSection) -> some View {
         let n: Int = switch s {
-        case .board: store.planner.allConflicts.count
+        case .projects: store.planner.allConflicts.count
         case .shopping: store.data.shopping.filter { !$0.done }.count
         default: 0
         }
         if n > 0 {
             Text("\(n)")
-                .font(.system(size: 10, weight: .bold)).monospacedDigit()
+                .font(.ui(10, .semibold)).monospacedDigit()
                 .foregroundStyle(.white)
-                .padding(.horizontal, 5)
+                .padding(.horizontal, 4)
                 .frame(minWidth: 16, minHeight: 16)
-                .background(Capsule().fill(s == .board ? Color.orange : Color.red))
-                .help(s == .board ? "\(n) Terminkonflikte" : "\(n) offen")
+                .background(Capsule().fill(s == .projects ? Theme.accent : Theme.red))
+                .offset(x: 2, y: -2)
+                .transition(.scale.combined(with: .opacity))
+                .help(s == .projects ? "\(n) Terminkonflikte" : "\(n) offen")
         }
     }
 }
 
-// MARK: - Board page: canvas with floating large title and glass buttons
+/// Small geometric mark: three offset squares.
+struct Logo: View {
+    var size: CGFloat = 28
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.22, style: .continuous).fill(Theme.foreground)
+            Canvas { ctx, sz in
+                let u = sz.width / 7
+                for (x, y) in [(1.5, 1.5), (3.5, 1.5), (2.5, 3.5)] {
+                    ctx.fill(Path(roundedRect: CGRect(x: x * u, y: y * u, width: 2 * u, height: 2 * u), cornerRadius: u * 0.4),
+                             with: .color(Theme.accent))
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .help("Orgize")
+    }
+}
 
-struct BoardPage: View {
+// MARK: - Top bar
+
+struct TopBar: View {
     @Environment(AppStore.self) private var store
     @Environment(CalendarSync.self) private var sync
+    @Binding var showPanel: Bool
+    let hasPanel: Bool
     @Binding var showDetails: Bool
 
     var body: some View {
-        BoardView()
-            .overlay(alignment: .top) {
-                PageHeader(title: "Board", subtitle: subtitle) {
-                    HStack(spacing: Theme.s) {
-                        if store.data.calendar.isConnected {
-                            Button { Task { await sync.sync() } } label: { Image(systemName: "arrow.triangle.2.circlepath") }
-                                .buttonStyle(GlassCircleButtonStyle())
-                                .disabled(sync.isBusy)
-                                .help(syncHelp)
-                        }
-                        Button { showDetails.toggle() } label: { Image(systemName: "sidebar.right") }
-                            .buttonStyle(GlassCircleButtonStyle())
-                            .disabled(store.selection == nil)
-                            .help("Details zur Auswahl")
-                        Button { NotificationCenter.default.post(name: .orgizeNewNode, object: false) } label: {
-                            Image(systemName: "plus")
-                        }
-                        .buttonStyle(GlassCircleButtonStyle())
-                        .help("Neue Aufgabe (⌘N) – oder Doppelklick aufs Board")
-                    }
-                }
-                .padding(.horizontal, Theme.page)
-                .padding(.top, Theme.s)
-                .allowsHitTesting(true)
+        HStack(spacing: Theme.s) {
+            if hasPanel {
+                Button { showPanel.toggle() } label: { Image(systemName: "sidebar.left") }
+                    .buttonStyle(GhostButtonStyle(padding: 6))
+                    .foregroundStyle(Theme.mutedText)
+                    .help("Seitenleiste (⌃⌘S)")
+                Rectangle().fill(Theme.border).frame(width: 1, height: 16).padding(.horizontal, 2)
             }
+            breadcrumb
+            Spacer()
+            trailing
+        }
+        .font(.ui(14))
+        .padding(.leading, hasPanel ? Theme.m : Theme.l)
+        .padding(.trailing, Theme.l)
+        .padding(.top, 20)
+        .frame(height: 76)
+        .background(Theme.background)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
     }
 
-    private var subtitle: String {
-        let open = store.data.tasks.filter { !$0.isDone }.count
-        return "\(open) offen"
+    @ViewBuilder
+    private var breadcrumb: some View {
+        switch store.section {
+        case .projects:
+            Menu {
+                Button("Übersicht") { store.openProject(nil) }
+                Divider()
+                ForEach(store.data.projects) { p in Button(p.name) { store.openProject(p.id) } }
+                Divider()
+                Button("Neues Projekt") { store.addProject() }
+            } label: {
+                HStack(spacing: 6) {
+                    if let p = store.currentProject { ProjectDot(color: Color(hex: p.colorHex)) }
+                    Text(store.currentProject?.name ?? "Übersicht").font(.ui(15, .medium))
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.mutedText)
+                }
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(GhostButtonStyle(padding: 6))
+            .fixedSize()
+        case .recipes:
+            HStack(spacing: 6) {
+                Button("Rezepte") { withAnimation(Theme.snappy) { store.openRecipeID = nil } }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(store.openRecipeID == nil ? Theme.foreground : Theme.mutedText)
+                if let r = store.recipe(store.openRecipeID) {
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.mutedText)
+                    Text(r.title).lineLimit(1)
+                }
+            }
+            .font(.ui(15, .medium))
+        default:
+            Text(store.section.label).font(.ui(15, .medium))
+        }
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        switch store.section {
+        case .projects:
+            HStack(spacing: Theme.s) {
+                if store.data.calendar.isConnected {
+                    Button { Task { await sync.sync() } } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .rotationEffect(.degrees(sync.isBusy ? 360 : 0))
+                            .animation(sync.isBusy ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: sync.isBusy)
+                    }
+                    .buttonStyle(IconButtonStyle())
+                    .disabled(sync.isBusy)
+                    .help(syncHelp)
+                }
+                Button { NotificationCenter.default.post(name: .orgizeToggleTimeline, object: nil) } label: {
+                    Image(systemName: "rectangle.bottomthird.inset.filled")
+                }
+                .buttonStyle(IconButtonStyle())
+                .help("Zeitplan ein-/ausblenden (⌘J)")
+                if store.currentProjectID != nil {
+                    Button { showDetails.toggle() } label: { Image(systemName: "sidebar.right") }
+                        .buttonStyle(IconButtonStyle())
+                        .disabled(store.selection == nil)
+                        .help("Details zur Auswahl")
+                    Button { NotificationCenter.default.post(name: .orgizeNewNode, object: false) } label: {
+                        Label("Aufgabe", systemImage: "plus")
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: 32))
+                    .help("Neue Aufgabe (⌘N) – oder Doppelklick aufs Board")
+                } else {
+                    Button { store.addProject() } label: { Label("Projekt", systemImage: "plus") }
+                        .buttonStyle(PrimaryButtonStyle(height: 32))
+                }
+            }
+        case .notes:
+            Button { store.newNote() } label: { Label("Notiz", systemImage: "plus") }
+                .buttonStyle(PrimaryButtonStyle(height: 32))
+                .help("Neue Notiz (⌥⌘N)")
+        case .recipes:
+            Button { NotificationCenter.default.post(name: .orgizeAddRecipe, object: nil) } label: {
+                Label("Rezept", systemImage: "plus")
+            }
+            .buttonStyle(PrimaryButtonStyle(height: 32))
+        default:
+            Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                .font(.ui(13)).foregroundStyle(Theme.mutedText)
+        }
     }
 
     private var syncHelp: String {
@@ -213,8 +354,7 @@ struct DetailsPanel: View {
         InspectorView(task: task)
             .frame(width: 340)
             .frame(maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardColor))
-            .shadow(color: .black.opacity(0.12), radius: 24, y: 8)
+            .glassPanel(radius: Theme.cardRadius)
     }
 }
 
@@ -229,15 +369,15 @@ struct QuickAddPanel: View {
         let parsed = QuickAdd.parse(text)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Image(systemName: "bolt.fill").foregroundStyle(.orange)
+                Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)
                 TextField("Aufgabe … z. B. „UI Design !! 2w @Anna“", text: $text)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 17))
+                    .font(.ui(17))
                     .focused($focused)
                     .onSubmit(submit)
                     .onKeyPress(.escape) { store.showQuickAdd = false; return .handled }
                 if let sel = store.selectedTask {
-                    Text("unter „\(sel.title.prefix(18))“ mit ⇧↩").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text("unter „\(sel.title.prefix(18))“ mit ⇧↩").font(.ui(12)).foregroundStyle(.secondary)
                 }
             }
             HStack(spacing: 6) {
@@ -247,14 +387,14 @@ struct QuickAddPanel: View {
                 ForEach(parsed.people, id: \.self) { Badge(text: $0, systemImage: "person") }
                 if parsed.priority == nil && parsed.durationDays == nil && parsed.people.isEmpty && parsed.kind == nil {
                     Text("! hoch · !! dringend · 3t / 2w / 1m Zeitraum · @Name · #meilenstein #termin #review #abgabe")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(.ui(12)).foregroundStyle(.secondary)
                 }
             }
             .animation(.spring(duration: 0.2), value: parsed)
         }
         .padding(14)
         .frame(width: 560)
-        .glassPanel(radius: 24)
+        .glassPanel(radius: Theme.cardRadius)
         .shadow(color: .black.opacity(0.12), radius: 20, y: 8)
         .onAppear { focused = true }
         .background {

@@ -374,6 +374,15 @@ public extension Planner {
         Set((thisWeek + overdue).filter { !$0.isDone }.map(\.id)).count
     }
 
+    /// Open tasks whose time span includes today (what runs in parallel right now).
+    var runningToday: [TaskItem] {
+        let today = Cal.day(now)
+        return data.tasks.filter { t in
+            guard !t.isDone, let i = t.interval ?? (kids(t.id).isEmpty ? nil : span(of: t.id)) else { return false }
+            return i.start <= today && today <= i.end
+        }
+    }
+
     /// Open tasks coming up next (overdue first, then by start/due date). Used by the island.
     func upcoming(limit: Int = 6) -> [TaskItem] {
         let today = Cal.day(now)

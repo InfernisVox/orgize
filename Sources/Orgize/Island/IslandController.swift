@@ -125,7 +125,7 @@ final class IslandController {
         switch action {
         case .task(let id):
             store.selection = id
-            store.section = .board
+            store.goToBoard(store.selection)
         case .note(let id):
             store.openNoteID = id
             store.section = .notes

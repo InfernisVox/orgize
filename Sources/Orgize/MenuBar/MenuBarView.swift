@@ -46,7 +46,7 @@ struct MenuBarView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("KW \(Cal.weekNumber(Date())) · \(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))".uppercased())
-                    .font(.system(size: 11, weight: .semibold)).tracking(0.3)
+                    .font(.ui(11, .semibold)).tracking(0.3)
                     .foregroundStyle(Theme.accent)
                 Text("Orgize").font(Typo.title)
             }
@@ -113,7 +113,7 @@ struct MenuBarView: View {
 
     private var quickAdd: some View {
         HStack(spacing: Theme.s) {
-            Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent).font(.system(size: 17))
+            Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent).font(.ui(17))
             TextField("Neue Aufgabe … z. B. „Mail an Tim ! 3t“", text: $quick)
                 .textFieldStyle(.plain)
                 .font(Typo.callout)
@@ -138,7 +138,7 @@ struct MenuBarView: View {
                 .buttonStyle(GhostButtonStyle())
                 .help("Beenden")
         }
-        .font(.system(size: 15))
+        .font(.ui(15))
     }
 
     private func openMain() {
@@ -148,7 +148,7 @@ struct MenuBarView: View {
 
     private func open(_ id: UUID) {
         store.selection = id
-        store.section = .board
+        store.goToBoard(store.selection)
         openMain()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
@@ -167,8 +167,8 @@ struct FocusCard: View {
         let progress = planner.progress(of: task.id)
         VStack(alignment: .leading, spacing: Theme.m) {
             HStack(spacing: Theme.s) {
-                Image(systemName: task.isFocus ? "star.fill" : "scope").font(.system(size: 12, weight: .semibold))
-                Text(task.isFocus ? "FOKUS" : "WICHTIGSTE AUFGABE").font(.system(size: 12, weight: .semibold)).tracking(0.4)
+                Image(systemName: task.isFocus ? "star.fill" : "scope").font(.ui(12, .semibold))
+                Text(task.isFocus ? "FOKUS" : "WICHTIGSTE AUFGABE").font(.ui(12, .semibold)).tracking(0.4)
                 Spacer()
                 if task.priority != .normal { PriorityBadge(priority: task.priority) }
             }
@@ -179,7 +179,7 @@ struct FocusCard: View {
                     .help("Erledigt")
                 Button(action: open) {
                     Text(task.title.isEmpty ? "Ohne Titel" : task.title)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.ui(18, .semibold))
                         .strikethrough(task.isDone, color: .secondary)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -244,8 +244,8 @@ struct TaskLine: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if planner.isBlocked(task.id) { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary) }
-            if task.priority == .urgent { Image(systemName: "flame.fill").font(.system(size: 11)).foregroundStyle(.red) }
+            if planner.isBlocked(task.id) { Image(systemName: "lock.fill").font(.ui(11)).foregroundStyle(.secondary) }
+            if task.priority == .urgent { Image(systemName: "flame.fill").font(.ui(11)).foregroundStyle(.red) }
             if let i = task.interval {
                 Text(Fmt.dayMonth.string(from: i.end)).font(Typo.caption).monospacedDigit().foregroundStyle(.secondary)
             }

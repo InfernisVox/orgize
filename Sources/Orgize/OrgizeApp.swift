@@ -20,7 +20,7 @@ struct OrgizeApp: App {
             ContentView()
                 .environment(store)
                 .environment(calendar)
-                .frame(minWidth: 900, minHeight: 560)
+                .frame(minWidth: 980, minHeight: 620)
         }
         .defaultSize(width: 1320, height: 840)
         .windowStyle(.hiddenTitleBar)
@@ -75,6 +75,11 @@ struct OrgizeApp: App {
             ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { i, s in
                 Button(s.label) { store.section = s }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
             }
+            Divider()
+            Button("Zeitplan ein-/ausblenden") { NotificationCenter.default.post(name: .orgizeToggleTimeline, object: nil) }
+                .keyboardShortcut("j")
+            Button("Seitenleiste ein-/ausblenden") { NotificationCenter.default.post(name: .orgizeTogglePanel, object: nil) }
+                .keyboardShortcut("s", modifiers: [.command, .control])
             Divider()
         }
     }

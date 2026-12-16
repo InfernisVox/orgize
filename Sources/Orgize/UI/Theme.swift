@@ -2,10 +2,10 @@ import SwiftUI
 import AppKit
 import OrgizeCore
 
-/// iOS-style design tokens.
+/// Design tokens in the style of shadcn/ui (zinc neutrals, orange primary, Geist type).
 ///
-/// Layout follows an 8 pt grid: every spacing, padding and size is a multiple of 4,
-/// usually of 8. Pages use a 32 pt margin and 16 pt gutters; rows are 44 pt high.
+/// Layout follows a 4/8 pt grid. Surfaces are flat with 1 pt borders and small radii;
+/// motion is short (120–250 ms) and only on state changes, so the UI stays cheap to draw.
 enum Theme {
     // Grid
     static let xs: CGFloat = 4
@@ -16,29 +16,36 @@ enum Theme {
     static let xxl: CGFloat = 32
     static let page: CGFloat = 32      // page margin
     static let gutter: CGFloat = 16    // between cards
-    static let row: CGFloat = 44       // list row height
+    static let row: CGFloat = 40       // list row height
 
-    // Radii (continuous corners)
-    static let radius: CGFloat = 18    // board nodes
-    static let cardRadius: CGFloat = 24
-    static let fieldRadius: CGFloat = 12
+    // Radii
+    static let radius: CGFloat = 12    // board nodes
+    static let cardRadius: CGFloat = 12
+    static let fieldRadius: CGFloat = 8
+    static let controlRadius: CGFloat = 8
 
-    // Colours
-    static let accent = dynamic(light: "#FF9500", dark: "#FF9F0A")   // iOS orange, the primary colour
-    static let green = dynamic(light: "#34C759", dark: "#30D158")
-    static let border = Color.primary.opacity(0.07)
-    static let borderStrong = Color.primary.opacity(0.16)
-    static let muted = Color.primary.opacity(0.05)
-    static let fill = Color.primary.opacity(0.06)
-    static let mutedText = Color.secondary
+    // Colours (zinc scale)
+    static let accent = dynamic(light: "#F97316", dark: "#F97316")        // orange-500 = primary
+    static let accentSoft = dynamic(light: "#FFF1E6", dark: "#2A1A0E")
+    static let green = dynamic(light: "#16A34A", dark: "#22C55E")
+    static let red = dynamic(light: "#DC2626", dark: "#EF4444")
+    static let border = dynamic(light: "#E4E4E7", dark: "#27272A")         // zinc-200 / zinc-800
+    static let borderStrong = dynamic(light: "#D4D4D8", dark: "#3F3F46")   // zinc-300 / zinc-700
+    static let muted = dynamic(light: "#F4F4F5", dark: "#18181B")          // zinc-100 / zinc-900
+    static let fill = dynamic(light: "#F4F4F5", dark: "#232326")
+    static let mutedText = dynamic(light: "#71717A", dark: "#A1A1AA")      // zinc-500 / zinc-400
+    static let foreground = dynamic(light: "#09090B", dark: "#FAFAFA")
     static let ring = accent
 
-    /// Grouped background (iOS systemGroupedBackground).
-    static let background = dynamic(light: "#F2F2F7", dark: "#000000")
-    /// Cards on the grouped background (iOS secondarySystemGroupedBackground).
-    static let cardColor = dynamic(light: "#FFFFFF", dark: "#1C1C1E")
+    /// Main content background.
+    static let background = dynamic(light: "#FFFFFF", dark: "#09090B")
+    /// Sidebar / rail background.
+    static let sidebar = dynamic(light: "#FAFAFA", dark: "#111113")
+    /// Cards and popovers.
+    static let cardColor = dynamic(light: "#FFFFFF", dark: "#141416")
     static var card: some ShapeStyle { cardColor }
-    static var canvas: Color { background }
+    /// Board / cluster canvas.
+    static let canvas = dynamic(light: "#FAFAFA", dark: "#0C0C0E")
 
     static func dynamic(light: String, dark: String) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -46,48 +53,104 @@ enum Theme {
             return NSColor(Color(hex: isDark ? dark : light))
         })
     }
+
+    /// Geist (the shadcn typeface) when installed, otherwise the system font.
+    static let hasGeist: Bool = NSFontManager.shared.availableFontFamilies.contains("Geist")
+
+    static let snappy = Animation.spring(duration: 0.22, bounce: 0.15)
+    static let quick = Animation.easeOut(duration: 0.14)
 }
 
-/// Type scale, one step larger than macOS defaults (closer to iOS).
+extension Font {
+    /// App font: Geist if available, else SF.
+    static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        Theme.hasGeist ? .custom("Geist", size: size).weight(weight) : .system(size: size, weight: weight)
+    }
+}
+
+/// Type scale.
 enum Typo {
-    static let largeTitle = Font.system(size: 32, weight: .bold)
-    static let title = Font.system(size: 22, weight: .bold)
-    static let headline = Font.system(size: 17, weight: .semibold)
-    static let body = Font.system(size: 15)
-    static let callout = Font.system(size: 14)
-    static let subhead = Font.system(size: 13)
-    static let caption = Font.system(size: 12)
+    static let largeTitle = Font.ui(28, .semibold)
+    static let title = Font.ui(20, .semibold)
+    static let headline = Font.ui(15, .semibold)
+    static let body = Font.ui(15)
+    static let callout = Font.ui(14)
+    static let subhead = Font.ui(13)
+    static let caption = Font.ui(12)
 }
 
 // MARK: - Surfaces
 
 extension View {
-    /// Liquid Glass for floating chrome only (tab bar, toolbars, panels). One per element.
-    func glassPanel(radius: CGFloat = 20) -> some View {
-        self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+    /// Floating surface (popover look): card colour, border, soft shadow.
+    func glassPanel(radius: CGFloat = 12) -> some View {
+        self
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.cardColor))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.border))
+            .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
     }
 
-    /// Solid iOS card: no border in light mode, a faint hairline in dark mode. Cheap to draw.
+    /// Board node / small card.
     func cardStyle(radius: CGFloat = Theme.radius, selected: Bool = false) -> some View {
         self
             .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.cardColor))
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(selected ? Theme.accent : Theme.border, lineWidth: selected ? 2 : 1)
+                    .strokeBorder(selected ? Theme.accent : Theme.border, lineWidth: selected ? 1.5 : 1)
             )
-            .shadow(color: .black.opacity(selected ? 0.12 : 0.04), radius: selected ? 16 : 6, y: selected ? 8 : 2)
+            .background(
+                RoundedRectangle(cornerRadius: radius + 3, style: .continuous)
+                    .stroke(Theme.accent.opacity(selected ? 0.22 : 0), lineWidth: 4)
+                    .padding(-1)
+            )
+            .shadow(color: .black.opacity(selected ? 0.10 : 0.04), radius: selected ? 10 : 2, y: selected ? 4 : 1)
     }
 
-    /// Page card: larger radius and padding, used on Start, Notizen, Einkauf.
-    func pageCard() -> some View {
+    /// shadcn Card.
+    func pageCard(padding: CGFloat = 20) -> some View {
         self
-            .padding(Theme.l)
+            .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardColor))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.border))
+            .shadow(color: .black.opacity(0.03), radius: 2, y: 1)
+    }
+
+    /// Hover: border gets stronger and the card lifts by 1 pt.
+    func hoverLift(radius: CGFloat = Theme.cardRadius) -> some View { modifier(HoverLift(radius: radius)) }
+
+    /// Fades + rises in once, staggered by `index`.
+    func appear(_ index: Int = 0) -> some View { modifier(AppearIn(index: index)) }
+}
+
+struct HoverLift: ViewModifier {
+    let radius: CGFloat
+    @ViewState private var hover = false
+    func body(content: Content) -> some View {
+        content
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Theme.borderStrong.opacity(hover ? 1 : 0)))
+            .offset(y: hover ? -1 : 0)
+            .shadow(color: .black.opacity(hover ? 0.06 : 0), radius: 8, y: 4)
+            .onHover { hover = $0 }
+            .animation(Theme.quick, value: hover)
     }
 }
 
-// MARK: - Page header (iOS large title)
+struct AppearIn: ViewModifier {
+    let index: Int
+    @ViewState private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 6)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.25).delay(min(Double(index), 10) * 0.03)) { shown = true }
+            }
+    }
+}
+
+// MARK: - Page header
 
 struct PageHeader<Trailing: View>: View {
     let title: String
@@ -95,15 +158,13 @@ struct PageHeader<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(alignment: .lastTextBaseline, spacing: Theme.m) {
-            VStack(alignment: .leading, spacing: Theme.xs) {
+        HStack(alignment: .center, spacing: Theme.m) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Typo.largeTitle).tracking(-0.4)
                 if let subtitle {
-                    Text(subtitle.uppercased())
-                        .font(.system(size: 13, weight: .semibold))
-                        .tracking(0.4)
-                        .foregroundStyle(Theme.accent)
+                    Text(subtitle).font(Typo.callout).foregroundStyle(Theme.mutedText)
+                        .contentTransition(.numericText())
                 }
-                Text(title).font(Typo.largeTitle)
             }
             Spacer(minLength: Theme.l)
             trailing()
@@ -127,28 +188,33 @@ struct Badge: View {
 
     var body: some View {
         HStack(spacing: Theme.xs) {
-            if let systemImage { Image(systemName: systemImage).imageScale(.small) }
+            if let systemImage { Image(systemName: systemImage).font(.system(size: 10, weight: .semibold)) }
             Text(text)
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(.ui(12, .medium))
         .lineLimit(1)
-        .padding(.horizontal, Theme.s)
-        .frame(height: 24)
+        .padding(.horizontal, 7)
+        .frame(height: 22)
         .foregroundStyle(foreground)
-        .background(Capsule().fill(background))
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(background))
+        .overlay {
+            if case .outline = style {
+                RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.border)
+            }
+        }
     }
 
     private var foreground: Color {
         switch style {
-        case .outline: .primary.opacity(0.75)
+        case .outline: Theme.foreground.opacity(0.8)
         case .soft(let c): c
         case .solid: .white
         }
     }
     private var background: Color {
         switch style {
-        case .outline: Theme.fill
-        case .soft(let c): c.opacity(0.14)
+        case .outline: .clear
+        case .soft(let c): c.opacity(0.12)
         case .solid(let c): c
         }
     }
@@ -163,80 +229,215 @@ struct PriorityBadge: View {
     }
 }
 
+/// Counter pill used in lists (e.g. "10").
+struct CountPill: View {
+    let n: Int
+    var active = false
+    var body: some View {
+        Text("\(n)")
+            .font(.ui(12, .medium)).monospacedDigit()
+            .contentTransition(.numericText())
+            .padding(.horizontal, 6)
+            .frame(minWidth: 22, minHeight: 20)
+            .background(RoundedRectangle(cornerRadius: 6).fill(active ? Theme.borderStrong : Theme.fill))
+            .animation(Theme.snappy, value: n)
+    }
+}
+
 // MARK: - Buttons
 
-/// Borderless icon / text button with a soft hover background.
+/// shadcn "ghost": no border, muted background on hover.
 struct GhostButtonStyle: ButtonStyle {
     var padding: CGFloat = 8
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(padding)
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(configuration.isPressed ? Theme.fill : .clear))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                .fill(configuration.isPressed ? Theme.fill : .clear))
             .modifier(HoverHighlight())
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(Theme.quick, value: configuration.isPressed)
     }
 }
 
-/// Filled orange capsule (iOS "borderedProminent").
+/// shadcn "default": filled primary.
 struct PrimaryButtonStyle: ButtonStyle {
+    var height: CGFloat = 36
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 14, weight: .semibold))
-            .padding(.horizontal, Theme.l)
-            .frame(height: 36)
-            .foregroundStyle(.white)
-            .background(Capsule().fill(Theme.accent.opacity(configuration.isPressed ? 0.75 : 1)))
-            .contentShape(Capsule())
+        PrimaryBody(configuration: configuration, height: height)
+    }
+    private struct PrimaryBody: View {
+        let configuration: Configuration
+        let height: CGFloat
+        @Environment(\.isEnabled) private var enabled
+        @ViewState private var hover = false
+        var body: some View {
+            configuration.label
+                .font(.ui(14, .medium))
+                .padding(.horizontal, Theme.l)
+                .frame(height: height)
+                .foregroundStyle(.white)
+                .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                    .fill(Theme.accent.opacity(configuration.isPressed ? 0.8 : hover ? 0.9 : 1)))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
+                .opacity(enabled ? 1 : 0.5)
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .onHover { hover = $0 }
+                .animation(Theme.quick, value: configuration.isPressed)
+                .animation(Theme.quick, value: hover)
+        }
     }
 }
 
-/// Tinted grey capsule (iOS "bordered").
+/// shadcn "outline": bordered, hover muted.
 struct OutlineButtonStyle: ButtonStyle {
+    var height: CGFloat = 32
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .medium))
+            .font(.ui(13, .medium))
             .padding(.horizontal, Theme.m)
-            .frame(height: 32)
-            .background(Capsule().fill(Theme.fill.opacity(configuration.isPressed ? 2 : 1)))
-            .contentShape(Capsule())
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                .fill(configuration.isPressed ? Theme.fill : Theme.cardColor))
+            .modifier(HoverHighlight())
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.border))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(Theme.quick, value: configuration.isPressed)
     }
 }
 
-/// Round glass button for floating chrome (36 pt, like iOS 26 toolbar buttons).
+/// Square icon button (outline; `tint` makes it a filled primary button).
 struct GlassCircleButtonStyle: ButtonStyle {
     var tint: Color? = nil
+    var size: CGFloat = 32
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(tint == nil ? Color.primary : Color.white)
-            .frame(width: 36, height: 36)
-            .background { if let tint { Circle().fill(tint) } }
-            .glassEffect(.regular.interactive(), in: Circle())
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(tint == nil ? Theme.foreground : Color.white)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                .fill(tint ?? (configuration.isPressed ? Theme.fill : Theme.cardColor)))
+            .modifier(HoverHighlight(enabled: tint == nil))
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                .strokeBorder(tint == nil ? Theme.border : .clear))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+            .animation(Theme.quick, value: configuration.isPressed)
     }
 }
 
+typealias IconButtonStyle = GlassCircleButtonStyle
+
 struct HoverHighlight: ViewModifier {
+    var enabled = true
     @ViewState private var hover = false
     func body(content: Content) -> some View {
         content
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover ? Theme.muted : .clear))
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                .fill(hover && enabled ? Theme.fill : .clear))
             .onHover { hover = $0 }
-            .animation(.easeOut(duration: 0.12), value: hover)
+            .animation(Theme.quick, value: hover)
+    }
+}
+
+// MARK: - Segmented control (shadcn Tabs)
+
+struct SegmentedTabs<T: Hashable>: View {
+    let items: [(T, String)]
+    @Binding var selection: T
+    var fill = true
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.0) { item in
+                let on = item.0 == selection
+                Button { withAnimation(Theme.snappy) { selection = item.0 } } label: {
+                    Text(item.1)
+                        .font(.ui(13, .medium))
+                        .foregroundStyle(on ? Theme.foreground : Theme.mutedText)
+                        .frame(maxWidth: fill ? .infinity : nil)
+                        .padding(.horizontal, fill ? 0 : Theme.m)
+                        .frame(height: 28)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Theme.cardColor)
+                                    .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
+                                    .matchedGeometryEffect(id: "seg", in: ns)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.fill))
+    }
+}
+
+// MARK: - Inputs
+
+/// shadcn Input look for a plain TextField.
+struct FieldBox: ViewModifier {
+    var height: CGFloat = 36
+    var focused = false
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .font(.ui(14))
+            .padding(.horizontal, Theme.m)
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.cardColor))
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                .strokeBorder(focused ? Theme.accent.opacity(0.8) : Theme.border, lineWidth: focused ? 1.5 : 1))
+            .animation(Theme.quick, value: focused)
+    }
+}
+
+extension View {
+    func fieldBox(height: CGFloat = 36, focused: Bool = false) -> some View { modifier(FieldBox(height: height, focused: focused)) }
+}
+
+/// Search field with a magnifier (sidebar style).
+struct SearchField: View {
+    var prompt = "Suchen …"
+    @Binding var text: String
+    @FocusState private var focused: Bool
+    var body: some View {
+        HStack(spacing: Theme.s) {
+            Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(Theme.mutedText)
+            TextField(prompt, text: $text).textFieldStyle(.plain).focused($focused)
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.mutedText) }
+                    .buttonStyle(.plain)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .font(.ui(14))
+        .padding(.horizontal, Theme.m)
+        .frame(height: 36)
+        .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.cardColor))
+        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+            .strokeBorder(focused ? Theme.accent.opacity(0.8) : Theme.border, lineWidth: focused ? 1.5 : 1))
+        .animation(Theme.quick, value: focused)
+        .animation(Theme.quick, value: text.isEmpty)
     }
 }
 
 // MARK: - Misc
 
-/// iOS section header: sentence case, semibold, secondary.
+/// Small muted label above groups (sidebar "Platform", "System").
 struct SectionLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .font(.ui(12, .medium))
+            .foregroundStyle(Theme.mutedText)
     }
 }
 
@@ -244,6 +445,7 @@ struct ProgressLine: View {
     let done: Int
     let total: Int
     var color: Color = Theme.accent
+    var height: CGFloat = 6
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
@@ -252,29 +454,50 @@ struct ProgressLine: View {
                     .frame(width: total == 0 ? 0 : g.size.width * CGFloat(done) / CGFloat(total))
             }
         }
-        .frame(height: 6)
-        .animation(.spring(duration: 0.35), value: done)
+        .frame(height: height)
+        .animation(.spring(duration: 0.4, bounce: 0.1), value: done)
     }
 }
 
-/// Round check box like iOS Reminders.
+/// shadcn checkbox: rounded square, the tick draws itself in.
 struct CheckCircle: View {
     let done: Bool
     var color: Color = Theme.accent
-    var size: CGFloat = 22
-    var ring: Color = Color.primary.opacity(0.28)
+    var size: CGFloat = 20
+    var ring: Color = Theme.borderStrong
     var body: some View {
         ZStack {
-            Circle().strokeBorder(done ? color : ring, lineWidth: 1.5)
-            if done {
-                Circle().fill(color)
-                Image(systemName: "checkmark").font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(.white)
-                    .transition(.scale.combined(with: .opacity))
-            }
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .fill(done ? color : Color.clear)
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .strokeBorder(done ? color : ring, lineWidth: 1.5)
+            TickShape()
+                .trim(from: 0, to: done ? 1 : 0)
+                .stroke(.white, style: StrokeStyle(lineWidth: max(1.6, size * 0.1), lineCap: .round, lineJoin: .round))
+                .frame(width: size * 0.52, height: size * 0.4)
         }
         .frame(width: size, height: size)
-        .contentShape(Circle().inset(by: -6))
-        .animation(.spring(duration: 0.25, bounce: 0.4), value: done)
+        .contentShape(Rectangle().inset(by: -6))
+        .animation(.spring(duration: 0.3, bounce: 0.35), value: done)
+    }
+}
+
+struct TickShape: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.midY + r.height * 0.05))
+        p.addLine(to: CGPoint(x: r.minX + r.width * 0.36, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        return p
+    }
+}
+
+/// Small coloured square used for projects.
+struct ProjectDot: View {
+    let color: Color
+    var size: CGFloat = 10
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(color).frame(width: size, height: size)
     }
 }
 

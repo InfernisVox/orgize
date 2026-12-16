@@ -13,6 +13,7 @@ struct HomeView: View {
         MaybeScroll(scrolls: scrolls) {
             VStack(alignment: .leading, spacing: Theme.xl) {
                 header(planner)
+                statRow(planner, conflicts: conflicts.count)
                 HStack(alignment: .top, spacing: Theme.gutter) {
                     VStack(spacing: Theme.gutter) {
                         if let focus = planner.focus {
@@ -33,7 +34,7 @@ struct HomeView: View {
                             card("Terminkonflikte", symbol: "exclamationmark.triangle.fill", tint: .orange) {
                                 ConflictList(conflicts: Array(conflicts.prefix(4)))
                                 if conflicts.count > 4 {
-                                    Text("+ \(conflicts.count - 4) weitere auf dem Board").font(.system(size: 12)).foregroundStyle(.secondary)
+                                    Text("+ \(conflicts.count - 4) weitere auf dem Board").font(.ui(12)).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -42,6 +43,8 @@ struct HomeView: View {
 
                     VStack(spacing: Theme.gutter) {
                         todayCard(planner)
+                        projectsCard(planner)
+                        if let r = store.data.recipes.first { recipeCard(r) }
                         notesCard
                         shoppingCard
                     }
@@ -51,7 +54,8 @@ struct HomeView: View {
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, Theme.s)
-            .padding(.bottom, 112) // room for the floating tab bar
+            .padding(.top, Theme.l)
+            .padding(.bottom, Theme.xxl)
             .frame(maxWidth: 1040)
             .frame(maxWidth: .infinity)
         }
@@ -75,6 +79,60 @@ struct HomeView: View {
         }
     }
 
+    /// KPI tiles (shadcn dashboard style).
+    private func statRow(_ planner: Planner, conflicts: Int) -> some View {
+        let open = store.data.tasks.filter { !$0.isDone }.count
+        let doneWeek = store.data.tasks.filter { $0.completedAt.map { Cal.days(from: $0, to: Date()) < 7 } == true }.count
+        return HStack(spacing: Theme.gutter) {
+            StatTile(title: "Offen", value: "\(open)", note: "in \(store.data.projects.count) Projekten", symbol: "circle.dashed")
+            StatTile(title: "Läuft heute", value: "\(planner.runningToday.count)", note: "parallel", symbol: "play.circle")
+            StatTile(title: "Erledigt (7 Tage)", value: "\(doneWeek)", note: "Aufgaben", symbol: "checkmark.circle")
+            StatTile(title: "Konflikte", value: "\(conflicts)", note: conflicts == 0 ? "alles im Plan" : "Termine prüfen",
+                     symbol: "exclamationmark.triangle", tint: conflicts > 0 ? Theme.accent : nil)
+        }
+    }
+
+    private func projectsCard(_ planner: Planner) -> some View {
+        card("Projekte", symbol: "square.stack.3d.up", action: ("Übersicht", { store.openProject(nil) })) {
+            ForEach(store.data.projects) { p in
+                let tasks = store.data.tasks.filter { $0.projectID == p.id }
+                let done = tasks.filter(\.isDone).count
+                Button { store.openProject(p.id) } label: {
+                    HStack(spacing: Theme.m) {
+                        ProjectDot(color: Color(hex: p.colorHex))
+                        Text(p.name).font(Typo.body).lineLimit(1)
+                        Spacer()
+                        ProgressLine(done: done, total: tasks.count, color: Color(hex: p.colorHex), height: 4).frame(width: 80)
+                        Text("\(done)/\(tasks.count)").font(.ui(12)).monospacedDigit().foregroundStyle(Theme.mutedText)
+                            .frame(width: 36, alignment: .trailing)
+                    }
+                    .frame(height: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func recipeCard(_ r: Recipe) -> some View {
+        card("Zuletzt gekocht", symbol: "fork.knife", action: ("Alle", { store.section = .recipes })) {
+            Button { store.openRecipeID = r.id; store.section = .recipes } label: {
+                HStack(spacing: Theme.m) {
+                    RecipeImage(recipe: r, height: 56, corner: 8).frame(width: 72)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(r.title).font(.ui(15, .medium)).lineLimit(1)
+                        Text([r.minutes.map(RecipeFormat.duration), r.macros.map { "\(Int($0.kcal)) kcal" },
+                              "\(r.steps.filter(\.done).count)/\(r.steps.count) Schritte"].compactMap { $0 }.joined(separator: " · "))
+                            .font(.ui(13)).foregroundStyle(Theme.mutedText)
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     private func todayCard(_ planner: Planner) -> some View {
         card("Heute", symbol: "calendar") {
             let events = planner.events(on: Date())
@@ -84,7 +142,7 @@ struct HomeView: View {
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 2).fill(Color(hex: e.colorHex ?? "#3B82F6")).frame(width: 3, height: 16)
                     Text(e.isAllDay ? "ganztägig" : e.start.formatted(.dateTime.hour().minute()))
-                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).frame(width: 58, alignment: .leading)
+                        .font(.ui(12)).monospacedDigit().foregroundStyle(.secondary).frame(width: 58, alignment: .leading)
                     Text(e.title).font(Typo.body).lineLimit(1)
                 }
             }
@@ -104,7 +162,7 @@ struct HomeView: View {
                         Spacer()
                         let c = open.tasks.count + open.products.count
                         if c > 0 {
-                            Label("\(c)", systemImage: "sparkles").font(.system(size: 12)).foregroundStyle(Theme.accent)
+                            Label("\(c)", systemImage: "sparkles").font(.ui(12)).foregroundStyle(Theme.accent)
                         }
                     }
                     .contentShape(Rectangle())
@@ -133,7 +191,7 @@ struct HomeView: View {
 
     private func reveal(_ id: UUID) {
         store.selection = id
-        store.section = .board
+        store.goToBoard(store.selection)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
         }
@@ -152,16 +210,14 @@ func card<Content: View>(_ title: String, symbol: String, tint: Color = .seconda
     VStack(alignment: .leading, spacing: Theme.xs) {
         HStack(spacing: Theme.s) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(tint == .secondary ? Theme.accent : tint)
-                .frame(width: 24)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(tint == .secondary ? Theme.mutedText : tint)
+                .frame(width: 20)
             Text(title).font(Typo.headline)
             Spacer()
             if let action {
                 Button(action.0, action: action.1)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.accent)
+                    .buttonStyle(OutlineButtonStyle(height: 28))
             }
         }
         .padding(.bottom, Theme.s)
@@ -186,7 +242,7 @@ struct SetupCards: View {
                         WidgetThumb { ShoppingWidgetContent(family: .small, data: store.data) }
                     }
                     Text("Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „Orgize“ suchen und ziehen.")
-                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                        .font(.ui(13)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Button("Schreibtisch zeigen") { showDesktop() }.buttonStyle(PrimaryButtonStyle())
@@ -200,13 +256,13 @@ struct SetupCards: View {
                     card("Island an der Notch", symbol: "capsule.fill") {
                         Toggle(isOn: Binding(get: { store.data.islandEnabled }, set: { store.setIslandEnabled($0) })) {
                             Text("Beim Überfahren der Notch: nächste Aufgaben und 4 Schnellnotizen.")
-                                .font(.system(size: 13)).foregroundStyle(.secondary)
+                                .font(.ui(13)).foregroundStyle(.secondary)
                         }
                         .toggleStyle(.switch).controlSize(.small)
                     }
                     card("Spotlight", symbol: "magnifyingglass") {
                         Text("⌘ Leertaste, „Zu Orgize hinzufügen“ tippen, Text eingeben. Er landet in der Notiz „Eingang“, Aufgaben darin werden als Knoten vorgeschlagen.")
-                            .font(.system(size: 13)).foregroundStyle(.secondary)
+                            .font(.ui(13)).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -229,5 +285,29 @@ private struct WidgetThumb<Content: View>: View {
             .frame(width: 152, height: 152, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.background))
             .allowsHitTesting(false)
+    }
+}
+
+struct StatTile: View {
+    let title: String
+    let value: String
+    let note: String
+    let symbol: String
+    var tint: Color? = nil
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.s) {
+            HStack {
+                Text(title).font(.ui(13, .medium)).foregroundStyle(Theme.mutedText)
+                Spacer()
+                Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(tint ?? Theme.mutedText)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(value).font(.ui(28, .semibold)).monospacedDigit().contentTransition(.numericText())
+                    .foregroundStyle(tint ?? Theme.foreground)
+                Text(note).font(.ui(12)).foregroundStyle(Theme.mutedText)
+            }
+        }
+        .pageCard(padding: Theme.l)
+        .hoverLift()
     }
 }

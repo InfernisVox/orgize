@@ -23,10 +23,10 @@ struct ShoppingView: View {
                 addField
                 if open.isEmpty {
                     VStack(spacing: 6) {
-                        Text("🛒").font(.system(size: 40))
-                        Text("Alles erledigt").font(.system(size: 16, weight: .semibold))
+                        Text("🛒").font(.ui(40))
+                        Text("Alles erledigt").font(.ui(16, .semibold))
                         Text("Produkte aus Notizen landen hier mit einem Klick.")
-                            .font(.system(size: 13)).foregroundStyle(.secondary)
+                            .font(.ui(13)).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 30)
@@ -41,7 +41,7 @@ struct ShoppingView: View {
                                 let catItems = items.filter { $0.categoryID == cat.id }
                                 if !catItems.isEmpty {
                                     VStack(alignment: .leading, spacing: 6) {
-                                        Text("\(cat.emoji) \(cat.name)").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                                        Text("\(cat.emoji) \(cat.name)").font(.ui(13, .medium)).foregroundStyle(.secondary)
                                         LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                                             ForEach(catItems) { ShoppingTile(item: $0) }
                                         }
@@ -57,7 +57,7 @@ struct ShoppingView: View {
                             Text("Zuletzt gekauft").font(Typo.title)
                             Spacer()
                             Button("Leeren") { store.clearBoughtShopping() }
-                                .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(.secondary)
+                                .buttonStyle(.plain).font(.ui(13)).foregroundStyle(.secondary)
                         }
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                             ForEach(bought.prefix(24)) { ShoppingTile(item: $0) }
@@ -81,15 +81,15 @@ struct ShoppingView: View {
             : []
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Text(input.isEmpty ? "➕" : guess.emoji).font(.system(size: 20))
+                Text(input.isEmpty ? "➕" : guess.emoji).font(.ui(20))
                 TextField("Was brauchst du?", text: $input)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 17))
+                    .font(.ui(17))
                     .focused($inputFocused)
                     .onSubmit { store.addShopping(input); input = "" }
                 if !input.isEmpty {
                     Text(Catalog.category(guess.categories.first ?? "sonstiges").name)
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(.ui(12)).foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, Theme.l)
@@ -116,10 +116,10 @@ struct ShoppingTile: View {
         let tint = item.done ? Color.gray : Color(hex: "#E5484D")
         Button { store.toggleShopping(item.id) } label: {
             VStack(spacing: 5) {
-                Text(item.emoji).font(.system(size: 28))
+                Text(item.emoji).font(.ui(28))
                     .grayscale(item.done ? 1 : 0)
                 Text(item.name)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.ui(13, .medium))
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
             }

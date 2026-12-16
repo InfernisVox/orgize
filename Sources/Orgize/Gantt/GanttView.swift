@@ -6,6 +6,9 @@ import OrgizeCore
 /// appointments green, reviews orange, deadlines red, weekends and BW holidays shaded.
 struct GanttView: View {
     @Environment(AppStore.self) private var store
+    /// nil = all projects, grouped and coloured by project.
+    var projectID: UUID? = nil
+    var onHide: (() -> Void)? = nil
 
     enum Scale: String, CaseIterable, Identifiable {
         case day = "Tage", week = "Wochen", month = "Monate"
@@ -21,9 +24,9 @@ struct GanttView: View {
     @ViewState private var showLegend = false
     @ViewState private var didInitialScroll = false
 
-    static let rowHeight: CGFloat = 40
-    static let headerHeight: CGFloat = 46
-    static let leftWidth: CGFloat = 304
+    static let rowHeight: CGFloat = 36
+    static let headerHeight: CGFloat = 44
+    static let leftWidth: CGFloat = 272
 
     struct BarDrag: Equatable {
         enum Mode { case move, resizeEnd, create }
@@ -46,7 +49,7 @@ struct GanttView: View {
             Divider()
             HStack(spacing: 0) {
                 HStack {
-                    Text("Aufgabe").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                    Text("Aufgabe").font(.ui(12, .semibold)).foregroundStyle(.secondary)
                     Spacer()
                 }
                 .padding(.horizontal, Theme.l)
@@ -64,7 +67,7 @@ struct GanttView: View {
                     Divider()
                     ScrollView(.horizontal) {
                         GanttCanvas(rows: rows, planner: planner, start: range.start, days: totalDays, dayW: dayW,
-                                    selection: store.selection, preview: preview)
+                                    selection: store.selection, preview: preview, projectColors: projectColors)
                             .frame(width: width, height: max(CGFloat(rows.count) * Self.rowHeight, 200))
                             .contentShape(Rectangle())
                             .gesture(barDrag(rows: rows, planner: planner, start: range.start, dayW: dayW))
@@ -77,7 +80,7 @@ struct GanttView: View {
                 }
             }
         }
-        .background(Theme.canvas)
+        .background(Theme.background)
         .onAppear {
             guard !didInitialScroll else { return }
             didInitialScroll = true
@@ -89,25 +92,36 @@ struct GanttView: View {
     // MARK: Controls
 
     private func controls(range: (start: Date, end: Date), dayW: CGFloat) -> some View {
-        PageHeader(title: "Zeitplan", subtitle: "KW \(Cal.weekNumber(Date()))") {
-            HStack(spacing: Theme.s) {
-                Picker("", selection: $scale) {
-                    ForEach(Scale.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+        HStack(spacing: Theme.s) {
+            Image(systemName: "chart.bar.xaxis").font(.system(size: 13)).foregroundStyle(Theme.mutedText)
+            Text("Zeitplan").font(.ui(14, .semibold))
+            Text("KW \(Cal.weekNumber(Date()))").font(.ui(13)).foregroundStyle(Theme.mutedText)
+            if projectID == nil && !store.data.projects.isEmpty {
+                Text("· \(store.planner.runningToday.count) laufen heute parallel")
+                    .font(.ui(13)).foregroundStyle(Theme.mutedText)
+            }
+            Spacer()
+            SegmentedTabs(items: Scale.allCases.map { ($0, $0.rawValue) }, selection: $scale, fill: false)
                 .fixedSize()
-                Button("Heute") { scrollToToday(range: range, dayW: dayW, animated: true) }
-                    .buttonStyle(OutlineButtonStyle())
-                Button { showLegend.toggle() } label: { Image(systemName: "info") }
-                    .buttonStyle(GlassCircleButtonStyle())
-                    .help("Legende · Balken ziehen verschiebt, rechte Kante ändert die Dauer")
-                    .popover(isPresented: $showLegend, arrowEdge: .bottom) { LegendView().padding(Theme.l) }
+            Button("Heute") { scrollToToday(range: range, dayW: dayW, animated: true) }
+                .buttonStyle(OutlineButtonStyle())
+            Button { showLegend.toggle() } label: { Image(systemName: "info") }
+                .buttonStyle(IconButtonStyle())
+                .help("Legende · Balken ziehen verschiebt, rechte Kante ändert die Dauer")
+                .popover(isPresented: $showLegend, arrowEdge: .top) { LegendView().padding(Theme.l) }
+            if let onHide {
+                Button(action: onHide) { Image(systemName: "chevron.down") }
+                    .buttonStyle(IconButtonStyle())
+                    .help("Zeitplan ausblenden (⌘J)")
             }
         }
-        .padding(.horizontal, Theme.page)
-        .padding(.top, Theme.s)
-        .padding(.bottom, Theme.l)
+        .padding(.horizontal, Theme.l)
+        .frame(height: 48)
+    }
+
+    private var projectColors: [UUID: Color]? {
+        guard projectID == nil else { return nil }
+        return Dictionary(uniqueKeysWithValues: store.data.projects.map { ($0.id, Color(hex: $0.colorHex)) })
     }
 
     private func scrollToToday(range: (start: Date, end: Date), dayW: CGFloat, animated: Bool) {
@@ -123,12 +137,14 @@ struct GanttView: View {
 
     enum Row: Identifiable {
         case section(String)
+        case project(Project, open: Int)
         case task(TaskItem, depth: Int, hasChildren: Bool)
         case event(CalendarEvent)
 
         var id: String {
             switch self {
             case .section(let s): "s-\(s)"
+            case .project(let p, _): "p-\(p.id)"
             case .task(let t, _, _): t.id.uuidString
             case .event(let e): "e-\(e.id)"
             }
@@ -142,20 +158,27 @@ struct GanttView: View {
             rows.append(.task(t, depth: depth, hasChildren: !kids.isEmpty))
             if !collapsed.contains(t.id) { kids.forEach { walk($0, depth: depth + 1) } }
         }
+        if let projectID {
+            planner.roots.filter { $0.projectID == projectID }.forEach { walk($0, depth: 0) }
+            return rows
+        }
         let events = planner.data.events.filter { !$0.isFromOrgize }.sorted { $0.start < $1.start }
         if !events.isEmpty {
             rows.append(.section("Google Kalender"))
             rows += events.map(Row.event)
         }
-        rows.append(.section("Aufgaben & Meilensteine"))
-        planner.roots.forEach { walk($0, depth: 0) }
+        for p in store.data.projects {
+            let roots = planner.roots.filter { $0.projectID == p.id }
+            rows.append(.project(p, open: store.data.tasks.filter { $0.projectID == p.id && !$0.isDone }.count))
+            if !collapsed.contains(p.id) { roots.forEach { walk($0, depth: 0) } }
+        }
         return rows
     }
 
     private func timeRange(_ planner: Planner) -> (start: Date, end: Date) {
         let today = Cal.day(Date())
         var lo = Cal.add(days: -21, to: today), hi = Cal.add(days: 120, to: today)
-        for t in planner.data.tasks {
+        for t in planner.data.tasks where projectID == nil || t.projectID == projectID {
             if let i = t.interval { lo = min(lo, Cal.add(days: -14, to: i.start)); hi = max(hi, Cal.add(days: 30, to: i.end)) }
         }
         for e in planner.data.events { lo = min(lo, Cal.day(e.start)); hi = max(hi, Cal.add(days: 7, to: e.end)) }
@@ -175,13 +198,35 @@ struct GanttView: View {
                             Spacer()
                         }
                         .padding(.horizontal, 14)
+                    case .project(let p, let open):
+                        Button {
+                            withAnimation(Theme.snappy) {
+                                if collapsed.contains(p.id) { collapsed.remove(p.id) } else { collapsed.insert(p.id) }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .rotationEffect(.degrees(collapsed.contains(p.id) ? 0 : 90))
+                                    .foregroundStyle(Theme.mutedText)
+                                    .frame(width: 12)
+                                ProjectDot(color: Color(hex: p.colorHex))
+                                Text(p.name).font(.ui(13, .semibold)).lineLimit(1)
+                                Spacer()
+                                CountPill(n: open)
+                            }
+                            .padding(.horizontal, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { Button("Projekt öffnen") { store.openProject(p.id) } }
                     case .event(let e):
                         HStack(spacing: 8) {
                             Circle().fill(Palette.appointment).frame(width: 8, height: 8)
-                            Text(e.title).font(.system(size: 13)).lineLimit(1)
+                            Text(e.title).font(.ui(13)).lineLimit(1)
                             Spacer()
                             Text(e.isAllDay ? Fmt.dayMonth.string(from: e.start) : "\(Fmt.weekdayDay.string(from: e.start)) \(Fmt.time.string(from: e.start))")
-                                .font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
+                                .font(.ui(12)).foregroundStyle(.secondary).monospacedDigit()
                         }
                         .padding(.leading, 30).padding(.trailing, 12)
                     case .task(let t, let depth, let hasChildren):
@@ -210,7 +255,7 @@ struct GanttView: View {
                         }
                     } label: {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.ui(10, .bold))
                             .rotationEffect(.degrees(collapsed.contains(t.id) ? 0 : 90))
                             .foregroundStyle(.secondary)
                     }
@@ -228,7 +273,7 @@ struct GanttView: View {
                 .lineLimit(1)
             Spacer(minLength: 4)
             if t.priority == .urgent {
-                Image(systemName: "flame.fill").font(.system(size: 10)).foregroundStyle(Palette.priority[.urgent]!)
+                Image(systemName: "flame.fill").font(.ui(10)).foregroundStyle(Palette.priority[.urgent]!)
             }
             AvatarStack(t.people.compactMap(planner.person), size: 16, max: 3)
         }
@@ -365,7 +410,7 @@ struct GanttHeader: View {
                                 .foregroundStyle(isToday ? Color.white : Color.secondary),
                              at: CGPoint(x: x + dayW / 2, y: 34))
                 } else if cal.component(.weekday, from: d) == 2 {
-                    ctx.draw(Text("KW \(Cal.weekNumber(d))").font(.system(size: 10)).foregroundStyle(.secondary),
+                    ctx.draw(Text("KW \(Cal.weekNumber(d))").font(.ui(10)).foregroundStyle(.secondary),
                              at: CGPoint(x: x + 3, y: 34), anchor: .leading)
                     ctx.fill(Path(CGRect(x: x, y: 26, width: 0.5, height: 16)), with: .color(Theme.border))
                 }
@@ -383,7 +428,7 @@ struct GanttHeader: View {
         ctx.fill(Path(CGRect(x: x, y: 4, width: 0.5, height: 14)), with: .color(Theme.borderStrong))
         let w = CGFloat(b - a) * dayW
         guard w > 40 else { return }
-        ctx.draw(Text(Fmt.monthYear.string(from: d)).font(.system(size: 12, weight: .semibold)),
+        ctx.draw(Text(Fmt.monthYear.string(from: d)).font(.ui(12, .semibold)),
                  at: CGPoint(x: max(x + 8, scrollX + 8), y: 11), anchor: .leading)
     }
 
@@ -402,6 +447,8 @@ struct GanttCanvas: View {
     let dayW: CGFloat
     let selection: UUID?
     let preview: GanttView.BarDrag?
+    /// Overview mode: bars take the project colour.
+    var projectColors: [UUID: Color]? = nil
 
     var body: some View {
         Canvas { ctx, size in
@@ -423,7 +470,7 @@ struct GanttCanvas: View {
             }
 
             // Phases: tinted band across all rows
-            for t in planner.data.tasks where t.kind == .phase {
+            for t in planner.data.tasks where t.kind == .phase && rows.contains(where: { $0.id == t.id.uuidString }) {
                 guard let r = rect(for: t) else { continue }
                 ctx.fill(Path(CGRect(x: r.minX, y: 0, width: r.width, height: size.height)), with: .color(Palette.phase))
             }
@@ -432,8 +479,10 @@ struct GanttCanvas: View {
             var rowIndex: [UUID: Int] = [:]
             for (i, row) in rows.enumerated() {
                 let y = CGFloat(i) * rh
-                if case .section = row {
+                switch row {
+                case .section, .project:
                     ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: rh)), with: .color(Theme.muted))
+                default: break
                 }
                 if case .task(let t, _, _) = row {
                     rowIndex[t.id] = i
@@ -465,7 +514,7 @@ struct GanttCanvas: View {
             for (i, row) in rows.enumerated() {
                 let midY = CGFloat(i) * rh + rh / 2
                 switch row {
-                case .section:
+                case .section, .project:
                     continue
                 case .event(let e):
                     let s = CGFloat(Cal.days(from: start, to: e.start)) * dayW
@@ -482,7 +531,10 @@ struct GanttCanvas: View {
                     }
                 case .task(let t, let depth, let hasChildren):
                     guard let r = rect(for: t) else { continue }
-                    let color = Palette.color(kind: t.kind, depth: depth, hasChildren: hasChildren)
+                    var color = Palette.color(kind: t.kind, depth: depth, hasChildren: hasChildren)
+                    if let pc = projectColors, let pid = t.projectID, let c = pc[pid], !t.kind.isMarker, t.kind != .deadline {
+                        color = depth == 0 ? c : c.opacity(depth == 1 ? 0.7 : 0.5)
+                    }
                     var layer = ctx
                     if t.isDone { layer.opacity = 0.45 }
                     if t.kind.isMarker {
@@ -500,18 +552,18 @@ struct GanttCanvas: View {
                     } else {
                         let h: CGFloat = (depth == 0 && hasChildren && t.kind == .task) ? 12 : (depth >= 2 ? 14 : 18)
                         let rr = CGRect(x: r.minX, y: midY - h / 2, width: r.width, height: h)
-                        let textColor: Color = (depth == 0 && hasChildren && t.kind == .task) || t.kind == .deadline ? .white : .black
+                        let textColor: Color = (depth == 0 && hasChildren && t.kind == .task) || t.kind == .deadline || (projectColors != nil && depth == 0) ? .white : .black
                         bar(layer, rr, color: color, label: h >= 14 ? t.title : nil, labelOn: textColor,
                             gloss: depth == 0 && hasChildren)
                         if h < 14 { label(layer, t.title, at: CGPoint(x: rr.maxX + 6, y: midY)) }
                         if !planner.conflicts(of: t.id).isEmpty {
                             ctx.stroke(Path(roundedRect: rr.insetBy(dx: -2, dy: -2), cornerRadius: 6),
                                        with: .color(.orange), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
-                            ctx.draw(Text(Image(systemName: "exclamationmark.triangle.fill")).font(.system(size: 11)).foregroundStyle(.orange),
+                            ctx.draw(Text(Image(systemName: "exclamationmark.triangle.fill")).font(.ui(11)).foregroundStyle(.orange),
                                      at: CGPoint(x: rr.minX - 9, y: midY))
                         }
                         if t.isDone {
-                            layer.draw(Text(Image(systemName: "checkmark")).font(.system(size: 10, weight: .bold)),
+                            layer.draw(Text(Image(systemName: "checkmark")).font(.ui(10, .bold)),
                                        at: CGPoint(x: rr.maxX + (h < 14 ? -8 : 8), y: midY))
                         }
                         // Resize handle hint on the selected bar
@@ -560,7 +612,7 @@ struct GanttCanvas: View {
                                                  startPoint: CGPoint(x: r.minX, y: r.minY), endPoint: CGPoint(x: r.maxX, y: r.maxY)))
         }
         if let text, !text.isEmpty {
-            let resolved = ctx.resolve(Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(labelOn.opacity(0.85)))
+            let resolved = ctx.resolve(Text(text).font(.ui(12, .medium)).foregroundStyle(labelOn.opacity(0.85)))
             let size = resolved.measure(in: CGSize(width: 1000, height: 20))
             if size.width + 12 <= r.width {
                 ctx.draw(resolved, at: CGPoint(x: r.minX + 6, y: r.midY), anchor: .leading)
@@ -572,7 +624,7 @@ struct GanttCanvas: View {
 
     private func label(_ ctx: GraphicsContext, _ text: String, at p: CGPoint) {
         guard !text.isEmpty else { return }
-        ctx.draw(Text(text).font(.system(size: 12)).foregroundStyle(.secondary), at: p, anchor: .leading)
+        ctx.draw(Text(text).font(.ui(12)).foregroundStyle(.secondary), at: p, anchor: .leading)
     }
 }
 
@@ -597,7 +649,7 @@ struct LegendView: View {
             GridRow { swatch(Palette.holiday, h: 14); Text("Feiertag (BW)") }
             GridRow { swatch(Palette.phase, h: 14); Text("Phase") }
         }
-        .font(.system(size: 13))
+        .font(.ui(13))
     }
 
     private func swatch(_ c: Color, h: CGFloat, border: Bool = false) -> some View {

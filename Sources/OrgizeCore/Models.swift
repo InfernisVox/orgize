@@ -126,6 +126,8 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     public var sortIndex: Int
     /// Note this task was created from (Notizen ↔ Board).
     public var noteID: UUID?
+    /// Project the task belongs to (subtasks follow their parent).
+    public var projectID: UUID? = nil
 
     public init(
         id: UUID = UUID(),
@@ -283,12 +285,15 @@ public struct AppData: Codable, Sendable {
     public var islandEnabled: Bool = true
     /// Refine note suggestions with the on-device Apple Intelligence model (off by default: costs CPU/GPU).
     public var useAppleIntelligence: Bool = false
+    public var projects: [Project] = []
+    public var recipes: [Recipe] = []
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
         case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
+        case projects, recipes
     }
 
     // Tolerant decoding so new fields never break old data files.
@@ -309,6 +314,26 @@ public struct AppData: Codable, Sendable {
         inboxNoteID = try c.decodeIfPresent(UUID.self, forKey: .inboxNoteID)
         islandEnabled = try c.decodeIfPresent(Bool.self, forKey: .islandEnabled) ?? true
         useAppleIntelligence = try c.decodeIfPresent(Bool.self, forKey: .useAppleIntelligence) ?? false
+        projects = try c.decodeIfPresent([Project].self, forKey: .projects) ?? []
+        recipes = try c.decodeIfPresent([Recipe].self, forKey: .recipes) ?? []
+        migrateProjects()
+    }
+
+    /// Every task belongs to a project: older files get one default project.
+    public mutating func migrateProjects() {
+        if projects.isEmpty && !tasks.isEmpty {
+            projects = [Project(name: "Mein Projekt", colorIndex: 0)]
+        }
+        guard let first = projects.first?.id else { return }
+        let known = Set(projects.map(\.id))
+        let byID = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+        for i in tasks.indices {
+            // Subtasks inherit the project of their top-level task.
+            var root = tasks[i], hops = 0
+            while let pid = root.parentID, let parent = byID[pid], hops < 64 { root = parent; hops += 1 }
+            let pid = root.projectID.flatMap { known.contains($0) ? $0 : nil } ?? first
+            if tasks[i].projectID != pid { tasks[i].projectID = pid }
+        }
     }
 }
 
@@ -404,6 +429,8 @@ public struct ShoppingItem: Codable, Identifiable, Hashable, Sendable {
     public var done: Bool
     public var createdAt: Date
     public var noteID: UUID?
+    /// Amount hint, e.g. "400 g" (from recipes).
+    public var note: String? = nil
 
     public init(id: UUID = UUID(), name: String, emoji: String, categoryID: String, noteID: UUID? = nil) {
         self.id = id
@@ -414,4 +441,87 @@ public struct ShoppingItem: Codable, Identifiable, Hashable, Sendable {
         self.createdAt = Date()
         self.noteID = noteID
     }
+}
+
+
+// MARK: - Projects
+
+public struct Project: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var colorIndex: Int
+    public var createdAt: Date
+
+    public init(id: UUID = UUID(), name: String, colorIndex: Int, createdAt: Date = Date()) {
+        self.id = id; self.name = name; self.colorIndex = colorIndex; self.createdAt = createdAt
+    }
+
+    /// Distinct, calm project colours (Tailwind 500 tones).
+    public static let palette = ["#3B82F6", "#22C55E", "#F59E0B", "#EC4899", "#8B5CF6", "#14B8A6", "#EF4444", "#64748B"]
+    public var colorHex: String { Project.palette[colorIndex % Project.palette.count] }
+}
+
+// MARK: - Recipes
+
+public struct RecipeIngredient: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    /// Original line, e.g. "200 g Spaghetti".
+    public var text: String
+    public var amount: Double?
+    public var unit: String?
+    public var name: String
+
+    public init(id: UUID = UUID(), text: String, amount: Double? = nil, unit: String? = nil, name: String) {
+        self.id = id; self.text = text; self.amount = amount; self.unit = unit; self.name = name
+    }
+}
+
+public struct RecipeStep: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var text: String
+    public var done: Bool
+    public init(id: UUID = UUID(), text: String, done: Bool = false) { self.id = id; self.text = text; self.done = done }
+}
+
+public struct Macros: Codable, Hashable, Sendable {
+    public var kcal: Double
+    public var protein: Double
+    public var carbs: Double
+    public var fat: Double
+    /// true = rough estimate from the ingredient table, false = taken from the source page.
+    public var estimated: Bool
+    public init(kcal: Double, protein: Double, carbs: Double, fat: Double, estimated: Bool) {
+        self.kcal = kcal; self.protein = protein; self.carbs = carbs; self.fat = fat; self.estimated = estimated
+    }
+}
+
+public struct Recipe: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var title: String
+    public var sourceURL: String?
+    /// File name inside the app's images folder.
+    public var imageFile: String?
+    public var servings: Int
+    public var prepMinutes: Int?
+    public var cookMinutes: Int?
+    public var totalMinutes: Int?
+    public var ingredients: [RecipeIngredient]
+    public var steps: [RecipeStep]
+    /// Per serving.
+    public var macros: Macros?
+    public var createdAt: Date
+    public var isFavorite: Bool
+
+    public init(id: UUID = UUID(), title: String, sourceURL: String? = nil, imageFile: String? = nil, servings: Int = 2,
+                prepMinutes: Int? = nil, cookMinutes: Int? = nil, totalMinutes: Int? = nil,
+                ingredients: [RecipeIngredient] = [], steps: [RecipeStep] = [], macros: Macros? = nil,
+                createdAt: Date = Date(), isFavorite: Bool = false) {
+        self.id = id; self.title = title; self.sourceURL = sourceURL; self.imageFile = imageFile; self.servings = servings
+        self.prepMinutes = prepMinutes; self.cookMinutes = cookMinutes; self.totalMinutes = totalMinutes
+        self.ingredients = ingredients; self.steps = steps; self.macros = macros
+        self.createdAt = createdAt; self.isFavorite = isFavorite
+    }
+
+    public var minutes: Int? { totalMinutes ?? ((prepMinutes ?? 0) + (cookMinutes ?? 0) == 0 ? nil : (prepMinutes ?? 0) + (cookMinutes ?? 0)) }
+    public var sourceHost: String? { sourceURL.flatMap { URL(string: $0)?.host?.replacingOccurrences(of: "www.", with: "") } }
 }

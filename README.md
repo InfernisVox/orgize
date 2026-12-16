@@ -2,16 +2,25 @@
 
 Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Board für Aufgaben und ihre Abhängigkeiten, ein Gantt-Zeitplan, Notizen mit Aufgaben- und Produkterkennung, eine Einkaufsliste, eine Island an der Notch, die aktuelle Aufgabe in der Menüleiste, Widgets und eine optionale Anbindung an Google Kalender.
 
+![Projekte](docs/shell.png)
 ![Start](docs/home.png)
+![Cluster aller Projekte](docs/cluster.png)
 ![Board](docs/board.png)
 ![Zeitplan](docs/gantt.png)
+![Rezept](docs/recipe.png)
 ![Island](docs/island.png)
 
 ## Funktionen
 
-**Bedienung:** Die Oberfläche orientiert sich an iOS: große Titel, ein 8‑pt-Raster, Orange als Primärfarbe und eine schwebende Glas-Tabbar unten (Start, Board, Zeitplan, Notizen, Einkaufsliste) mit dem Plus für die Schnelleingabe. Liquid Glass gibt es nur auf schwebenden Elementen, damit es sparsam bleibt.
+**Bedienung:** Aufgebaut wie ein shadcn/ui-Dashboard: links eine schmale Icon-Leiste (Start, Projekte, Notizen, Rezepte, Einkaufsliste), daneben ein Seitenpanel mit Suche und Baum, oben eine Kopfzeile mit Brotkrumen und Aktionen. Neutrale Zinc-Töne, 1‑pt-Rahmen, kleine Radien, Orange als Primärfarbe und die Schrift Geist (falls installiert, sonst SF). Kurze Mikroanimationen bei Hover, Abhaken, Ein-/Ausklappen und Zahlenwechseln. `⌃⌘S` blendet das Seitenpanel aus.
 
-**Start:** Fokus, die nächsten Aufgaben, Terminkonflikte mit Ein-Klick-Lösung, heutige Termine, letzte Notizen und die Einkaufsliste. Darunter lassen sich Widgets, Island und Spotlight einrichten. `⌘1` … `⌘5` wechseln zwischen Start, Board, Zeitplan, Notizen und Einkaufsliste.
+**Projekte:** Aufgaben gehören zu Projekten. Das Seitenpanel zeigt alle Projekte mit offenen Aufgaben und klappt jedes zu einem Aufgabenbaum auf (Doppelklick benennt um, Rechtsklick ändert Farbe oder löscht). Ein Projekt öffnet sein Board. Die „Übersicht“ zeigt alle Projekte als Karten und darunter einen großen Cluster: jede Aufgabe ist ein Punkt in Projektfarbe, graue Linien sind Subtasks, farbige Abhängigkeiten, orange gestrichelte Abhängigkeiten über Projektgrenzen. Grün umrandet ist, was heute läuft; „Läuft heute“ blendet alles andere aus. Überfahren zeigt eine Aufgabe mit ihren Nachbarn, Klick öffnet sie im Board. Aufgaben wechseln per Rechtsklick → „In Projekt verschieben“ das Projekt.
+
+**Zeitplan-Leiste:** Unter dem Board (und unter der Übersicht) liegt der Zeitplan als Leiste wie in Lightroom. Den Griff ziehst du nach oben oder unten; ganz nach unten gezogen, per Doppelklick, Pfeil oder `⌘J` verschwindet sie. Dann bleibt unten ein kleiner Griff „Zeitplan“, den du hochziehst oder anklickst. In der Übersicht sind die Balken nach Projekt gruppiert und eingefärbt, so dass man sieht, was gleichzeitig läuft.
+
+**Rezepte:** Karten mit Bild, Dauer, Kalorien, Portionen und den ersten Zutaten; „Zutaten & Makros“ klappt Mengen und eine grobe Makro-Rechnung (Eiweiß, Kohlenhydrate, Fett pro Portion) auf. „Rezept“ oben rechts nimmt einen Link (z. B. Chefkoch) oder eingefügten Text an. Orgize liest Zutaten, Zeiten, Nährwerte und Schritte aus den Rezeptdaten der Seite (schema.org) und kürzt die Schritte auf einen Satz pro Schritt, Füllwörter und „Guten Appetit“ fallen weg. Mit eingeschaltetem Apple Intelligence formuliert das On-Device-Modell die Schritte zusätzlich kürzer. In der Kochansicht stehen links Bild, Zutaten mit Portionsrechner und „Auf Einkaufsliste“, rechts die Schritte groß zum Abhaken; der aktuelle Schritt ist hervorgehoben. Fehlen Nährwerte auf der Seite, schätzt Orgize sie aus einer kleinen Nährwerttabelle („grob geschätzt“).
+
+**Start:** Kennzahlen (offen, läuft heute, erledigt, Konflikte), Fokus, die nächsten Aufgaben, Projekte mit Fortschritt, das letzte Rezept, Terminkonflikte mit Ein-Klick-Lösung, heutige Termine, letzte Notizen und die Einkaufsliste. Darunter lassen sich Widgets, Island und Spotlight einrichten. `⌘1` … `⌘5` wechseln zwischen Start, Projekte, Notizen, Rezepte und Einkaufsliste.
 
 **Board**
 - Klick wählt einen Knoten. Darüber erscheint eine kleine Leiste für Art, Dringlichkeit, Zeitraum, Personen, Fokus, Details und Löschen. Datum, Dringlichkeit und Avatare auf dem Knoten sind selbst anklickbar. Doppelklick auf den Knoten benennt ihn um.
@@ -48,7 +57,7 @@ Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Boa
 
 ## Datenschutz und Netzwerk
 
-Alle Daten liegen in `~/Library/Application Support/Orgize/data.json`. Beim Start legt Orgize daneben eine Sicherungskopie `data.backup.json` an. Die App baut nur Verbindungen zu `oauth2.googleapis.com` und `www.googleapis.com` auf und auch das nur, wenn der Kalender verbunden ist. Jede Anfrage wird gegen diese Liste geprüft (`GoogleHTTP`). Das Google-Token liegt im macOS-Schlüsselbund.
+Alle Daten liegen in `~/Library/Application Support/Orgize/data.json`. Beim Start legt Orgize daneben eine Sicherungskopie `data.backup.json` an. Die App baut von sich aus nur Verbindungen zu `oauth2.googleapis.com` und `www.googleapis.com` auf und auch das nur, wenn der Kalender verbunden ist. Jede Anfrage wird gegen diese Liste geprüft (`GoogleHTTP`). Einzige Ausnahme: Fügst du bei den Rezepten einen Link ein, lädt Orgize genau diese Seite und ihr Foto (ohne Cookies, ohne Cache). Rezeptfotos liegen verkleinert unter `images/` neben der Datendatei. Das Google-Token liegt im macOS-Schlüsselbund.
 
 ## Google Kalender einrichten (einmalig)
 
@@ -88,8 +97,9 @@ Vorschaubilder der Views ohne Bildschirmaufnahme: `.build/debug/Orgize --render-
 
 ```
 Sources/OrgizeCore     Modell, Speicher, Planung (Fokus, Woche, Blockaden, Konflikte, Feiertage), Quick-Add-Parser,
-                       Notiz-Erkennung, Produktkatalog, Widget-Ansichten, Farben
-Sources/Orgize         App: Home/, Board/, Gantt/, Notes/, Shopping/, Island/, Intents/, Inspector/, MenuBar/,
+                       Notiz-Erkennung, Produktkatalog, Rezept-Parser, Cluster-Layout, Widget-Ansichten, Farben
+Sources/Orgize         App: Shell/, Home/, Projects/ (Übersicht, Cluster, Zeitplan-Leiste), Board/, Gantt/, Notes/,
+                       Recipes/ (Import, Karten, Kochansicht), Shopping/, Island/, Intents/, Inspector/, MenuBar/,
                        Calendar/ (OAuth + REST), Settings/
 Sources/OrgizeWidget   WidgetKit-Extension
 Packaging/             Info.plists und Entitlements

@@ -30,7 +30,7 @@ struct NodeView: View {
                 HStack(spacing: 8) {
                     ProgressLine(done: progress.done, total: progress.total, color: accent)
                     Text("\(progress.done)/\(progress.total)")
-                        .font(.system(size: 12, weight: .medium)).monospacedDigit()
+                        .font(.ui(12, .medium)).monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
             }
@@ -43,7 +43,7 @@ struct NodeView: View {
                     Spacer(minLength: 0)
                     if let b = blockers.first {
                         Text("wartet auf \(b.title.isEmpty ? "…" : b.title)")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.ui(12)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
@@ -78,23 +78,23 @@ struct NodeView: View {
         HStack(spacing: Theme.s) {
             KindGlyph(kind: task.kind, color: accent, size: 10)
                 .frame(width: 24, height: 24)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(accent.opacity(0.16)))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(accent.opacity(0.14)))
             Text(task.kind.label)
-                .font(.system(size: 13, weight: .medium))
+                .font(.ui(13, .medium))
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
             if task.noteID != nil {
-                Button { openNote() } label: { Image(systemName: "note.text").font(.system(size: 12)) }
+                Button { openNote() } label: { Image(systemName: "note.text").font(.ui(12)) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Aus Notiz – öffnen")
             }
             if task.isFocus {
-                Image(systemName: "star.fill").font(.system(size: 12)).foregroundStyle(Theme.accent).help("Fokus")
+                Image(systemName: "star.fill").font(.ui(12)).foregroundStyle(Theme.accent).help("Fokus")
             }
             if blocked {
-                Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary).help("Blockiert")
+                Image(systemName: "lock.fill").font(.ui(11)).foregroundStyle(.secondary).help("Blockiert")
             }
             Button { store.toggleDone(task.id) } label: {
-                CheckCircle(done: task.isDone, size: 22)
+                CheckCircle(done: task.isDone, size: 20)
             }
             .buttonStyle(.plain)
             .help(task.isDone ? "Wieder öffnen" : "Erledigt")
@@ -111,7 +111,7 @@ struct NodeView: View {
         if store.editingTitleID == task.id {
             TextField("Titel", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.ui(16, .semibold))
                 .focused($titleFocused)
                 .onAppear { draft = task.title; DispatchQueue.main.async { titleFocused = true } }
                 .onSubmit(commitTitle)
@@ -119,7 +119,7 @@ struct NodeView: View {
                 .onKeyPress(.escape) { commitTitle(); return .handled }
         } else {
             Text(task.title.isEmpty ? "Ohne Titel" : task.title)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.ui(16, .semibold))
                 .foregroundStyle(task.title.isEmpty ? .secondary : .primary)
                 .strikethrough(task.isDone, color: .secondary)
                 .lineLimit(3)
@@ -151,7 +151,7 @@ struct NodeView: View {
                 Badge(text: "\(h.formatted(.number.precision(.fractionLength(0...1)))) h", systemImage: "clock")
             }
             if task.exportToCalendar {
-                Image(systemName: "arrow.up.forward.app").font(.system(size: 10)).foregroundStyle(.secondary)
+                Image(systemName: "arrow.up.forward.app").font(.ui(10)).foregroundStyle(.secondary)
                     .padding(.top, 4)
                     .help("Wird in Google Kalender exportiert")
             }
@@ -166,7 +166,7 @@ struct NodeView: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
-            .font(.system(size: 12, weight: .medium))
+            .font(.ui(12, .medium))
             .foregroundStyle(.orange)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.s)
@@ -241,9 +241,9 @@ struct NodeToolbar: View {
                 .buttonStyle(GhostButtonStyle(padding: 5))
                 .help("Löschen (⌫)")
         }
-        .font(.system(size: 15))
+        .font(.ui(15))
         .padding(Theme.xs)
-        .glassEffect(.regular, in: Capsule())
+        .glassPanel(radius: 10)
         .fixedSize()
     }
 }
@@ -298,7 +298,7 @@ struct DateEditor: View {
                     Spacer()
                     if task.interval != nil {
                         Button("Entfernen") { store.edit(taskID, "Zeitraum") { $0.start = nil; $0.end = nil } }
-                            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
+                            .buttonStyle(.plain).font(.ui(12)).foregroundStyle(.secondary)
                     }
                 }
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
@@ -313,7 +313,7 @@ struct DateEditor: View {
                         }
                     }
                 }
-                .font(.system(size: 13))
+                .font(.ui(13))
                 if !task.kind.isMarker {
                     HStack(spacing: 5) {
                         ForEach([(1, "1 T"), (3, "3 T"), (7, "1 W"), (14, "2 W"), (30, "1 M")], id: \.0) { days, label in
@@ -383,9 +383,9 @@ struct PeopleEditor: View {
                 Button { store.togglePerson(p.id, on: taskID) } label: {
                     HStack(spacing: 8) {
                         MonogramAvatar(p, size: 22)
-                        Text(p.name).font(.system(size: 14))
+                        Text(p.name).font(.ui(14))
                         Spacer()
-                        if on { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)) }
+                        if on { Image(systemName: "checkmark").font(.ui(12, .semibold)) }
                     }
                     .contentShape(Rectangle())
                 }
@@ -414,7 +414,7 @@ struct ConflictList: View {
             ForEach(conflicts) { c in
                 VStack(alignment: .leading, spacing: 6) {
                     Label(c.message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 13))
+                        .font(.ui(13))
                         .foregroundStyle(.orange)
                     HStack(spacing: 6) {
                         switch c.kind {
@@ -464,6 +464,13 @@ struct NodeContextMenu: View {
         }
         if task.parentID != nil {
             Button("Aus Übergeordneter lösen") { store.setParent(task.id, nil) }
+        }
+        if store.data.projects.count > 1 {
+            Menu("In Projekt verschieben") {
+                ForEach(store.data.projects.filter { $0.id != task.projectID }) { p in
+                    Button(p.name) { store.moveTask(task.id, toProject: p.id) }
+                }
+            }
         }
         Divider()
         Button("Duplizieren") { store.duplicate(task.id) }

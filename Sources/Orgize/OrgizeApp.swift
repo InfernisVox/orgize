@@ -6,13 +6,17 @@ struct OrgizeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @ViewState private var store: AppStore
     @ViewState private var calendar: CalendarSync
+    @ViewState private var reminders: RemindersInbox
 
     init() {
         PreviewRenderer.runIfRequested()
         let store = AppStore()
         _store = State(initialValue: store)
         _calendar = State(initialValue: CalendarSync(store: store))
+        let reminders = RemindersInbox(store: store)
+        _reminders = State(initialValue: reminders)
         AppDelegate.store = store
+        AppDelegate.reminders = reminders
     }
 
     var body: some Scene {
@@ -20,6 +24,7 @@ struct OrgizeApp: App {
             ContentView()
                 .environment(store)
                 .environment(calendar)
+                .environment(reminders)
                 .frame(minWidth: 980, minHeight: 620)
         }
         .defaultSize(width: 1320, height: 840)
@@ -96,6 +101,7 @@ struct OrgizeApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var store: AppStore?
+    @MainActor static var reminders: RemindersInbox?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
@@ -104,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     WindowSnapshot.runIfRequested(store: store)
                 } else {
                     IslandController.shared.start(store: store)
+                    AppDelegate.reminders?.start()
                 }
                 ClipboardKeys.install(store: store)
             }

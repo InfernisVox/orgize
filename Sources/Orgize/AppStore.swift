@@ -35,11 +35,12 @@ enum AppSection: String, CaseIterable, Identifiable {
 }
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case calendar, everywhere, general, people, privacy, shortcuts
+    case calendar, phone, everywhere, general, people, privacy, shortcuts
     var id: String { rawValue }
     var label: String {
         switch self {
         case .calendar: "Google Kalender"
+        case .phone: "iPhone"
         case .everywhere: "Island, Siri & Widgets"
         case .general: "Allgemein"
         case .people: "Personen"
@@ -50,6 +51,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .calendar: "calendar"
+        case .phone: "iphone"
         case .everywhere: "capsule"
         case .general: "slider.horizontal.3"
         case .people: "person.2"
@@ -379,6 +381,41 @@ final class AppStore {
         changed()
         saveNow()
         return id
+    }
+
+    // MARK: - iPhone inbox (Reminders list "Orgize")
+
+    func updateReminders(_ mutate: (inout ReminderSettings) -> Void) {
+        mutate(&data.reminders)
+        changed(tasks: false)
+    }
+
+    /// Adds what came in from the phone: tasks into the named project (else the chosen target project),
+    /// shopping items onto the list. Returns how many reminders were taken over.
+    @discardableResult
+    func importFromPhone(_ items: [(id: String, inbound: ReminderInbound)]) -> Int {
+        let fresh = items.filter { !data.reminders.importedIDs.contains($0.id) }
+        guard !fresh.isEmpty else { return 0 }
+        checkpoint("Vom iPhone")
+        let target = data.reminders.targetProjectID.flatMap { id in data.projects.contains { $0.id == id } ? id : nil }
+            ?? activeProjectID
+        for (id, inbound) in fresh {
+            switch inbound {
+            case .task(let v):
+                let pid = data.projects.first { $0.name.caseInsensitiveCompare(v.projectName ?? "") == .orderedSame }?.id ?? target
+                let inProject = data.tasks.filter { $0.projectID == pid }
+                let pos = Point(x: inProject.map(\.position.x).min() ?? 80, y: (inProject.map(\.position.y).max() ?? -200) + 320)
+                data.insert(v, projectID: pid, at: pos)
+            case .shopping(let names):
+                for n in names { addShopping(n) }
+            }
+            data.reminders.remember(id)
+        }
+        data.reminders.lastImport = Date()
+        data.reminders.importedCount += fresh.count
+        changed()
+        saveNow()
+        return fresh.count
     }
 
     // MARK: - Recipes

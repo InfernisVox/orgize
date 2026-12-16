@@ -27,6 +27,7 @@ enum PreviewRenderer {
         let store = AppStore(sample: true)
         store.selection = store.data.tasks.first { $0.title == "UI Design" }?.id
         let sync = CalendarSync(store: store)
+        let inbox = RemindersInbox(store: store) // never started in previews: no Reminders access
         store.addShopping("Milch"); store.addShopping("Eier"); store.addShopping("Holzschrauben")
         store.addShopping("Bananen"); store.addShopping("Akkus"); store.addShopping("Spülmittel")
         store.setQuickNote(0, text: "Onboarding: Fortschrittsbalken oben, Skip-Button größer")
@@ -35,6 +36,11 @@ enum PreviewRenderer {
             store.update(wcag.id) { $0.end = Cal.add(days: 3, to: end) } // demo conflict
         }
         let web = store.data.projects.first?.id
+        var long = Recipe(title: "Bratapfel-Likör mit Apfelsaft, Zimt und Vanille", servings: 4, totalMinutes: 25,
+                          ingredients: ["Apfelsaft", "brauner Zucker", "Zimt", "Vanilleschote", "Rum", "Sternanis", "Nelken"]
+                              .map { RecipeIngredient(text: $0, name: $0) })
+        long.category = .drink
+        store.addRecipe(long)
         // Sample Google events for the calendar page (preview only, nothing is saved).
         let week = Cal.week(containing: Date()).start
         func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { Cal.shared.date(byAdding: .minute, value: h * 60 + m, to: Cal.add(days: d, to: week))! }
@@ -92,9 +98,9 @@ enum PreviewRenderer {
             render(HStack(spacing: 0) { VStack(spacing: 0) { CalendarPanel() }.frame(width: 232) }
                 .environment(store).environment(sync), size: CGSize(width: 232, height: 760),
                    scheme: scheme, to: dir.appendingPathComponent("calendar-panel-\(suffix).png"))
-            for tab in [SettingsTab.calendar, .everywhere, .privacy] {
+            for tab in [SettingsTab.calendar, .phone, .everywhere, .privacy] {
                 store.settingsTab = tab
-                render(SettingsPage(scrolls: false).environment(store).environment(sync), size: CGSize(width: 900, height: 1100),
+                render(SettingsPage(scrolls: false).environment(store).environment(sync).environment(inbox), size: CGSize(width: 900, height: 1100),
                        scheme: scheme, to: dir.appendingPathComponent("settings-\(tab.rawValue)-\(suffix).png"))
             }
             render(RecipesPanelPreview().environment(store), size: CGSize(width: 232, height: 760),

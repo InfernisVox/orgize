@@ -23,6 +23,8 @@
 			<key>CFBundleURLSchemes</key><array><string>orgize</string></array>
 		</dict>
 	</array>
+	<key>NSRemindersFullAccessUsageDescription</key><string>Orgize übernimmt Einträge aus deiner Erinnerungen-Liste „Orgize“ (z. B. vom iPhone) als Aufgaben und hakt sie danach ab. Andere Listen liest Orgize nicht.</string>
+	<key>NSRemindersUsageDescription</key><string>Orgize übernimmt Einträge aus deiner Erinnerungen-Liste „Orgize“ (z. B. vom iPhone) als Aufgaben und hakt sie danach ab. Andere Listen liest Orgize nicht.</string>
 	<key>NSAppleEventsUsageDescription</key><string>Orgize legt deine Einkaufsliste als Notiz in Apple Notizen an.</string>
 </dict>
 </plist>

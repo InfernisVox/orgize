@@ -15,6 +15,7 @@ struct SettingsPage: View {
                 Group {
                     switch store.settingsTab {
                     case .calendar: GoogleCalendarSettings()
+                    case .phone: PhoneSettings()
                     case .everywhere: EverywhereSettings()
                     case .general: GeneralSettings()
                     case .people: PeopleSettings()
@@ -35,6 +36,7 @@ struct SettingsPage: View {
     private var subtitle: String {
         switch store.settingsTab {
         case .calendar: "Termine sehen, als Aufgaben übernehmen und Aufgaben in deinen Kalender schreiben."
+        case .phone: "Vom iPhone aus Aufgaben und Einkäufe hinzufügen, über die Erinnerungen-App und iCloud."
         case .everywhere: "Orgize außerhalb des Fensters: Notch, Siri, Spotlight und Schreibtisch."
         case .general: "Menüleiste, Apple Intelligence und Daten."
         case .people: "Personen, die du Aufgaben zuweist."
@@ -256,6 +258,103 @@ struct ColorDots: View {
     }
 }
 
+// MARK: - iPhone (Reminders list)
+
+private struct PhoneSettings: View {
+    @Environment(AppStore.self) private var store
+    @Environment(RemindersInbox.self) private var inbox
+
+    var body: some View {
+        let s = store.data.reminders
+        VStack(alignment: .leading, spacing: Theme.gutter) {
+            if case .error(let msg) = inbox.status {
+                Label(msg, systemImage: "exclamationmark.triangle.fill")
+                    .font(.ui(13)).foregroundStyle(Theme.red)
+                    .padding(Theme.m).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.red.opacity(0.08)))
+            }
+            SettingsCard(title: "Erinnerungen-Liste „\(s.listName)“",
+                         subtitle: "Was du auf dem iPhone in diese Liste schreibst, landet in Orgize. Danach wird der Eintrag in Erinnerungen abgehakt.") {
+                Toggle(isOn: Binding(get: { s.enabled }, set: { on in Task { await inbox.setEnabled(on) } })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Mit Erinnerungen verbinden").font(.ui(14, .medium))
+                        Text("Legt die Liste an, falls es sie noch nicht gibt. macOS fragt einmal nach dem Zugriff.")
+                            .font(.ui(13)).foregroundStyle(Theme.mutedText)
+                    }
+                }
+                .toggleStyle(ShadSwitch()).padding(.vertical, Theme.m)
+                if inbox.status == .denied || inbox.status == .needsAccess {
+                    SettingRow(title: "Kein Zugriff auf Erinnerungen",
+                               detail: "In den Systemeinstellungen unter Datenschutz → Erinnerungen „Orgize“ einschalten.") {
+                        Button("Öffnen") { inbox.openPrivacySettings() }.buttonStyle(OutlineButtonStyle())
+                    }
+                }
+                if s.enabled && inbox.status != .denied {
+                    SettingRow(title: "Konto", detail: inbox.accountSyncs
+                               ? "\(inbox.accountName.isEmpty ? "iCloud" : inbox.accountName) · erscheint auf allen deinen Geräten"
+                               : "Nur auf diesem Mac: In den iCloud-Einstellungen „Erinnerungen“ einschalten, damit das iPhone die Liste sieht.") {
+                        Badge(text: inbox.accountSyncs ? "Synchron" : "Lokal", style: .soft(inbox.accountSyncs ? Theme.green : Theme.accent))
+                    }
+                    SettingRow(title: "Ohne Projekt in", detail: "Nennst du kein Projekt („… für Masterarbeit“), landet die Aufgabe hier.") {
+                        Picker("", selection: Binding(get: { s.targetProjectID ?? store.data.projects.first?.id },
+                                                      set: { v in store.updateReminders { $0.targetProjectID = v } })) {
+                            ForEach(store.data.projects) { Text($0.name).tag(Optional($0.id)) }
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                    SettingRow(title: "Zuletzt abgeholt",
+                               detail: [s.lastImport.map { $0.formatted(.relative(presentation: .named)) } ?? "noch nichts",
+                                        s.importedCount > 0 ? "\(s.importedCount) insgesamt übernommen" : nil]
+                                   .compactMap { $0 }.joined(separator: " · ")) {
+                        HStack(spacing: Theme.s) {
+                            if inbox.status == .working { ProgressView().controlSize(.small) }
+                            Button("Jetzt abholen") { inbox.importNow() }.buttonStyle(OutlineButtonStyle())
+                        }
+                    }
+                }
+            }
+            SettingsCard(title: "So geht's auf dem iPhone") {
+                example("„Hey Siri, erinnere mich in Orgize an Folien vorbereiten bis Freitag“",
+                        "Aufgabe „Folien vorbereiten“, fällig Freitag.")
+                example("„Hey Siri, füge Milch und Eier zu Orgize hinzu“ oder Eintrag „Einkauf: Milch, Eier“",
+                        "Milch und Eier landen auf der Einkaufsliste. Auch „… kaufen“ am Ende funktioniert.")
+                example("Eintrag mit Datum, Uhrzeit, Priorität (!!!) oder Notizen",
+                        "Datum wird zum Zeitraum, !!! zu „dringend“, die Notizen werden Stichpunkte der Aufgabe.")
+                example("Projekt nennen: „… für Masterarbeit“",
+                        "Die Aufgabe landet im genannten Projekt, sonst in „Ohne Projekt in“.")
+            }
+            SettingsCard(title: "Datenschutz") {
+                point("icloud", "Kein Orgize-Server",
+                      "Die Liste gleicht Apple über iCloud ab, verschlüsselt übertragen und gespeichert. Mit „Erweiterter Datenschutz für iCloud“ ist sie Ende-zu-Ende-verschlüsselt.")
+                point("eye", "Nur diese eine Liste",
+                      "macOS erlaubt nur den Zugriff auf alle Erinnerungen. Orgize liest trotzdem ausschließlich die Liste „\(s.listName)“ und ändert dort nur den Haken.")
+                point("wifi.slash", "Keine eigene Verbindung",
+                      "Orgize selbst baut dafür keine Internetverbindung auf. Ausschalten trennt sofort, die Liste bleibt in Erinnerungen bestehen.")
+            }
+        }
+    }
+
+    private func example(_ said: String, _ result: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(said).font(.ui(14, .medium)).fixedSize(horizontal: false, vertical: true)
+            Text(result).font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, Theme.m)
+    }
+
+    private func point(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: Theme.m) {
+            Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(Theme.accent).frame(width: 22)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.ui(14, .medium))
+                Text(text).font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, Theme.m)
+    }
+}
+
 // MARK: - Island, Siri, Spotlight, Widgets
 
 private struct EverywhereSettings: View {
@@ -397,6 +496,8 @@ private struct PrivacySettings: View {
                       "oauth2.googleapis.com und www.googleapis.com. Jede Anfrage wird gegen diese Liste geprüft, andere Ziele sind gesperrt.")
                 point("link", "Rezept-Links nur auf deinen Klick",
                       "Die eingefügte Seite und ihr Foto, sonst nichts. Adressen im lokalen Netz werden nicht geladen.")
+                point("iphone", "iPhone über Erinnerungen, ohne eigene Verbindung",
+                      "Die Liste „Orgize“ gleicht Apple per iCloud ab. Orgize liest sie lokal und baut dafür keine Verbindung auf.")
                 point("waveform", "Siri und Apple Intelligence bleiben auf dem Mac",
                       "Die Zusammenfassung läuft mit dem On-Device-Modell, nicht in der Cloud.")
             }

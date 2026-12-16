@@ -117,13 +117,15 @@ struct RecipeCard: View {
                 }
             VStack(alignment: .leading, spacing: Theme.m) {
                 Button { open() } label: {
-                    Text(recipe.title).font(.ui(16, .semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                    // Two lines reserved for title and preview: every card in the grid has the same height.
+                    Text(recipe.title).font(.ui(16, .semibold)).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                RecipeMeta(recipe: recipe, compact: true)
-                Text(preview).font(.ui(13)).foregroundStyle(Theme.mutedText).lineLimit(2)
+                RecipeMeta(recipe: recipe, compact: true).lineLimit(1)
+                Text(preview).font(.ui(13)).foregroundStyle(Theme.mutedText).lineLimit(2, reservesSpace: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if expanded {
                     VStack(alignment: .leading, spacing: Theme.m) {
                         Rectangle().fill(Theme.border).frame(height: 1)

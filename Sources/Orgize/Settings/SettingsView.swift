@@ -453,6 +453,7 @@ private struct WidgetThumb<Content: View>: View {
 
 private struct GeneralSettings: View {
     @Environment(AppStore.self) private var store
+    @AppStorage("menuBarItem") private var showMenuBarItem = true
     var body: some View {
         SettingsCard(title: "Allgemein") {
             SettingRow(title: "Rezepte auf Deutsch übersetzen",
@@ -460,7 +461,7 @@ private struct GeneralSettings: View {
                 Toggle("", isOn: Binding(get: { store.data.translateRecipes }, set: { store.setTranslateRecipes($0) }))
                     .toggleStyle(ShadSwitch()).labelsHidden()
             }
-            Toggle(isOn: Binding(get: { store.data.showMenuBarItem }, set: { store.setShowMenuBarItem($0) })) {
+            Toggle(isOn: $showMenuBarItem) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Orgize-Symbol in der Menüleiste").font(.ui(14, .medium))
                     Text("Schaltest du es aus, verschwindet das Symbol oben rechts ganz. Einschalten kannst du es hier wieder.")

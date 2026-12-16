@@ -292,8 +292,6 @@ public struct AppData: Codable, Sendable {
     public var calendar = CalendarSettings()
     public var viewport = BoardViewport()
     public var showFocusInMenuBar: Bool = true
-    /// The Orgize icon in the menu bar at all.
-    public var showMenuBarItem: Bool = true
     public var notes: [Note] = []
     public var shopping: [ShoppingItem] = []
     public var quickNotes: [QuickNote] = QuickNote.defaults
@@ -322,7 +320,7 @@ public struct AppData: Codable, Sendable {
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar, showMenuBarItem
+        case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
         case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
         case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars, translateRecipes, colorNames, groups, presets
     }
@@ -338,7 +336,6 @@ public struct AppData: Codable, Sendable {
         calendar = try c.decodeIfPresent(CalendarSettings.self, forKey: .calendar) ?? CalendarSettings()
         viewport = try c.decodeIfPresent(BoardViewport.self, forKey: .viewport) ?? BoardViewport()
         showFocusInMenuBar = try c.decodeIfPresent(Bool.self, forKey: .showFocusInMenuBar) ?? true
-        showMenuBarItem = (try? c.decodeIfPresent(Bool.self, forKey: .showMenuBarItem)) ?? true
         notes = try c.decodeIfPresent([Note].self, forKey: .notes) ?? []
         shopping = try c.decodeIfPresent([ShoppingItem].self, forKey: .shopping) ?? []
         quickNotes = try c.decodeIfPresent([QuickNote].self, forKey: .quickNotes) ?? QuickNote.defaults

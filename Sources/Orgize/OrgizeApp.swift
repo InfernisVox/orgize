@@ -5,6 +5,8 @@ import OrgizeCore
 struct OrgizeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @ViewState private var store: AppStore
+    /// Plain defaults, not the data store: a binding into the observable store made the scene body invalidate itself endlessly.
+    @AppStorage("menuBarItem") private var showMenuBarItem = true
     @ViewState private var calendar: CalendarSync
     @ViewState private var reminders: RemindersInbox
     @ViewState private var macCalendars: MacCalendarSync
@@ -50,7 +52,7 @@ struct OrgizeApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands { commands }
 
-        MenuBarExtra(isInserted: Binding(get: { store.data.showMenuBarItem }, set: { store.setShowMenuBarItem($0) })) {
+        MenuBarExtra(isInserted: $showMenuBarItem) {
             MenuBarView()
                 .environment(store)
                 .environment(calendar)

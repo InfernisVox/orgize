@@ -6,78 +6,214 @@ struct IslandView: View {
     @Environment(IslandModel.self) private var model
     let onOpen: (IslandController.OpenAction) -> Void
     let onCollapse: () -> Void
+    var onMove: (IslandController.Gesture) -> Void = { _ in }
+    var onResize: (IslandController.Gesture) -> Void = { _ in }
 
     @AppStorage("islandQuickNote") private var selectedNote = 0
     @ViewState private var converted: UUID?
     @ViewState private var converting = false
+    @ViewState private var moveActive = false
+    @ViewState private var resizeActive = false
     @FocusState private var editorFocused: Bool
 
     var body: some View {
+        let s = store.data.island
         let expanded = model.expanded
         let notch = model.notchSize
-        let wing: CGFloat = 30
-        let shape = IslandShape(bottomRadius: expanded ? 26 : notch.height / 2.2, topRadius: expanded ? 12 : 6)
-        // The black body grows out of the notch: top edge fixed, bottom edge drops down, sides widen.
-        shape
-            .fill(Color.black)
-            .frame(width: expanded ? IslandController.expandedSize.width : notch.width + wing * 2,
-                   height: expanded ? IslandController.expandedSize.height : notch.height)
+        let big = model.expandedSize
+        let small = model.collapsedSize
+        let floating = model.floating
+        let corner = CGFloat(s.cornerRadius)
+        let shape = IslandShape(bottomRadius: expanded ? corner : small.height / 2.2,
+                                topRadius: floating ? 0 : (expanded ? 12 : 6),
+                                topRound: floating ? (expanded ? corner : small.height / 2) : 0)
+        // The body grows out of its anchor: top edge fixed, bottom edge drops down, sides widen.
+        islandFill(shape, look: s.look)
+            .frame(width: expanded ? big.width : small.width, height: expanded ? big.height : small.height)
             .overlay(alignment: .top) {
                 ZStack(alignment: .top) {
                     if expanded {
-                        expandedContent
-                            .frame(width: IslandController.expandedSize.width - 36,
-                                   height: IslandController.expandedSize.height - notch.height - 14)
-                            .padding(.top, notch.height + 2)
+                        expandedContent(s)
+                            .frame(width: big.width - 36, height: big.height - model.topInset - 14)
+                            .padding(.top, model.topInset + 2)
                             .transition(.asymmetric(
                                 insertion: .opacity.combined(with: .offset(y: -14))
                                     .animation(.easeOut(duration: 0.24).delay(0.08)),
                                 removal: .opacity.animation(.easeIn(duration: 0.1))))
                     } else {
-                        collapsedContent(width: notch.width, wing: wing, height: notch.height)
+                        collapsedContent(s, size: small, middle: model.atNotch ? notch.width : nil)
                             .transition(.opacity.animation(.easeOut(duration: 0.12)))
                     }
                 }
-                .frame(width: IslandController.expandedSize.width, alignment: .top)
+                .frame(width: max(big.width, small.width), alignment: .top)
             }
+            .overlay(alignment: .top) { if expanded { moveGrip } }
+            .overlay(alignment: .bottomTrailing) { if expanded { resizeGrip(corner: corner) } }
             // Content is revealed by the growing shape, like a curtain from the top.
             .clipShape(shape)
-            .shadow(color: .black.opacity(expanded ? 0.35 : 0), radius: 16, y: 6)
+            .shadow(color: .black.opacity(expanded || floating ? 0.35 : 0), radius: expanded ? 16 : 8, y: expanded ? 6 : 3)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .environment(\.colorScheme, .dark)
         .onChange(of: editorFocused) { _, f in model.editing = f }
     }
 
+    @ViewBuilder
+    private func islandFill(_ shape: IslandShape, look: IslandSettings.Look) -> some View {
+        switch look {
+        case .black: shape.fill(Color.black)
+        case .glass:
+            shape.fill(.ultraThinMaterial)
+                .overlay(shape.fill(Color.black.opacity(0.45)))
+                .overlay(shape.stroke(.white.opacity(0.12), lineWidth: 1))
+        }
+    }
+
+    // MARK: Grips to move and resize (like NotchNook / Boring Notch)
+
+    /// Small handle at the top: drag along the edge, or down to let the island float.
+    private var moveGrip: some View {
+        Group {
+            if model.atNotch {
+                // Over the notch the middle is the camera: the handle sits left of it, in the menu-bar band.
+                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(moveActive ? 0.9 : 0.4))
+                    .frame(width: 30, height: max(18, model.topInset))
+                    .offset(x: -model.notchSize.width / 2 - 26)
+            } else {
+                Capsule()
+                    .fill(.white.opacity(moveActive ? 0.7 : 0.28))
+                    .frame(width: 38, height: 4)
+                    .frame(width: 90, height: 14)
+                    .padding(.top, model.floating ? 3 : max(2, model.topInset - 14))
+            }
+        }
+        .contentShape(Rectangle())
+        .pointerStyle(moveActive ? .grabActive : .grabIdle)
+        .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .onChanged { _ in
+                if !moveActive { moveActive = true; onMove(.began) }
+                onMove(.changed)
+            }
+            .onEnded { _ in moveActive = false; onMove(.ended) })
+        .help("Ziehen zum Verschieben: oben entlang oder nach unten frei platzieren")
+    }
+
+    /// Corner handle at the bottom right: drag to change width and height.
+    private func resizeGrip(corner: CGFloat) -> some View {
+        Path { p in
+            p.move(to: CGPoint(x: 11, y: 2)); p.addLine(to: CGPoint(x: 2, y: 11))
+            p.move(to: CGPoint(x: 11, y: 7)); p.addLine(to: CGPoint(x: 7, y: 11))
+        }
+        .stroke(.white.opacity(resizeActive ? 0.8 : 0.35), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        .frame(width: 13, height: 13)
+        .frame(width: 26, height: 26)
+        .contentShape(Rectangle())
+        .pointerStyle(.frameResize(position: .bottomTrailing))
+        .padding(.trailing, max(4, corner * 0.3)).padding(.bottom, max(4, corner * 0.3))
+        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { _ in
+                if !resizeActive { resizeActive = true; onResize(.began) }
+                onResize(.changed)
+            }
+            .onEnded { _ in resizeActive = false; onResize(.ended) })
+        .help("Ziehen, um die Größe zu ändern")
+    }
+
     // MARK: Collapsed: two tiny "live activity" wings beside the notch
 
-    private func collapsedContent(width: CGFloat, wing: CGFloat, height: CGFloat) -> some View {
-        let open = store.planner.openCount
+    private func collapsedContent(_ s: IslandSettings, size: CGSize, middle: CGFloat?) -> some View {
+        let wing = CGFloat(s.wingWidth)
         return HStack(spacing: 0) {
+            wingView(s.leftWing).frame(width: wing)
+            if let middle {
+                Spacer().frame(width: middle)
+            } else {
+                // No notch to frame: a calm centre mark instead of an empty strip.
+                ZStack {
+                    if s.leftWing == .none && s.rightWing == .none || wing < 12 {
+                        HStack(spacing: 6) {
+                            wingView(s.leftWing == .none ? .openCount : s.leftWing)
+                            if s.rightWing != .none && s.rightWing != s.leftWing { wingView(s.rightWing) }
+                        }
+                    } else {
+                        Capsule().fill(.white.opacity(0.18)).frame(width: 26, height: 4)
+                    }
+                }
+                .frame(width: max(0, size.width - wing * 2))
+            }
+            wingView(s.rightWing).frame(width: wing)
+        }
+        .frame(height: size.height)
+        .clipped()
+    }
+
+    @ViewBuilder
+    private func wingView(_ wing: IslandSettings.Wing) -> some View {
+        let planner = store.planner
+        switch wing {
+        case .openCount:
+            let open = planner.openCount
             Text(open == 0 ? "✓" : "\(open)")
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                 .foregroundStyle(open == 0 ? Color.green : .white.opacity(0.9))
-                .frame(width: wing)
                 .help("\(open) offene Aufgaben diese Woche")
-            Spacer().frame(width: width)
-            Color.clear.frame(width: wing)
+        case .nextDue:
+            if let next = planner.upcoming(limit: 1).first, let i = next.interval {
+                Text(IslandView.shortDue(i.end))
+                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(i.end < Cal.day(Date()) ? Color.red : .orange)
+                    .help("Als Nächstes: \(next.title)")
+            } else {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.green)
+            }
+        case .todayProgress:
+            let today = store.data.tasks.filter { t in t.interval.map { Calendar.current.isDateInToday($0.end) } ?? false }
+            let done = today.filter(\.isDone).count
+            let part = today.isEmpty ? 1 : Double(done) / Double(today.count)
+            ZStack {
+                Circle().stroke(.white.opacity(0.2), lineWidth: 2.2)
+                Circle().trim(from: 0, to: part).stroke(Color.green, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 13, height: 13)
+            .help(today.isEmpty ? "Heute nichts fällig" : "Heute \(done) von \(today.count) erledigt")
+        case .none:
+            Color.clear
         }
-        .frame(height: height)
     }
 
     // MARK: Expanded
 
-    private var expandedContent: some View {
+    private func expandedContent(_ s: IslandSettings) -> some View {
         HStack(alignment: .top, spacing: 18) {
-            tasksColumn.frame(maxWidth: .infinity)
-            Rectangle().fill(.white.opacity(0.1)).frame(width: 1)
-            notesColumn.frame(width: 250)
+            let notesWidth = min(250, model.expandedSize.width * 0.38)
+            if s.showNotes && s.notesFirst { notesColumn.frame(maxWidth: s.showTasks ? notesWidth : .infinity) }
+            if s.showTasks && s.showNotes && s.notesFirst { divider }
+            if s.showTasks { tasksColumn(limit: s.taskCount).frame(maxWidth: .infinity) }
+            if s.showTasks && s.showNotes && !s.notesFirst { divider }
+            if s.showNotes && !s.notesFirst { notesColumn.frame(maxWidth: s.showTasks ? notesWidth : .infinity) }
         }
         .foregroundStyle(.white)
     }
 
-    private var tasksColumn: some View {
+    /// Due date that fits a narrow wing: „heute“, „morgen“, „3 T“, „−2 T“.
+    static func shortDue(_ date: Date, now: Date = Date()) -> String {
+        let days = Calendar.current.dateComponents([.day], from: Cal.day(now), to: Cal.day(date)).day ?? 0
+        switch days {
+        case 0: return "heute"
+        case 1: return "morgen"
+        case ..<0: return "−\(-days) T"
+        default: return "\(days) T"
+        }
+    }
+
+    private var divider: some View { Rectangle().fill(.white.opacity(0.1)).frame(width: 1) }
+
+    private func tasksColumn(limit: Int) -> some View {
         let planner = store.planner
-        let tasks = IslandView.treeOrder(planner.upcoming(limit: 6), planner)
+        let tasks = IslandView.treeOrder(planner.upcoming(limit: limit), planner)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Als Nächstes").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
@@ -303,17 +439,33 @@ enum IslandMotion {
 
 struct IslandShape: Shape {
     var bottomRadius: CGFloat
+    /// Concave "ears" where the docked island meets the top edge.
     var topRadius: CGFloat
+    /// Convex top corners for the floating pill (0 when docked).
+    var topRound: CGFloat = 0
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(bottomRadius, topRadius) }
-        set { bottomRadius = newValue.first; topRadius = newValue.second }
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
+        get { AnimatablePair(AnimatablePair(bottomRadius, topRadius), topRound) }
+        set { bottomRadius = newValue.first.first; topRadius = newValue.first.second; topRound = newValue.second }
     }
 
     func path(in r: CGRect) -> Path {
         var p = Path()
         let t = topRadius, b = min(bottomRadius, r.height / 2)
+        let u = min(topRound, r.height / 2, r.width / 2)
         p.move(to: CGPoint(x: r.minX, y: r.minY))
+        if u > 0 {
+            p.move(to: CGPoint(x: r.minX, y: r.minY + u))
+            p.addQuadCurve(to: CGPoint(x: r.minX + u, y: r.minY), control: CGPoint(x: r.minX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX - u, y: r.minY))
+            p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + u), control: CGPoint(x: r.maxX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - b))
+            p.addQuadCurve(to: CGPoint(x: r.maxX - b, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX + b, y: r.maxY))
+            p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - b), control: CGPoint(x: r.minX, y: r.maxY))
+            p.closeSubpath()
+            return p
+        }
         p.addQuadCurve(to: CGPoint(x: r.minX + t, y: r.minY + t), control: CGPoint(x: r.minX + t, y: r.minY))
         p.addLine(to: CGPoint(x: r.minX + t, y: r.maxY - b))
         p.addQuadCurve(to: CGPoint(x: r.minX + t + b, y: r.maxY), control: CGPoint(x: r.minX + t, y: r.maxY))

@@ -129,11 +129,31 @@ enum PreviewRenderer {
                        scheme: scheme, to: dir.appendingPathComponent("inspector-\(suffix).png"))
             }
         }
-        render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(share).environment(island),
-               size: IslandController.expandedSize, scheme: .dark, to: dir.appendingPathComponent("island.png"))
-        island.expanded = false
-        render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(share).environment(island),
-               size: CGSize(width: 260, height: 32), scheme: .dark, to: dir.appendingPathComponent("island-collapsed.png"))
+        // Island at the notch (default), then a few customised variants.
+        func islandShot(_ name: String, expanded: Bool, floating: Bool = false, atNotch: Bool = true,
+                        _ change: (inout IslandSettings) -> Void = { _ in }) {
+            store.updateIsland { $0 = IslandSettings(); change(&$0) }
+            let s = store.data.island
+            island.expanded = expanded
+            island.floating = floating
+            island.atNotch = atNotch
+            island.hasNotch = true
+            island.topInset = floating ? 8 : 32
+            let wing = CGFloat(s.wingWidth)
+            island.collapsedSize = atNotch ? CGSize(width: 200 + wing * 2, height: 32) : CGSize(width: 160 + wing * 2, height: floating ? 34 : 32)
+            island.expandedSize = CGSize(width: s.width, height: s.height)
+            render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(share).environment(island),
+                   size: expanded ? island.expandedSize : island.collapsedSize, scheme: .dark, to: dir.appendingPathComponent("\(name).png"))
+        }
+        islandShot("island", expanded: true)
+        islandShot("island-collapsed", expanded: false)
+        islandShot("island-wings", expanded: false) { $0.leftWing = .todayProgress; $0.rightWing = .nextDue; $0.wingWidth = 54 }
+        islandShot("island-floating", expanded: true, floating: true, atNotch: false) {
+            $0.placement = .floating; $0.width = 520; $0.height = 220; $0.notesFirst = true; $0.look = .glass; $0.taskCount = 4
+        }
+        islandShot("island-floating-collapsed", expanded: false, floating: true, atNotch: false) { $0.placement = .floating; $0.rightWing = .nextDue }
+        islandShot("island-notes-only", expanded: true, atNotch: false) { $0.showTasks = false; $0.width = 460; $0.height = 200; $0.topOffset = 0.6 }
+        store.updateIsland { $0 = IslandSettings() }
         exit(0)
     }
 

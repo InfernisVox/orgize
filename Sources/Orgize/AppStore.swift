@@ -827,6 +827,17 @@ final class AppStore {
 
     // MARK: - Settings
 
+    /// Changes island settings; the island follows immediately (position, size, content, behaviour).
+    func updateIsland(_ mutate: (inout IslandSettings) -> Void) {
+        var s = data.island
+        mutate(&s)
+        s = s.clamped
+        guard s != data.island else { return }
+        data.island = s
+        changed(tasks: false)
+        NotificationCenter.default.post(name: .orgizeIslandSettingChanged, object: nil)
+    }
+
     func setIslandEnabled(_ on: Bool) {
         data.islandEnabled = on
         changed(tasks: false)

@@ -176,8 +176,10 @@ struct CookShareSettings: View {
                     HStack(spacing: Theme.s) {
                         TextField("https://orgize-share.vercel.app", text: $address).fieldBox()
                             .onSubmit(saveAddress)
-                        Button("Sichern", action: saveAddress).buttonStyle(OutlineButtonStyle())
-                            .disabled(address == s.serverURL)
+                            .onChange(of: address) { saveAddress(rewrite: false) }
+                        if s.server != nil && ShareSettings.normalizedServer(address) != nil {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.green).help("Gespeichert")
+                        }
                     }
                     if !address.isEmpty && ShareSettings.normalizedServer(address) == nil {
                         Text("Bitte eine HTTPS-Adresse ohne Pfad, z. B. orgize-share.vercel.app.")
@@ -208,7 +210,7 @@ struct CookShareSettings: View {
                             Badge(text: checkOK ? "Bereit" : "Fehler", style: .soft(checkOK ? Theme.green : Theme.red))
                         }
                         Button("Prüfen") { runCheck() }.buttonStyle(OutlineButtonStyle())
-                            .disabled(checking || s.server == nil)
+                            .disabled(checking || ShareSettings.normalizedServer(address) == nil)
                     }
                 }
                 SettingRow(title: "Dein Name beim Abhaken", detail: "Optional. Freunde sehen ihn neben deinen Haken.") {
@@ -243,25 +245,27 @@ struct CookShareSettings: View {
         .onAppear { address = s.serverURL; name = s.displayName }
     }
 
-    private func saveAddress() {
+    /// Saves as soon as the text is a valid address (no separate „Sichern“ needed).
+    private func saveAddress() { saveAddress(rewrite: true) }
+    private func saveAddress(rewrite: Bool) {
         let normalized = ShareSettings.normalizedServer(address)
-        guard normalized != nil || address.isEmpty else { return }
+        guard normalized != nil || address.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         let text = normalized?.absoluteString ?? ""
-        store.updateShare { $0.serverURL = text }
-        address = text
-        checkResult = nil
+        if store.data.share.serverURL != text {
+            store.updateShare { $0.serverURL = text }
+            checkResult = nil
+        }
+        if rewrite { address = text }
     }
 
     private func runCheck() {
+        saveAddress()
         guard let server = store.data.share.server else { return }
         checking = true
         Task {
-            switch await ShareHTTP.check(server: server) {
-            case .success: checkOK = true; checkResult = "Alles bereit: Adresse erreichbar, Speicher verbunden, Schlüssel passt."
-            case .failure(let e):
-                checkOK = false
-                checkResult = (e as? ShareHTTP.Failure)?.errorDescription ?? "Nicht erreichbar: \(e.localizedDescription)"
-            }
+            let r = await ShareHTTP.check(server: server)
+            checkOK = r.ok
+            checkResult = r.message
             checking = false
         }
     }

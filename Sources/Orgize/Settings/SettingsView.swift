@@ -373,6 +373,7 @@ private struct EverywhereSettings: View {
                 }
                 .toggleStyle(ShadSwitch()).padding(.vertical, Theme.m)
             }
+            IslandSettingsCards()
             SettingsCard(title: "Siri und Kurzbefehle") {
                 SettingRow(title: "„Hey Siri, neue Aufgabe in Orgize“",
                            detail: "Frei sprechen, auch länger. Orgize nimmt Titel, Termin, Priorität, Personen, Projekt und Teilschritte heraus.") {

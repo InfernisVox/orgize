@@ -15,6 +15,9 @@ enum ShareSelfTest {
         let share = CookShareSession(store: store)
         guard let recipe = store.data.recipes.first(where: { !$0.steps.isEmpty }) else { print("no recipe"); exit(1) }
         Task { @MainActor in
+            let check = await ShareHTTP.check(server: store.data.share.server!)
+            print("CHECK \(check.ok) \(check.message)")
+            if ProcessInfo.processInfo.environment["SELFTEST_CHECK_ONLY"] != nil { fflush(stdout); exit(0) }
             await share.start(recipe: recipe, servings: recipe.servings)
             print("STATUS \(share.status)")
             print("LINK \(share.link?.absoluteString ?? "-")")

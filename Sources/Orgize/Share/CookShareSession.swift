@@ -92,15 +92,57 @@ enum ShareHTTP {
 
     static func renewOwnerSecret() { Keychain.set(CookShareCrypto.newOwnerSecret(), for: "share_secret", service: Keychain.shareService) }
 
-    /// Checks address, storage and secret without creating anything: reading an unknown session as owner
-    /// answers 200 only when the secret is accepted (401 otherwise, 503 without secret, 500 without storage).
-    static func check(server: URL) async -> Result<Void, Error> {
+    struct Health: Decodable {
+        var service: String?
+        var version: Int?
+        var storage: String?
+        var storageKind: String?
+        var storageError: String?
+        var secret: String?
+        var owner: Bool?
+        var ok: Bool?
+    }
+
+    /// Asks the relay's /api/health what is set up (with the owner secret, so it also says whether that matches)
+    /// and turns the answer into one clear sentence. Creates nothing.
+    static func check(server: URL) async -> (ok: Bool, message: String) {
+        let data: Data, code: Int
         do {
-            let probe = CookShareCrypto.newSessionID()
-            let (_, code) = try await send(try request(server, "/api/session?id=\(probe)", secret: ownerSecret), server: server)
-            guard code == 200 else { throw Failure.status(code) }
-            return .success(())
-        } catch { return .failure(error) }
+            (data, code) = try await send(try request(server, "/api/health", secret: ownerSecret), server: server)
+        } catch let e as URLError {
+            switch e.code {
+            case .cannotFindHost, .dnsLookupFailed: return (false, "Adresse nicht gefunden. Stimmt sie? In Vercel unter Domains steht die richtige.")
+            case .notConnectedToInternet: return (false, "Keine Internetverbindung.")
+            case .timedOut: return (false, "Keine Antwort (Zeitüberschreitung).")
+            case .serverCertificateUntrusted, .secureConnectionFailed: return (false, "Sichere Verbindung fehlgeschlagen (Zertifikat).")
+            default: return (false, "Nicht erreichbar: \(e.localizedDescription)")
+            }
+        } catch {
+            return (false, (error as? Failure)?.errorDescription ?? error.localizedDescription)
+        }
+        if (300..<400).contains(code) || code == 401 || code == 403 {
+            return (false, "Vercel lässt Orgize nicht durch. Nimm die Production-Adresse (….vercel.app ohne Zufallsteil) oder schalte unter Settings → Deployment Protection den Schutz aus.")
+        }
+        if code == 404 {
+            return (false, "Unter dieser Adresse läuft kein aktuelles orgize-share. Neu deployen oder Adresse prüfen.")
+        }
+        guard code == 200, let h = try? JSONDecoder().decode(Health.self, from: data), h.service == "orgize-share" else {
+            return (false, "Unter dieser Adresse antwortet etwas anderes (Fehler \(code)).")
+        }
+        switch h.storage {
+        case "missing": return (false, "Speicher fehlt: In Vercel unter Storage „Upstash for Redis“ (oder Redis) mit dem Projekt verbinden, dann neu deployen.")
+        case "error": return (false, "Speicher antwortet nicht\(h.storageError.map { ": \($0)" } ?? ""). In Vercel unter Storage die Verbindung prüfen.")
+        default: break
+        }
+        switch h.secret {
+        case "missing": return (false, "In Vercel fehlt ORGIZE_SHARE_SECRET: oben „Kopieren“, unter Settings → Environment Variables eintragen, dann neu deployen.")
+        case "too-short": return (false, "ORGIZE_SHARE_SECRET in Vercel ist zu kurz. Den Schlüssel von oben kopieren und ersetzen, dann neu deployen.")
+        default: break
+        }
+        if h.owner == false {
+            return (false, "Der Schlüssel in Vercel passt nicht zu diesem Mac. Oben „Kopieren“, in Vercel ersetzen, dann neu deployen.")
+        }
+        return (true, "Alles bereit: Adresse erreichbar, Speicher verbunden (\(h.storageKind == "redis" ? "Redis" : h.storageKind == "memory" ? "Test-Speicher" : "Upstash")), Schlüssel passt.")
     }
 }
 

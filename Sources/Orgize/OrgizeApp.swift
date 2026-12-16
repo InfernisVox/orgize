@@ -22,8 +22,8 @@ struct OrgizeApp: App {
                 .environment(calendar)
                 .frame(minWidth: 900, minHeight: 560)
         }
-        .defaultSize(width: 1320, height: 820)
-        .windowToolbarStyle(.unified)
+        .defaultSize(width: 1320, height: 840)
+        .windowStyle(.hiddenTitleBar)
         .commands { commands }
 
         MenuBarExtra {

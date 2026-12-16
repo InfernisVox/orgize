@@ -61,7 +61,7 @@ enum PreviewRenderer {
     private static func render<V: View>(_ view: V, size: CGSize, scheme: ColorScheme, to url: URL) {
         let content = view
             .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Theme.background)
             .environment(\.colorScheme, scheme)
         let r = ImageRenderer(content: content)
         r.scale = 2

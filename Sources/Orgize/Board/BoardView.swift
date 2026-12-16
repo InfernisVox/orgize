@@ -15,10 +15,12 @@ struct BoardView: View {
     @ViewState private var panStart: CGSize?
     @ViewState private var input = BoardInput()
     @ViewState private var toast: String?
+    @AppStorage("boardHideDone") private var hideDone = false
+    @AppStorage("boardSnap") private var snapToGrid = true
     @FocusState private var boardFocused: Bool
 
-    static let nodeWidth: CGFloat = 236
-    static let defaultSize = CGSize(width: nodeWidth, height: 104)
+    static let nodeWidth: CGFloat = 264
+    static let defaultSize = CGSize(width: nodeWidth, height: 136)
 
     struct NodeDrag { var ids: [UUID]; var delta: CGSize }
     struct LinkDrag { var source: UUID; var kind: PortKind; var point: CGPoint; var target: UUID? }
@@ -103,10 +105,11 @@ struct BoardView: View {
                         boardFocused = true
                     })
             )
+            .contextMenu { boardMenu }
     }
 
     private func nodes(_ planner: Planner) -> some View {
-        ForEach(store.data.tasks) { task in
+        ForEach(store.data.tasks.filter(isVisible)) { task in
             let origin = screenOrigin(task)
             NodeView(
                 task: task,
@@ -125,7 +128,8 @@ struct BoardView: View {
             .gesture(nodeDrag(task))
             .onTapGesture(count: 2) { store.editingTitleID = task.id; store.selection = task.id }
             .simultaneousGesture(TapGesture().onEnded { store.selection = task.id; boardFocused = true })
-            .contextMenu { NodeContextMenu(task: task, onAddSubtask: { addChild(of: task) }) }
+            .contextMenu { NodeContextMenu(task: task, onAddSubtask: { addChild(of: task) },
+                                           onArrangeChildren: { arrangeChildren(of: task.id) }) }
             .transition(.scale(scale: 0.85, anchor: .topLeading).combined(with: .opacity))
         }
         .animation(.spring(duration: 0.3, bounce: 0.2), value: store.data.tasks.count)
@@ -157,7 +161,7 @@ struct BoardView: View {
     private func removeButton(at p: CGPoint, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: "xmark")
-                .font(.system(size: 8, weight: .bold))
+                .font(.system(size: 9, weight: .bold))
                 .frame(width: 18, height: 18)
                 .background(Circle().fill(Theme.card))
                 .overlay(Circle().strokeBorder(Theme.borderStrong))
@@ -170,23 +174,24 @@ struct BoardView: View {
     }
 
     private var overlays: some View {
-        VStack {
-            Spacer()
-            HStack(alignment: .bottom) {
-                hint
+        ZStack(alignment: .bottom) {
+            Color.clear
+            if store.data.tasks.isEmpty { hint.padding(.bottom, 104) }
+            HStack {
                 Spacer()
                 zoomControls
             }
-            .padding(14)
+            .padding(.horizontal, Theme.l)
+            .padding(.bottom, Theme.l + 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .top) {
             if let toast {
                 Text(toast)
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .glassPanel(radius: 12)
-                    .padding(.top, 12)
+                    .font(.system(size: 14, weight: .medium))
+                    .padding(.horizontal, Theme.l).padding(.vertical, Theme.s + 2)
+                    .glassPanel(radius: 20)
+                    .padding(.top, 96)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -195,20 +200,12 @@ struct BoardView: View {
     }
 
     private var hint: some View {
-        HStack(spacing: 12) {
-            if store.data.tasks.isEmpty {
-                Label("Doppelklick, um eine Aufgabe anzulegen", systemImage: "cursorarrow.click.2")
-            } else {
-                Label("Doppelklick / ⌘N neu", systemImage: "plus")
-                Label("⌥Leertaste schnell", systemImage: "bolt")
-                Label("Punkte ziehen = verbinden", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-            }
-        }
-        .font(.system(size: 11))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12).padding(.vertical, 7)
-        .glassPanel(radius: 10)
-        .allowsHitTesting(false)
+        Label("Doppelklick oder ⌘N legt eine Aufgabe an", systemImage: "cursorarrow.click.2")
+            .font(.system(size: 14))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, Theme.l).padding(.vertical, Theme.s + 2)
+            .glassPanel(radius: 20)
+            .allowsHitTesting(false)
     }
 
     private var zoomControls: some View {
@@ -221,11 +218,42 @@ struct BoardView: View {
             Divider().frame(height: 14)
             Button { fitAll() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.help("Alles zeigen")
         }
-        .buttonStyle(GhostButtonStyle(padding: 6))
-        .font(.system(size: 11, weight: .medium))
-        .padding(4)
-        .glassPanel(radius: 12)
+        .buttonStyle(GhostButtonStyle(padding: 8))
+        .font(.system(size: 13, weight: .medium))
+        .padding(Theme.xs)
+        .glassEffect(.regular, in: Capsule())
     }
+
+    // MARK: - Organise (right-click on the board)
+
+    @ViewBuilder
+    private var boardMenu: some View {
+        Button("Neue Aufgabe") { store.addTask(at: freeSpot(near: toWorld(center))) }
+        Divider()
+        Button("Automatisch anordnen") { arrange("Automatisch anordnen") { d, sz, def in BoardLayout.flow(d, sizes: sz, defaultSize: def) } }
+        Button("Nach Datum anordnen") { arrange("Nach Datum anordnen") { d, sz, def in BoardLayout.byDate(d, sizes: sz, defaultSize: def) } }
+        Button("Am Raster ausrichten") { arrange("Am Raster ausrichten") { d, _, _ in BoardLayout.snapped(d) } }
+        Divider()
+        Toggle("Beim Ziehen einrasten", isOn: $snapToGrid)
+        Toggle("Erledigte ausblenden", isOn: $hideDone)
+        Divider()
+        Button("Alles zeigen") { fitAll() }
+    }
+
+    private func arrange(_ name: String,
+                         _ layout: (AppData, [UUID: BoardLayout.Size], BoardLayout.Size) -> [UUID: Point]) {
+        let sz = sizes.mapValues { BoardLayout.Size(w: $0.width, h: $0.height) }
+        let def = BoardLayout.Size(w: Self.defaultSize.width, h: Self.defaultSize.height)
+        let positions = layout(store.data, sz, def)
+        withAnimation(.spring(duration: 0.5, bounce: 0.12)) { store.arrange(positions, name: name) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { fitAll() }
+    }
+
+    func arrangeChildren(of id: UUID) {
+        arrange("Subtasks anordnen") { d, sz, def in BoardLayout.children(of: id, in: d, sizes: sz, defaultSize: def) }
+    }
+
+    private func isVisible(_ t: TaskItem) -> Bool { !(hideDone && t.isDone) }
 
     // MARK: - Geometry
 
@@ -250,7 +278,7 @@ struct BoardView: View {
     }
 
     func screenFrame(_ id: UUID) -> CGRect? {
-        guard let t = store.task(id) else { return nil }
+        guard let t = store.task(id), isVisible(t) else { return nil }
         let o = screenOrigin(t)
         let s = sizes[id] ?? Self.defaultSize
         return CGRect(x: o.x, y: o.y, width: s.width * zoom, height: s.height * zoom)
@@ -345,7 +373,8 @@ struct BoardView: View {
                 var moves: [UUID: Point] = [:]
                 for id in d.ids {
                     if let t = store.task(id) {
-                        moves[id] = Point(x: t.position.x + d.delta.width, y: t.position.y + d.delta.height)
+                        let p = Point(x: t.position.x + d.delta.width, y: t.position.y + d.delta.height)
+                        moves[id] = snapToGrid ? BoardLayout.snap(p) : p
                     }
                 }
                 drag = nil

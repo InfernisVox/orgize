@@ -369,6 +369,11 @@ public extension Planner {
         data.tasks.flatMap { conflicts(of: $0.id) }.filter { $0.kind != .childEndsLater }
     }
 
+    /// Open tasks of this week plus overdue ones (shown on the collapsed island).
+    var openCount: Int {
+        Set((thisWeek + overdue).filter { !$0.isDone }.map(\.id)).count
+    }
+
     /// Open tasks coming up next (overdue first, then by start/due date). Used by the island.
     func upcoming(limit: Int = 6) -> [TaskItem] {
         let today = Cal.day(now)

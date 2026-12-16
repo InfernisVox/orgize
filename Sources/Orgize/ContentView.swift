@@ -6,45 +6,44 @@ struct ContentView: View {
     @Environment(CalendarSync.self) private var sync
     @Environment(\.undoManager) private var undoManager
     @ViewState private var showDetails = false
-    @ViewState private var columnVisibility: NavigationSplitViewVisibility = .all
 
     private var taskSection: Bool { store.section == .board || store.section == .timeline }
 
     var body: some View {
-        @Bindable var store = store
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView()
-                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
-        } detail: {
-            ZStack(alignment: .top) {
-                Group {
-                    switch store.section {
-                    case .home: HomeView()
-                    case .board: BoardView()
-                    case .timeline: GanttView()
-                    case .notes: NotesView()
-                    case .shopping: ShoppingView()
-                    }
-                }
-                .transition(.opacity)
-                if store.showQuickAdd {
-                    QuickAddPanel()
-                        .padding(.top, 16)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+        ZStack(alignment: .top) {
+            Theme.background.ignoresSafeArea()
+            Group {
+                switch store.section {
+                case .home: HomeView()
+                case .board: BoardPage(showDetails: $showDetails)
+                case .timeline: GanttView().background(Theme.cardColor)
+                case .notes: NotesView()
+                case .shopping: ShoppingView()
                 }
             }
-            .animation(.spring(duration: 0.3), value: store.showQuickAdd)
-            .animation(.easeInOut(duration: 0.18), value: store.section)
-            .inspector(isPresented: Binding(get: { showDetails && taskSection && store.selectedTask != nil },
-                                            set: { showDetails = $0 })) {
-                Group {
-                    if let t = store.selectedTask { InspectorView(task: t) }
-                }
-                .inspectorColumnWidth(min: 270, ideal: 300, max: 380)
+            .transition(.opacity)
+
+            if store.showQuickAdd {
+                QuickAddPanel()
+                    .padding(.top, Theme.l)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .toolbar { toolbar }
-        .navigationTitle(store.section.label)
+        .overlay(alignment: .trailing) {
+            if showDetails && taskSection, let t = store.selectedTask {
+                DetailsPanel(task: t) { showDetails = false }
+                    .padding(Theme.l)
+                    .padding(.bottom, 80)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: .bottom) {
+            TabBar().padding(.bottom, Theme.l)
+        }
+        .animation(.spring(duration: 0.3), value: store.showQuickAdd)
+        .animation(.spring(duration: 0.32), value: showDetails)
+        .animation(.easeInOut(duration: 0.18), value: store.section)
+        .tint(Theme.accent)
         .onAppear { store.undoManager = undoManager }
         .onChange(of: undoManager) { _, m in store.undoManager = m }
         .onReceive(NotificationCenter.default.publisher(for: .orgizeShowDetails)) { note in
@@ -88,41 +87,113 @@ struct ContentView: View {
         default: store.section = .home
         }
     }
+}
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            if taskSection {
-                Button { NotificationCenter.default.post(name: .orgizeNewNode, object: false) } label: {
-                    Label("Neue Aufgabe", systemImage: "plus")
+extension Notification.Name {
+    static let orgizeSetMode = Notification.Name("orgize.setMode")
+}
+
+// MARK: - Floating glass tab bar (iOS 26 style)
+
+struct TabBar: View {
+    @Environment(AppStore.self) private var store
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: Theme.m) {
+            HStack(spacing: 0) {
+                ForEach(AppSection.allCases) { s in
+                    let on = store.section == s
+                    Button { store.section = s } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: on ? s.selectedSymbol : s.symbol)
+                                .font(.system(size: 17, weight: .medium))
+                                .frame(height: 22)
+                            Text(s.label).font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(on ? Theme.accent : Color.primary)
+                        .frame(width: 84, height: 52)
+                        .background {
+                            if on {
+                                Capsule().fill(Theme.accent.opacity(0.14))
+                                    .matchedGeometryEffect(id: "tab", in: ns)
+                            }
+                        }
+                        .overlay(alignment: .topTrailing) { badge(s).offset(x: -18, y: 4) }
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(s.label) (⌘\((AppSection.allCases.firstIndex(of: s) ?? 0) + 1))")
                 }
-                .help("Neue Aufgabe (⌘N)")
             }
-            Button { store.showQuickAdd.toggle() } label: { Label("Schnell hinzufügen", systemImage: "bolt") }
+            .padding(Theme.xs)
+            .glassEffect(.regular, in: Capsule())
+
+            Button { store.showQuickAdd.toggle() } label: { Image(systemName: "plus") }
+                .buttonStyle(GlassCircleButtonStyle(tint: Theme.accent))
+                .scaleEffect(1.2)
                 .help("Schnell hinzufügen (⌥ Leertaste)")
-            if store.data.calendar.isConnected {
-                Button { Task { await sync.sync() } } label: {
-                    Label("Synchronisieren", systemImage: syncSymbol)
-                }
-                .help(syncHelp)
-                .disabled(sync.isBusy)
-            }
-            if taskSection {
-                Button {
-                    if store.selection == nil { showDetails = false } else { showDetails.toggle() }
-                } label: { Label("Details", systemImage: "sidebar.right") }
-                .help("Details zur Auswahl")
-                .disabled(store.selection == nil)
-            }
         }
+        .animation(.spring(duration: 0.3, bounce: 0.2), value: store.section)
     }
 
-    private var syncSymbol: String {
-        switch sync.status {
-        case .error: "exclamationmark.arrow.triangle.2.circlepath"
-        case .syncing, .connecting: "arrow.triangle.2.circlepath.circle"
-        case .idle: "arrow.triangle.2.circlepath"
+    @ViewBuilder
+    private func badge(_ s: AppSection) -> some View {
+        let n: Int = switch s {
+        case .board: store.planner.allConflicts.count
+        case .shopping: store.data.shopping.filter { !$0.done }.count
+        default: 0
         }
+        if n > 0 {
+            Text("\(n)")
+                .font(.system(size: 10, weight: .bold)).monospacedDigit()
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .frame(minWidth: 16, minHeight: 16)
+                .background(Capsule().fill(s == .board ? Color.orange : Color.red))
+                .help(s == .board ? "\(n) Terminkonflikte" : "\(n) offen")
+        }
+    }
+}
+
+// MARK: - Board page: canvas with floating large title and glass buttons
+
+struct BoardPage: View {
+    @Environment(AppStore.self) private var store
+    @Environment(CalendarSync.self) private var sync
+    @Binding var showDetails: Bool
+
+    var body: some View {
+        BoardView()
+            .overlay(alignment: .top) {
+                PageHeader(title: "Board", subtitle: subtitle) {
+                    HStack(spacing: Theme.s) {
+                        if store.data.calendar.isConnected {
+                            Button { Task { await sync.sync() } } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                                .buttonStyle(GlassCircleButtonStyle())
+                                .disabled(sync.isBusy)
+                                .help(syncHelp)
+                        }
+                        Button { showDetails.toggle() } label: { Image(systemName: "sidebar.right") }
+                            .buttonStyle(GlassCircleButtonStyle())
+                            .disabled(store.selection == nil)
+                            .help("Details zur Auswahl")
+                        Button { NotificationCenter.default.post(name: .orgizeNewNode, object: false) } label: {
+                            Image(systemName: "plus")
+                        }
+                        .buttonStyle(GlassCircleButtonStyle())
+                        .help("Neue Aufgabe (⌘N) – oder Doppelklick aufs Board")
+                    }
+                }
+                .padding(.horizontal, Theme.page)
+                .padding(.top, Theme.s)
+                .allowsHitTesting(true)
+            }
+    }
+
+    private var subtitle: String {
+        let open = store.data.tasks.filter { !$0.isDone }.count
+        return "\(open) offen"
     }
 
     private var syncHelp: String {
@@ -132,100 +203,18 @@ struct ContentView: View {
     }
 }
 
-extension Notification.Name {
-    static let orgizeSetMode = Notification.Name("orgize.setMode")
-}
+// MARK: - Details panel (floating sheet on the right)
 
-// MARK: - Sidebar
-
-struct SidebarView: View {
-    @Environment(AppStore.self) private var store
+struct DetailsPanel: View {
+    let task: TaskItem
+    let close: () -> Void
 
     var body: some View {
-        let planner = store.planner
-        List {
-            Section {
-                ForEach(AppSection.allCases) { s in
-                    Button { store.section = s } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: s.symbol)
-                                .frame(width: 18)
-                                .foregroundStyle(store.section == s ? Color.accentColor : .secondary)
-                            Text(s.label)
-                            Spacer()
-                            badge(for: s, planner)
-                        }
-                        .font(.system(size: 13, weight: store.section == s ? .semibold : .regular))
-                        .padding(.vertical, 3)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .listRowBackground(store.section == s ? RoundedRectangle(cornerRadius: 7).fill(Theme.muted).padding(.horizontal, 6) : nil)
-                }
-            }
-            if let focus = planner.focus {
-                Section("Fokus") { row(focus, planner) }
-            }
-            let overdue = planner.overdue
-            if !overdue.isEmpty {
-                Section("Überfällig") { ForEach(overdue) { row($0, planner) } }
-            }
-            Section("Diese Woche · KW \(Cal.weekNumber(Date()))") {
-                let week = planner.thisWeek
-                if week.isEmpty {
-                    Text("Nichts getimeboxt").foregroundStyle(.secondary).font(.system(size: 12))
-                }
-                ForEach(week) { row($0, planner) }
-            }
-        }
-        .listStyle(.sidebar)
-    }
-
-    @ViewBuilder
-    private func badge(for s: AppSection, _ planner: Planner) -> some View {
-        switch s {
-        case .board:
-            let n = planner.allConflicts.count
-            if n > 0 {
-                Label("\(n)", systemImage: "exclamationmark.triangle.fill")
-                    .labelStyle(.titleAndIcon).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.orange)
-                    .help("\(n) Terminkonflikte")
-            }
-        case .shopping:
-            let n = store.data.shopping.filter { !$0.done }.count
-            if n > 0 { Text("\(n)").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary) }
-        default: EmptyView()
-        }
-    }
-
-    private func row(_ t: TaskItem, _ planner: Planner) -> some View {
-        Button {
-            store.selection = t.id
-            if store.section != .board && store.section != .timeline { store.section = .board }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                NotificationCenter.default.post(name: .orgizeRevealTask, object: t.id)
-            }
-        } label: {
-            HStack(spacing: 8) {
-                KindGlyph(kind: t.kind, color: t.accent(in: planner), size: 8)
-                Text(t.title.isEmpty ? "Ohne Titel" : t.title)
-                    .lineLimit(1)
-                    .strikethrough(t.isDone, color: .secondary)
-                    .foregroundStyle(t.isDone ? .secondary : .primary)
-                Spacer(minLength: 2)
-                if !planner.conflicts(of: t.id).isEmpty {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.system(size: 9))
-                }
-                if t.priority == .urgent { Image(systemName: "flame.fill").foregroundStyle(.red).font(.system(size: 9)) }
-                if let i = t.interval {
-                    Text(Fmt.dayMonth.string(from: i.end)).font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
-                }
-            }
-            .font(.system(size: 12.5))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .listRowBackground(store.selection == t.id ? RoundedRectangle(cornerRadius: 7).fill(Theme.muted).padding(.horizontal, 6) : nil)
+        InspectorView(task: task)
+            .frame(width: 340)
+            .frame(maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardColor))
+            .shadow(color: .black.opacity(0.12), radius: 24, y: 8)
     }
 }
 
@@ -243,12 +232,12 @@ struct QuickAddPanel: View {
                 Image(systemName: "bolt.fill").foregroundStyle(.orange)
                 TextField("Aufgabe … z. B. „UI Design !! 2w @Anna“", text: $text)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 16))
+                    .font(.system(size: 17))
                     .focused($focused)
                     .onSubmit(submit)
                     .onKeyPress(.escape) { store.showQuickAdd = false; return .handled }
                 if let sel = store.selectedTask {
-                    Text("unter „\(sel.title.prefix(18))“ mit ⇧↩").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    Text("unter „\(sel.title.prefix(18))“ mit ⇧↩").font(.system(size: 12)).foregroundStyle(.secondary)
                 }
             }
             HStack(spacing: 6) {
@@ -258,14 +247,14 @@ struct QuickAddPanel: View {
                 ForEach(parsed.people, id: \.self) { Badge(text: $0, systemImage: "person") }
                 if parsed.priority == nil && parsed.durationDays == nil && parsed.people.isEmpty && parsed.kind == nil {
                     Text("! hoch · !! dringend · 3t / 2w / 1m Zeitraum · @Name · #meilenstein #termin #review #abgabe")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
             }
             .animation(.spring(duration: 0.2), value: parsed)
         }
         .padding(14)
-        .frame(width: 520)
-        .glassPanel(radius: 16)
+        .frame(width: 560)
+        .glassPanel(radius: 24)
         .shadow(color: .black.opacity(0.12), radius: 20, y: 8)
         .onAppear { focused = true }
         .background {

@@ -16,6 +16,13 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .shopping: "Einkaufsliste"
         }
     }
+    var selectedSymbol: String {
+        switch self {
+        case .home: "house.fill"
+        case .shopping: "cart.fill"
+        default: symbol
+        }
+    }
     var symbol: String {
         switch self {
         case .home: "house"
@@ -115,7 +122,7 @@ final class AppStore {
     func addTask(title: String = "", at position: Point, parent: UUID? = nil, kind: TaskKind = .task,
                  select: Bool = true, editTitle: Bool = true) -> UUID {
         checkpoint("Knoten hinzufügen")
-        var t = TaskItem(title: title, kind: kind, parentID: parent, position: position,
+        var t = TaskItem(title: title, kind: kind, parentID: parent, position: BoardLayout.snap(position),
                          sortIndex: (data.tasks.map(\.sortIndex).max() ?? 0) + 1)
         // Subtasks inherit people and the export setting of their parent.
         if let p = task(parent) {
@@ -160,6 +167,16 @@ final class AppStore {
         checkpoint("Verschieben")
         for (id, p) in deltas {
             if let i = data.tasks.firstIndex(where: { $0.id == id }) { data.tasks[i].position = p }
+        }
+        changed(tasks: false)
+    }
+
+    /// Moves many nodes at once with a named undo step (used by "Board ordnen").
+    func arrange(_ positions: [UUID: Point], name: String) {
+        guard !positions.isEmpty else { return }
+        checkpoint(name)
+        for i in data.tasks.indices {
+            if let p = positions[data.tasks[i].id] { data.tasks[i].position = p }
         }
         changed(tasks: false)
     }
@@ -470,7 +487,7 @@ final class AppStore {
     func convertQuickNote(_ id: Int, body: String? = nil) -> UUID? {
         guard let q = data.quickNotes.first(where: { $0.id == id }),
               !q.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let title = "\(q.label) · \(Date().formatted(.dateTime.day().month(.abbreviated).hour().minute()))"
+        let title = "Schnellnotiz · \(Date().formatted(.dateTime.day().month(.abbreviated).hour().minute()))"
         let noteID = newNote(body: body ?? NoteAnalyzer.bulletize(q.text, title: title))
         setQuickNote(id, text: "")
         return noteID
@@ -563,6 +580,10 @@ final class AppStore {
             Dependency(from: ui.id, to: review.id),
             Dependency(from: review.id, to: launch.id),
         ]
+        // Tidy, non-overlapping start layout.
+        for (id, p) in BoardLayout.flow(d, sizes: [:], defaultSize: BoardLayout.Size(w: 264, h: 300)) {
+            if let k = d.tasks.firstIndex(where: { $0.id == id }) { d.tasks[k].position = p }
+        }
         return d
     }
 }

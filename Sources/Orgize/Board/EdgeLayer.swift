@@ -39,9 +39,9 @@ struct EdgeLayer: View {
                 if let t = link.target, let b = frameOf(t) {
                     p2 = vertical ? CGPoint(x: b.midX, y: b.minY) : CGPoint(x: b.minX, y: b.midY)
                 }
-                ctx.stroke(Self.curve(p1, p2, vertical: vertical), with: .color(.accentColor),
+                ctx.stroke(Self.curve(p1, p2, vertical: vertical), with: .color(Theme.accent),
                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: vertical ? [5, 4] : []))
-                ctx.fill(Path(ellipseIn: CGRect(x: p2.x - 4, y: p2.y - 4, width: 8, height: 8)), with: .color(.accentColor))
+                ctx.fill(Path(ellipseIn: CGRect(x: p2.x - 4, y: p2.y - 4, width: 8, height: 8)), with: .color(Theme.accent))
             }
         }
     }

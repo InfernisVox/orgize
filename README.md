@@ -9,10 +9,13 @@ Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Boa
 
 ## Funktionen
 
+**Bedienung:** Die Oberfläche orientiert sich an iOS: große Titel, ein 8‑pt-Raster, Orange als Primärfarbe und eine schwebende Glas-Tabbar unten (Start, Board, Zeitplan, Notizen, Einkaufsliste) mit dem Plus für die Schnelleingabe. Liquid Glass gibt es nur auf schwebenden Elementen, damit es sparsam bleibt.
+
 **Start:** Fokus, die nächsten Aufgaben, Terminkonflikte mit Ein-Klick-Lösung, heutige Termine, letzte Notizen und die Einkaufsliste. Darunter lassen sich Widgets, Island und Spotlight einrichten. `⌘1` … `⌘5` wechseln zwischen Start, Board, Zeitplan, Notizen und Einkaufsliste.
 
 **Board**
 - Klick wählt einen Knoten. Darüber erscheint eine kleine Leiste für Art, Dringlichkeit, Zeitraum, Personen, Fokus, Details und Löschen. Datum, Dringlichkeit und Avatare auf dem Knoten sind selbst anklickbar. Doppelklick auf den Knoten benennt ihn um.
+- Rechtsklick auf eine freie Fläche ordnet das Board: „Automatisch anordnen“ (Abhängigkeiten von links nach rechts, Subtasks darunter), „Nach Datum anordnen“ (eine Spalte pro Woche), „Am Raster ausrichten“, „Erledigte ausblenden“ und „Beim Ziehen einrasten“. Rechtsklick auf einen Knoten: „Subtasks darunter anordnen“. Jede Anordnung lässt sich mit `⌘Z` rückgängig machen.
 - Doppelklick auf eine freie Fläche oder `⌘N` legt eine Aufgabe an, `⇧⌘N` einen Subtask der Auswahl.
 - `⌥ Leertaste` öffnet die Schnelleingabe: `UI Design !! 2w @Anna #meilenstein`
   (`!` hoch, `!!` dringend, `3t`/`2w`/`1m` Zeitraum ab heute, `@Name` Person, `#meilenstein #termin #review #abgabe #phase`).
@@ -33,11 +36,11 @@ Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Boa
 
 **Spotlight:** `⌘ Leertaste`, „Zu Orgize hinzufügen“ eintippen, Text eingeben. Der Text landet in der angehefteten Notiz „Eingang“, erkannte Aufgaben erscheinen dort als Vorschläge. Alternativ `orgize://capture?text=…`.
 
-**Island:** Beim Überfahren der Notch (ohne Notch: oben mittig in der Menüleiste) klappt eine schwarze Island auf. Sie zeigt die nächsten Aufgaben und vier Schnellnotizen (Idee, To-do, Einkauf, Anruf), die du über eine kleine Icon-Leiste wechselst. „Als Notiz mit Stichpunkten“ macht aus einer Schnellnotiz eine vollständige Notiz. Ein Klick auf eine Aufgabe öffnet sie in Orgize. Abschaltbar auf der Startseite.
+**Island:** Beim Überfahren der Notch (ohne Notch: oben mittig in der Menüleiste) klappt eine schwarze Island auf. Zugeklappt zeigt sie links nur die Zahl der offenen Aufgaben dieser Woche. Aufgeklappt zeigt sie die nächsten Aufgaben zum Abhaken, Subtasks eingerückt unter ihrer Aufgabe, und vier Schnellnotizen, die du über Dreieck, Kreis, Raute und Rechteck wechselst. Der orange Senden-Knopf unten rechts im Feld macht daraus eine vollständige Notiz mit Stichpunkten. Ein Klick auf eine Aufgabe öffnet sie in Orgize. Abschaltbar auf der Startseite.
 
 **Zeitplan:** Gestaltet nach der Figma-Vorlage. Gesamtaufgaben sind lila, Subtasks gelb bzw. hellgelb, Reviews orange, Abgaben rot, Termine grün. Meilensteine erscheinen als rote Raute, Präsentationen als blaue. Wochenenden, Feiertage in Baden-Württemberg und Phasen sind hinterlegt. Einen Balken verschiebst du durch Ziehen, die rechte Kante ändert die Dauer. Ziehen in einer leeren Zeile setzt einen Zeitraum.
 
-**Menüleiste:** Zeigt die Fokus-Aufgabe (oder automatisch die wichtigste) mit abhakbaren Subtasks, die Aufgaben dieser Woche, die heutigen Kalendertermine und eine Schnelleingabe.
+**Menüleiste:** Zeigt die Fokus-Aufgabe (oder automatisch die wichtigste), die Aufgaben dieser Woche mit ihren Subtasks (eingerückt), die heutigen Kalendertermine und eine Schnelleingabe. Alles lässt sich direkt abhaken.
 
 **Widgets:** „Aktuelle Aufgabe“, „Diese Woche“ und „Einkaufsliste“, jeweils in klein, mittel und groß. Ein Klick öffnet die Aufgabe in der App. Hinzufügen: Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „Orgize“. Die Startseite zeigt eine Vorschau und den Weg dorthin.
 

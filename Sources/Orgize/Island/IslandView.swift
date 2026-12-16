@@ -43,22 +43,15 @@ struct IslandView: View {
     // MARK: Collapsed: two tiny "live activity" wings beside the notch
 
     private func collapsedContent(width: CGFloat, wing: CGFloat, height: CGFloat) -> some View {
-        let planner = store.planner
-        let upcoming = planner.upcoming(limit: 9)
+        let open = store.planner.openCount
         return HStack(spacing: 0) {
-            Group {
-                if let f = planner.focus ?? upcoming.first {
-                    KindGlyph(kind: f.kind, color: f.accent(in: planner), size: 8)
-                } else {
-                    Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.green)
-                }
-            }
-            .frame(width: wing)
-            Spacer().frame(width: width)
-            Text(upcoming.isEmpty ? "" : "\(upcoming.count)")
-                .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(.white.opacity(0.85))
+            Text(open == 0 ? "✓" : "\(open)")
+                .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(open == 0 ? Color.green : .white.opacity(0.9))
                 .frame(width: wing)
+                .help("\(open) offene Aufgaben diese Woche")
+            Spacer().frame(width: width)
+            Color.clear.frame(width: wing)
         }
         .frame(height: height)
     }
@@ -76,7 +69,7 @@ struct IslandView: View {
 
     private var tasksColumn: some View {
         let planner = store.planner
-        let tasks = planner.upcoming(limit: 5)
+        let tasks = IslandView.treeOrder(planner.upcoming(limit: 6), planner)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Als Nächstes").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
@@ -89,7 +82,9 @@ struct IslandView: View {
             if tasks.isEmpty {
                 Text("Nichts geplant 🎉").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)).padding(.top, 8)
             }
-            ForEach(tasks) { t in IslandTaskRow(task: t, planner: planner) { onOpen(.task(t.id)) } }
+            ForEach(tasks, id: \.task.id) { item in
+                IslandTaskRow(task: item.task, planner: planner, indent: item.indent) { onOpen(.task(item.task.id)) }
+            }
             Spacer(minLength: 0)
         }
     }
@@ -97,15 +92,16 @@ struct IslandView: View {
     private var notesColumn: some View {
         let notes = store.data.quickNotes
         let current = notes.first { $0.id == selectedNote } ?? notes[0]
-        return VStack(alignment: .leading, spacing: 7) {
-            // Hotbar
+        let empty = current.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
+            // Hotbar: four plain shapes
             HStack(spacing: 4) {
                 ForEach(notes) { q in
                     Button { selectedNote = q.id; converted = nil } label: {
-                        Image(systemName: q.symbol)
-                            .font(.system(size: 12))
-                            .frame(width: 30, height: 24)
-                            .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(q.id == current.id ? 0.18 : 0.06)))
+                        QuickNoteShape(index: q.id, filled: q.id == current.id)
+                            .frame(width: 14, height: 14)
+                            .frame(width: 32, height: 26)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(q.id == current.id ? 0.16 : 0.05)))
                             .overlay(alignment: .topTrailing) {
                                 if !q.text.isEmpty && q.id != current.id {
                                     Circle().fill(Color.orange).frame(width: 5, height: 5).offset(x: -3, y: 3)
@@ -113,49 +109,68 @@ struct IslandView: View {
                             }
                     }
                     .buttonStyle(.plain)
-                    .help(q.label)
+                    .help(["Dreieck", "Kreis", "Raute", "Rechteck"][q.id % 4])
                 }
                 Spacer()
-                Text(current.label).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5))
+                if let id = converted {
+                    Button { onOpen(.note(id)) } label: {
+                        Label("Notiz öffnen", systemImage: "checkmark.circle.fill").font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.green)
+                }
             }
             ZStack(alignment: .topLeading) {
                 TextEditor(text: Binding(get: { store.data.quickNotes.first { $0.id == current.id }?.text ?? "" },
                                          set: { store.setQuickNote(current.id, text: $0) }))
-                    .font(.system(size: 12))
+                    .font(.system(size: 12.5))
                     .scrollContentBackground(.hidden)
                     .focused($editorFocused)
+                    .padding(.trailing, 30)
                 if current.text.isEmpty {
-                    Text("Schnellnotiz …").font(.system(size: 12)).foregroundStyle(.white.opacity(0.35))
+                    Text("Schnellnotiz …").font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.35))
                         .padding(.leading, 5).allowsHitTesting(false)
                 }
             }
-            .padding(6)
-            .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
-            HStack {
-                if let id = converted {
-                    Button { onOpen(.note(id)) } label: {
-                        Label("Notiz erstellt · öffnen", systemImage: "checkmark.circle.fill").font(.system(size: 10.5))
-                    }
-                    .buttonStyle(.plain).foregroundStyle(.green)
-                }
-                Spacer()
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .overlay(alignment: .bottomTrailing) {
+                // Send: turn the quick note into a full note with bullet points.
                 Button { convert(current) } label: {
-                    HStack(spacing: 4) {
-                        if converting { ProgressView().controlSize(.mini) } else { Image(systemName: "list.bullet.rectangle") }
-                        Text("Als Notiz mit Stichpunkten")
+                    ZStack {
+                        Circle().fill(Color.orange.opacity(empty ? 0.35 : 1))
+                        if converting {
+                            ProgressView().controlSize(.mini).tint(.white)
+                        } else {
+                            Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                        }
                     }
-                    .font(.system(size: 10.5, weight: .medium))
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Capsule().fill(.white.opacity(0.14)))
+                    .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.plain)
-                .disabled(current.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || converting)
+                .disabled(empty || converting)
+                .help("Als Notiz mit Stichpunkten speichern")
+                .padding(6)
             }
         }
     }
 
+    /// Upcoming tasks in tree order: subtasks follow their parent when both are listed.
+    static func treeOrder(_ tasks: [TaskItem], _ planner: Planner) -> [(task: TaskItem, indent: Int)] {
+        let ids = Set(tasks.map(\.id))
+        var out: [(TaskItem, Int)] = []
+        func add(_ t: TaskItem, _ level: Int) {
+            out.append((t, level))
+            for k in tasks where k.parentID == t.id { add(k, level + 1) }
+        }
+        for t in tasks where !(t.parentID.map(ids.contains) ?? false) {
+            // A subtask whose parent is not listed is still marked as subtask.
+            add(t, t.parentID == nil ? 0 : 1)
+        }
+        return out.map { (task: $0.0, indent: min($0.1, 2)) }
+    }
+
     private func convert(_ q: QuickNote) {
-        let title = "\(q.label) · \(Date().formatted(.dateTime.day().month(.abbreviated).hour().minute()))"
+        let title = "Schnellnotiz · \(Date().formatted(.dateTime.day().month(.abbreviated).hour().minute()))"
         if store.data.useAppleIntelligence && NoteAI.isAvailable {
             converting = true
             Task {
@@ -173,22 +188,39 @@ struct IslandTaskRow: View {
     @Environment(AppStore.self) private var store
     let task: TaskItem
     let planner: Planner
+    var indent: Int = 0
     let open: () -> Void
     @ViewState private var hover = false
+    @ViewState private var checking = false
 
     var body: some View {
+        let sub = indent > 0
         HStack(spacing: 9) {
-            Button { store.toggleDone(task.id) } label: {
-                CheckCircle(done: task.isDone, color: .green, size: 15)
+            if sub {
+                Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 0, y: 9)); p.addLine(to: CGPoint(x: 9, y: 9)) }
+                    .stroke(.white.opacity(0.35), lineWidth: 1.2)
+                    .frame(width: 9, height: 9)
+                    .offset(y: -4)
+            }
+            Button {
+                // Show the tick first, then complete (the row then leaves the list).
+                checking = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { store.toggleDone(task.id) }
+            } label: {
+                CheckCircle(done: checking || task.isDone, color: .orange, size: sub ? 15 : 17, ring: .white.opacity(0.45))
             }
             .buttonStyle(.plain)
+            .help("Abhaken")
             Button(action: open) {
                 HStack(spacing: 8) {
-                    KindGlyph(kind: task.kind, color: task.accent(in: planner), size: 8)
+                    if !sub { KindGlyph(kind: task.kind, color: task.accent(in: planner), size: 8) }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(task.title.isEmpty ? "Ohne Titel" : task.title)
-                            .font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                        if let p = task.parentID.flatMap({ planner.byID[$0] }) {
+                            .font(.system(size: sub ? 12 : 12.5, weight: sub ? .regular : .medium)).lineLimit(1)
+                            .strikethrough(checking, color: .white.opacity(0.5))
+                            .foregroundStyle(.white.opacity(checking ? 0.5 : (sub ? 0.85 : 1)))
+                        if sub, indent == 1, let p = task.parentID.flatMap({ planner.byID[$0] }),
+                           !store.planner.upcoming(limit: 6).contains(where: { $0.id == p.id }) {
                             Text(p.title).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
                         }
                     }
@@ -212,10 +244,44 @@ struct IslandTaskRow: View {
             .buttonStyle(.plain)
             .help("In Orgize öffnen")
         }
-        .padding(.horizontal, 8).padding(.vertical, 5)
+        .padding(.leading, CGFloat(indent) * 16)
+        .padding(.horizontal, 8).padding(.vertical, sub ? 3 : 5)
         .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(hover ? 0.1 : 0)))
         .onHover { hover = $0 }
         .animation(.easeOut(duration: 0.12), value: hover)
+    }
+}
+
+/// Quick-note markers: triangle, circle, diamond, rectangle.
+struct QuickNoteShape: View {
+    let index: Int
+    let filled: Bool
+    var body: some View {
+        let style = Color.white.opacity(filled ? 1 : 0.6)
+        Group {
+            switch index % 4 {
+            case 0: shape(Triangle(), style)
+            case 1: shape(Circle(), style)
+            case 2: shape(Diamond(), style)
+            default: shape(Rectangle().inset(by: 1.5), style)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func shape<S: Shape>(_ s: S, _ c: Color) -> some View {
+        if filled { s.fill(c) } else { s.stroke(c, lineWidth: 1.5) }
+    }
+}
+
+struct Triangle: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.midX, y: r.minY + 1))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - 1))
+        p.addLine(to: CGPoint(x: r.minX, y: r.maxY - 1))
+        p.closeSubpath()
+        return p
     }
 }
 

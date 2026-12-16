@@ -7,13 +7,13 @@ struct NotesView: View {
     @ViewState private var search = ""
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: Theme.gutter) {
             list
-                .frame(width: 250)
-            Divider()
-            if let id = store.openNoteID, store.note(id) != nil {
-                NoteEditor(noteID: id).id(id)
-            } else {
+                .frame(width: 320)
+            Group {
+                if let id = store.openNoteID, store.note(id) != nil {
+                    NoteEditor(noteID: id).id(id)
+                } else {
                 ContentUnavailableView {
                     Label("Keine Notiz", systemImage: "note.text")
                 } description: {
@@ -21,8 +21,15 @@ struct NotesView: View {
                 } actions: {
                     Button("Neue Notiz") { store.newNote() }.buttonStyle(PrimaryButtonStyle())
                 }
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardColor))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .padding(.top, Theme.s)
         }
+        .padding(.horizontal, Theme.page)
+        .padding(.bottom, 96)
         .onAppear {
             if store.openNoteID == nil || store.note(store.openNoteID) == nil { store.openNoteID = sorted.first?.id }
         }
@@ -39,26 +46,31 @@ struct NotesView: View {
     }
 
     private var list: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.system(size: 11))
-                    TextField("Suchen", text: $search).textFieldStyle(.plain).font(.system(size: 12.5))
-                }
-                .padding(.horizontal, 8).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Theme.muted))
+        VStack(alignment: .leading, spacing: Theme.l) {
+            PageHeader(title: "Notizen", subtitle: "\(store.data.notes.count) Notizen") {
                 Button { store.newNote() } label: { Image(systemName: "square.and.pencil") }
-                    .buttonStyle(GhostButtonStyle(padding: 6))
+                    .buttonStyle(GlassCircleButtonStyle())
                     .help("Neue Notiz (⌥⌘N)")
             }
-            .padding(10)
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(sorted) { note in row(note) }
-                }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 10)
+            .padding(.top, Theme.s)
+            HStack(spacing: Theme.s) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.system(size: 14))
+                TextField("Suchen", text: $search).textFieldStyle(.plain).font(Typo.body)
             }
+            .padding(.horizontal, Theme.m)
+            .frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous).fill(Theme.fill))
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(sorted.enumerated()), id: \.element.id) { i, note in
+                        if i > 0 { Divider().padding(.leading, Theme.l) }
+                        row(note)
+                    }
+                }
+                .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardColor))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            }
+            .scrollIndicators(.never)
         }
     }
 
@@ -68,24 +80,24 @@ struct NotesView: View {
         return Button { store.openNoteID = note.id } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
-                    if note.isPinned { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(.orange) }
-                    if note.id == store.data.inboxNoteID { Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 9)).foregroundStyle(.secondary) }
-                    Text(note.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    if note.isPinned { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(.orange) }
+                    if note.id == store.data.inboxNoteID { Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 10)).foregroundStyle(.secondary) }
+                    Text(note.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                 }
                 HStack(spacing: 6) {
                     Text(note.updatedAt.formatted(Cal.shared.isDateInToday(note.updatedAt) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated)))
                         .monospacedDigit()
                     Text(note.preview).lineLimit(1).foregroundStyle(.secondary)
                 }
-                .font(.system(size: 11.5))
+                .font(Typo.subhead)
                 if linked > 0 {
                     Label("\(linked) Knoten", systemImage: "point.3.connected.trianglepath.dotted")
-                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8).fill(open ? Color.accentColor.opacity(0.14) : .clear))
+            .padding(.horizontal, Theme.l).padding(.vertical, Theme.m)
+            .background(open ? Theme.accent.opacity(0.14) : .clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -109,11 +121,11 @@ struct NoteEditor: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(note.updatedAt.formatted(.dateTime.day().month(.wide).year().hour().minute()))
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                 TextEditor(text: Binding(get: { store.note(noteID)?.body ?? "" },
                                          set: { store.setNoteBody(noteID, $0) }))
-                    .font(.system(size: 14))
+                    .font(.system(size: 16))
                     .lineSpacing(3)
                     .scrollContentBackground(.hidden)
                     .padding(.horizontal, 22)
@@ -166,17 +178,17 @@ struct NoteEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        Label("Vorschläge", systemImage: "sparkles").font(.system(size: 12.5, weight: .semibold))
+                        Label("Vorschläge", systemImage: "sparkles").font(.system(size: 14, weight: .semibold))
                         if aiBusy { ProgressView().controlSize(.mini) }
                         Spacer()
                         Button { withAnimation(.spring(duration: 0.3)) { drawerOpen = false } } label: {
                             Image(systemName: "chevron.right.2")
                         }
-                        .buttonStyle(GhostButtonStyle(padding: 4)).font(.system(size: 10))
+                        .buttonStyle(GhostButtonStyle(padding: 4)).font(.system(size: 11))
                     }
                     if count == 0 {
                         Text("Keine neuen Vorschläge. Schreib z. B. „Folien vorbereiten bis Freitag“ oder „Milch kaufen“.")
-                            .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                            .font(.system(size: 13)).foregroundStyle(.secondary)
                     }
                     if !analysis.tasks.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
@@ -187,7 +199,7 @@ struct NoteEditor: View {
                                     Button("Alle als Knoten") {
                                         for t in analysis.tasks { store.acceptTask(t, from: noteID) }
                                     }
-                                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Color.accentColor)
+                                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.accent)
                                 }
                             }
                             ForEach(analysis.tasks) { TaskSuggestionCard(s: $0, noteID: noteID) }
@@ -208,17 +220,17 @@ struct NoteEditor: View {
                         }
                     }
                 }
-                .padding(14)
+                .padding(Theme.l)
             }
-            .frame(width: 270)
-            .background(Theme.muted.opacity(0.5))
+            .frame(width: 296)
+            .background(Theme.background.opacity(0.6))
             .transition(.move(edge: .trailing).combined(with: .opacity))
-        } else if count > 0 {
+        } else {
             // Collapsed: a small pill at the side.
             Button { withAnimation(.spring(duration: 0.3)) { drawerOpen = true } } label: {
                 VStack(spacing: 6) {
                     Image(systemName: "sparkles")
-                    Text("\(count)").font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                    Text("\(count)").font(.system(size: 12, weight: .semibold)).monospacedDigit()
                 }
                 .padding(.vertical, 10).padding(.horizontal, 7)
                 .glassPanel(radius: 12)
@@ -248,7 +260,7 @@ struct TaskSuggestionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(s.title).font(.system(size: 12.5, weight: .medium)).lineLimit(2)
+            Text(s.title).font(.system(size: 14, weight: .medium)).lineLimit(2)
             if s.due != nil || s.priority != nil || !s.people.isEmpty {
                 FlowLayout(spacing: 4) {
                     if let p = s.priority { PriorityBadge(priority: p) }
@@ -263,12 +275,12 @@ struct TaskSuggestionCard: View {
                 .buttonStyle(OutlineButtonStyle())
                 Spacer()
                 Button { store.markHandled(s.key, in: noteID) } label: { Image(systemName: "xmark") }
-                    .buttonStyle(GhostButtonStyle(padding: 4)).font(.system(size: 10))
+                    .buttonStyle(GhostButtonStyle(padding: 4)).font(.system(size: 11))
                     .help("Ignorieren")
             }
         }
-        .padding(10)
-        .cardStyle()
+        .padding(Theme.m)
+        .cardStyle(radius: 16)
     }
 }
 
@@ -279,14 +291,14 @@ struct ProductSuggestionCard: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(p.emoji).font(.system(size: 20))
+            Text(p.emoji).font(.system(size: 22))
             VStack(alignment: .leading, spacing: 4) {
-                Text(p.name).font(.system(size: 12.5, weight: .medium))
+                Text(p.name).font(.system(size: 14, weight: .medium))
                 HStack(spacing: 4) {
                     ForEach(p.categories, id: \.self) { id in
                         let c = Catalog.category(id)
                         Button { store.acceptProduct(p, category: id, from: noteID) } label: {
-                            Text("\(c.emoji) \(c.name)").font(.system(size: 10.5)).lineLimit(1)
+                            Text("\(c.emoji) \(c.name)").font(.system(size: 12)).lineLimit(1)
                         }
                         .buttonStyle(ChipStyle(on: id == p.categories.first))
                         .help("Zur Einkaufsliste: \(c.name)")
@@ -295,10 +307,10 @@ struct ProductSuggestionCard: View {
             }
             Spacer(minLength: 0)
             Button { store.markHandled(p.key, in: noteID) } label: { Image(systemName: "xmark") }
-                .buttonStyle(GhostButtonStyle(padding: 4)).font(.system(size: 10))
+                .buttonStyle(GhostButtonStyle(padding: 4)).font(.system(size: 11))
                 .help("Ignorieren")
         }
-        .padding(9)
-        .cardStyle()
+        .padding(Theme.m)
+        .cardStyle(radius: 16)
     }
 }

@@ -22,7 +22,7 @@ struct NodeView: View {
         let people = task.people.compactMap(planner.person)
         let conflicts = planner.conflicts(of: task.id)
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.m) {
             header(accent: accent, blocked: !blockers.isEmpty)
             title
             meta
@@ -30,7 +30,7 @@ struct NodeView: View {
                 HStack(spacing: 8) {
                     ProgressLine(done: progress.done, total: progress.total, color: accent)
                     Text("\(progress.done)/\(progress.total)")
-                        .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                        .font(.system(size: 12, weight: .medium)).monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
             }
@@ -38,26 +38,18 @@ struct NodeView: View {
             if !people.isEmpty || !blockers.isEmpty {
                 HStack {
                     if !people.isEmpty {
-                        PeopleButton(task: task) { AvatarStack(people, size: 20) }
+                        PeopleButton(task: task) { AvatarStack(people, size: 24) }
                     }
                     Spacer(minLength: 0)
                     if let b = blockers.first {
                         Text("wartet auf \(b.title.isEmpty ? "…" : b.title)")
-                            .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 11)
-        .padding(.leading, 3)
+        .padding(Theme.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: Theme.radius, bottomLeadingRadius: Theme.radius)
-                .fill(accent)
-                .frame(width: 4)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
         .cardStyle(selected: selected || linkTarget)
         .overlay {
             if !conflicts.isEmpty && !selected {
@@ -71,7 +63,7 @@ struct NodeView: View {
         .overlay(alignment: .topLeading) {
             if selected && store.editingTitleID != task.id {
                 NodeToolbar(task: task)
-                    .offset(y: -46)
+                    .offset(y: -56)
                     .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
             }
         }
@@ -83,24 +75,26 @@ struct NodeView: View {
     // MARK: Parts
 
     private func header(accent: Color, blocked: Bool) -> some View {
-        HStack(spacing: 6) {
-            KindGlyph(kind: task.kind, color: accent, size: 9)
+        HStack(spacing: Theme.s) {
+            KindGlyph(kind: task.kind, color: accent, size: 10)
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(accent.opacity(0.16)))
             Text(task.kind.label)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
             if task.noteID != nil {
-                Button { openNote() } label: { Image(systemName: "note.text").font(.system(size: 10)) }
+                Button { openNote() } label: { Image(systemName: "note.text").font(.system(size: 12)) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Aus Notiz – öffnen")
             }
             if task.isFocus {
-                Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.orange).help("Fokus")
+                Image(systemName: "star.fill").font(.system(size: 12)).foregroundStyle(Theme.accent).help("Fokus")
             }
             if blocked {
-                Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(.secondary).help("Blockiert")
+                Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary).help("Blockiert")
             }
             Button { store.toggleDone(task.id) } label: {
-                CheckCircle(done: task.isDone, color: Color(hex: "#22C55E"), size: 15)
+                CheckCircle(done: task.isDone, size: 22)
             }
             .buttonStyle(.plain)
             .help(task.isDone ? "Wieder öffnen" : "Erledigt")
@@ -117,7 +111,7 @@ struct NodeView: View {
         if store.editingTitleID == task.id {
             TextField("Titel", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .focused($titleFocused)
                 .onAppear { draft = task.title; DispatchQueue.main.async { titleFocused = true } }
                 .onSubmit(commitTitle)
@@ -125,7 +119,7 @@ struct NodeView: View {
                 .onKeyPress(.escape) { commitTitle(); return .handled }
         } else {
             Text(task.title.isEmpty ? "Ohne Titel" : task.title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(task.title.isEmpty ? .secondary : .primary)
                 .strikethrough(task.isDone, color: .secondary)
                 .lineLimit(3)
@@ -157,7 +151,7 @@ struct NodeView: View {
                 Badge(text: "\(h.formatted(.number.precision(.fractionLength(0...1)))) h", systemImage: "clock")
             }
             if task.exportToCalendar {
-                Image(systemName: "arrow.up.forward.app").font(.system(size: 9)).foregroundStyle(.secondary)
+                Image(systemName: "arrow.up.forward.app").font(.system(size: 10)).foregroundStyle(.secondary)
                     .padding(.top, 4)
                     .help("Wird in Google Kalender exportiert")
             }
@@ -172,11 +166,11 @@ struct NodeView: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
-            .font(.system(size: 10.5, weight: .medium))
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.orange)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(6)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.orange.opacity(0.1)))
+            .padding(Theme.s)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.1)))
         }
         .buttonStyle(.plain)
         .popover(isPresented: $showConflicts, arrowEdge: .bottom) {
@@ -247,9 +241,9 @@ struct NodeToolbar: View {
                 .buttonStyle(GhostButtonStyle(padding: 5))
                 .help("Löschen (⌫)")
         }
-        .font(.system(size: 12))
-        .padding(4)
-        .glassPanel(radius: 11)
+        .font(.system(size: 15))
+        .padding(Theme.xs)
+        .glassEffect(.regular, in: Capsule())
         .fixedSize()
     }
 }
@@ -304,7 +298,7 @@ struct DateEditor: View {
                     Spacer()
                     if task.interval != nil {
                         Button("Entfernen") { store.edit(taskID, "Zeitraum") { $0.start = nil; $0.end = nil } }
-                            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
+                            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                 }
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
@@ -319,7 +313,7 @@ struct DateEditor: View {
                         }
                     }
                 }
-                .font(.system(size: 12))
+                .font(.system(size: 13))
                 if !task.kind.isMarker {
                     HStack(spacing: 5) {
                         ForEach([(1, "1 T"), (3, "3 T"), (7, "1 W"), (14, "2 W"), (30, "1 M")], id: \.0) { days, label in
@@ -389,9 +383,9 @@ struct PeopleEditor: View {
                 Button { store.togglePerson(p.id, on: taskID) } label: {
                     HStack(spacing: 8) {
                         MonogramAvatar(p, size: 22)
-                        Text(p.name).font(.system(size: 12.5))
+                        Text(p.name).font(.system(size: 14))
                         Spacer()
-                        if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)) }
+                        if on { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)) }
                     }
                     .contentShape(Rectangle())
                 }
@@ -420,7 +414,7 @@ struct ConflictList: View {
             ForEach(conflicts) { c in
                 VStack(alignment: .leading, spacing: 6) {
                     Label(c.message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: 13))
                         .foregroundStyle(.orange)
                     HStack(spacing: 6) {
                         switch c.kind {
@@ -447,12 +441,16 @@ struct NodeContextMenu: View {
     @Environment(AppStore.self) private var store
     let task: TaskItem
     let onAddSubtask: () -> Void
+    var onArrangeChildren: (() -> Void)? = nil
 
     var body: some View {
         Button(task.isDone ? "Wieder öffnen" : "Als erledigt markieren") { store.toggleDone(task.id) }
         Button(task.isFocus ? "Fokus entfernen" : "Als Fokus setzen") { store.setFocus(task.isFocus ? nil : task.id) }
         Divider()
         Button("Subtask hinzufügen", action: onAddSubtask)
+        if let onArrangeChildren, !store.planner.kids(task.id).isEmpty {
+            Button("Subtasks darunter anordnen", action: onArrangeChildren)
+        }
         Button("Umbenennen") { store.selection = task.id; store.editingTitleID = task.id }
         Menu("Priorität") {
             ForEach(Priority.allCases.reversed()) { p in

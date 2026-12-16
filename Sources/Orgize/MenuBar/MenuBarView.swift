@@ -15,7 +15,8 @@ struct MenuBarLabel: View {
     }
 }
 
-/// Popover from the menu bar: focus task with subtasks, this week's timeboxes, today's events.
+/// Window from the menu bar: focus task, this week's tasks with their subtasks (all checkable),
+/// today's events and a quick-add field.
 struct MenuBarView: View {
     @Environment(AppStore.self) private var store
     @Environment(CalendarSync.self) private var sync
@@ -24,28 +25,30 @@ struct MenuBarView: View {
 
     var body: some View {
         let planner = store.planner
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.l) {
             header
             if let focus = planner.focus {
                 FocusCard(task: focus, planner: planner, open: { open(focus.id) })
             } else {
-                Text("Keine offenen Aufgaben 🎉").foregroundStyle(.secondary).font(.system(size: 12))
+                Text("Keine offenen Aufgaben 🎉").foregroundStyle(.secondary).font(Typo.callout)
             }
             weekSection(planner)
             todaySection(planner)
             quickAdd
             footer
         }
-        .padding(14)
-        .frame(width: 340)
+        .padding(Theme.l)
+        .frame(width: 368)
+        .tint(Theme.accent)
     }
 
     private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Orgize").font(.system(size: 13, weight: .semibold))
-                Text("KW \(Cal.weekNumber(Date())) · \(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("KW \(Cal.weekNumber(Date())) · \(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))".uppercased())
+                    .font(.system(size: 11, weight: .semibold)).tracking(0.3)
+                    .foregroundStyle(Theme.accent)
+                Text("Orgize").font(Typo.title)
             }
             Spacer()
             if store.data.calendar.isConnected {
@@ -62,15 +65,28 @@ struct MenuBarView: View {
 
     @ViewBuilder
     private func weekSection(_ planner: Planner) -> some View {
-        let week = planner.thisWeek.filter { $0.id != planner.focus?.id }
+        // Top-level tasks of this week; their subtasks are listed indented underneath.
+        let weekIDs = Set(planner.thisWeek.map(\.id))
+        let week = planner.thisWeek.filter { t in
+            t.id != planner.focus?.id && !(t.parentID.map { weekIDs.contains($0) } ?? false)
+        }
         if !week.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.s) {
                 SectionLabel("Diese Woche")
-                ForEach(week.prefix(7)) { t in
-                    TaskLine(task: t, planner: planner, open: { open(t.id) })
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(week.prefix(6).enumerated()), id: \.element.id) { i, t in
+                        if i > 0 { Divider().padding(.leading, 36) }
+                        TaskLine(task: t, planner: planner, open: { open(t.id) })
+                        ForEach(planner.kids(t.id).prefix(4)) { k in
+                            TaskLine(task: k, planner: planner, style: .subtask, open: { open(k.id) })
+                        }
+                    }
                 }
-                if week.count > 7 {
-                    Text("+ \(week.count - 7) weitere").font(.system(size: 11)).foregroundStyle(.secondary)
+                .padding(.horizontal, Theme.m)
+                .padding(.vertical, Theme.xs)
+                .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.fill))
+                if week.count > 6 {
+                    Text("+ \(week.count - 6) weitere").font(Typo.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -80,15 +96,15 @@ struct MenuBarView: View {
     private func todaySection(_ planner: Planner) -> some View {
         let events = planner.events(on: Date())
         if !events.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.s) {
                 SectionLabel("Heute im Kalender")
                 ForEach(events.prefix(5)) { e in
-                    HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: 2).fill(Color(hex: e.colorHex ?? "#66D575")).frame(width: 3, height: 16)
+                    HStack(spacing: Theme.s) {
+                        RoundedRectangle(cornerRadius: 2).fill(Color(hex: e.colorHex ?? "#66D575")).frame(width: 4, height: 20)
                         Text(e.isAllDay ? "ganztägig" : Fmt.time.string(from: e.start))
-                            .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
-                            .frame(width: 58, alignment: .leading)
-                        Text(e.title).font(.system(size: 12)).lineLimit(1)
+                            .font(Typo.subhead).monospacedDigit().foregroundStyle(.secondary)
+                            .frame(width: 64, alignment: .leading)
+                        Text(e.title).font(Typo.callout).lineLimit(1)
                     }
                 }
             }
@@ -96,19 +112,19 @@ struct MenuBarView: View {
     }
 
     private var quickAdd: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "plus").foregroundStyle(.secondary).font(.system(size: 11))
-            TextField("Schnell hinzufügen … z. B. „Mail an Tim ! 3t @Tim“", text: $quick)
+        HStack(spacing: Theme.s) {
+            Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent).font(.system(size: 17))
+            TextField("Neue Aufgabe … z. B. „Mail an Tim ! 3t“", text: $quick)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .font(Typo.callout)
                 .onSubmit {
                     store.quickAdd(quick, at: Point(x: 80 + Double.random(in: 0...200), y: 80 + Double.random(in: 0...200)))
                     quick = ""
                 }
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.muted))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
+        .padding(.horizontal, Theme.m)
+        .frame(height: 40)
+        .background(RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous).fill(Theme.fill))
     }
 
     private var footer: some View {
@@ -122,6 +138,7 @@ struct MenuBarView: View {
                 .buttonStyle(GhostButtonStyle())
                 .help("Beenden")
         }
+        .font(.system(size: 15))
     }
 
     private func openMain() {
@@ -131,8 +148,11 @@ struct MenuBarView: View {
 
     private func open(_ id: UUID) {
         store.selection = id
+        store.section = .board
         openMain()
-        NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
+        }
     }
 }
 
@@ -143,94 +163,94 @@ struct FocusCard: View {
     let open: () -> Void
 
     var body: some View {
-        let accent = task.accent(in: planner)
         let kids = planner.kids(task.id)
         let progress = planner.progress(of: task.id)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: task.isFocus ? "star.fill" : "scope").font(.system(size: 10)).foregroundStyle(.orange)
-                Text(task.isFocus ? "FOKUS" : "WICHTIGSTE AUFGABE").font(.system(size: 10, weight: .semibold)).tracking(0.6)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Theme.m) {
+            HStack(spacing: Theme.s) {
+                Image(systemName: task.isFocus ? "star.fill" : "scope").font(.system(size: 12, weight: .semibold))
+                Text(task.isFocus ? "FOKUS" : "WICHTIGSTE AUFGABE").font(.system(size: 12, weight: .semibold)).tracking(0.4)
                 Spacer()
-                PriorityBadge(priority: task.priority)
+                if task.priority != .normal { PriorityBadge(priority: task.priority) }
             }
-            Button(action: open) {
-                Text(task.title.isEmpty ? "Ohne Titel" : task.title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(Theme.accent)
+            HStack(alignment: .top, spacing: Theme.m) {
+                Button { store.toggleDone(task.id) } label: { CheckCircle(done: task.isDone, size: 24) }
+                    .buttonStyle(.plain)
+                    .help("Erledigt")
+                Button(action: open) {
+                    Text(task.title.isEmpty ? "Ohne Titel" : task.title)
+                        .font(.system(size: 18, weight: .semibold))
+                        .strikethrough(task.isDone, color: .secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.s) {
                 if let i = task.interval {
                     Badge(text: Fmt.range(i), systemImage: "calendar")
-                    Text(Fmt.due(i.end)).font(.system(size: 11)).foregroundStyle(i.end < Cal.day(Date()) ? .red : .secondary)
+                    Text(Fmt.due(i.end)).font(Typo.caption).foregroundStyle(i.end < Cal.day(Date()) ? .red : .secondary)
                 }
                 Spacer()
-                AvatarStack(task.people.compactMap(planner.person), size: 18)
+                AvatarStack(task.people.compactMap(planner.person), size: 22)
             }
+            .padding(.leading, 36)
             if !kids.isEmpty {
-                ProgressLine(done: progress.done, total: progress.total, color: accent)
-                VStack(alignment: .leading, spacing: 5) {
+                ProgressLine(done: progress.done, total: progress.total).padding(.leading, 36)
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(kids.prefix(6)) { k in
-                        Button { store.toggleDone(k.id) } label: {
-                            HStack(spacing: 8) {
-                                CheckCircle(done: k.isDone, color: Color(hex: "#22C55E"), size: 14)
-                                Text(k.title.isEmpty ? "Ohne Titel" : k.title)
-                                    .font(.system(size: 12))
-                                    .strikethrough(k.isDone, color: .secondary)
-                                    .foregroundStyle(k.isDone ? .secondary : .primary)
-                                    .lineLimit(1)
-                                Spacer()
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                        TaskLine(task: k, planner: planner, style: .subtask, open: open)
                     }
                 }
             }
-            HStack {
-                Button { store.toggleDone(task.id) } label: { Label("Erledigt", systemImage: "checkmark") }
-                    .buttonStyle(OutlineButtonStyle())
-                if task.status != .doing {
-                    Button { store.edit(task.id, "Status") { $0.status = .doing } } label: { Label("Starten", systemImage: "play.fill") }
-                        .buttonStyle(OutlineButtonStyle())
-                }
-            }
         }
-        .padding(12)
-        .background(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 12).fill(accent.opacity(0.08))
-        }
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(accent.opacity(0.35)))
+        .padding(Theme.l)
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.accent.opacity(0.1)))
     }
 }
 
+/// One checkable task row. `.subtask` rows are indented and slightly smaller.
 struct TaskLine: View {
+    enum Style { case regular, large, subtask }
     @Environment(AppStore.self) private var store
     let task: TaskItem
     let planner: Planner
+    var style: Style = .regular
     let open: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button { store.toggleDone(task.id) } label: { CheckCircle(done: task.isDone, color: Color(hex: "#22C55E"), size: 14) }
-                .buttonStyle(.plain)
-            KindGlyph(kind: task.kind, color: task.accent(in: planner), size: 8)
+        let sub = style == .subtask
+        HStack(spacing: Theme.s + 2) {
+            if sub {
+                // Hairline "elbow" marks a subtask.
+                Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 0, y: 10)); p.addLine(to: CGPoint(x: 10, y: 10)) }
+                    .stroke(Color.secondary.opacity(0.5), lineWidth: 1.2)
+                    .frame(width: 10, height: 10)
+                    .offset(y: -4)
+            }
+            Button { store.toggleDone(task.id) } label: {
+                CheckCircle(done: task.isDone, size: sub ? 18 : (style == .large ? 22 : 20))
+            }
+            .buttonStyle(.plain)
+            .help(task.isDone ? "Wieder öffnen" : "Abhaken")
+            if !sub { KindGlyph(kind: task.kind, color: task.accent(in: planner), size: 8) }
             Button(action: open) {
                 Text(task.title.isEmpty ? "Ohne Titel" : task.title)
-                    .font(.system(size: 12))
+                    .font(.system(size: sub ? 13 : (style == .large ? 15 : 14)))
                     .strikethrough(task.isDone, color: .secondary)
                     .foregroundStyle(task.isDone ? .secondary : .primary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if planner.isBlocked(task.id) { Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(.secondary) }
-            if task.priority == .urgent { Image(systemName: "flame.fill").font(.system(size: 9)).foregroundStyle(.red) }
+            if planner.isBlocked(task.id) { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary) }
+            if task.priority == .urgent { Image(systemName: "flame.fill").font(.system(size: 11)).foregroundStyle(.red) }
             if let i = task.interval {
-                Text(Fmt.dayMonth.string(from: i.end)).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.secondary)
+                Text(Fmt.dayMonth.string(from: i.end)).font(Typo.caption).monospacedDigit().foregroundStyle(.secondary)
             }
         }
+        .padding(.leading, sub ? 14 : 0)
+        .frame(minHeight: sub ? 32 : (style == .large ? 40 : 40))
     }
 }

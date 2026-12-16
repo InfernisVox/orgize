@@ -21,9 +21,9 @@ struct GanttView: View {
     @ViewState private var showLegend = false
     @ViewState private var didInitialScroll = false
 
-    static let rowHeight: CGFloat = 34
+    static let rowHeight: CGFloat = 40
     static let headerHeight: CGFloat = 46
-    static let leftWidth: CGFloat = 290
+    static let leftWidth: CGFloat = 304
 
     struct BarDrag: Equatable {
         enum Mode { case move, resizeEnd, create }
@@ -46,10 +46,10 @@ struct GanttView: View {
             Divider()
             HStack(spacing: 0) {
                 HStack {
-                    Text("Aufgabe").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    Text("Aufgabe").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                     Spacer()
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, Theme.l)
                 .frame(width: Self.leftWidth, height: Self.headerHeight)
                 Divider()
                 GanttHeader(start: range.start, days: totalDays, dayW: dayW, scrollX: scrollX)
@@ -89,25 +89,25 @@ struct GanttView: View {
     // MARK: Controls
 
     private func controls(range: (start: Date, end: Date), dayW: CGFloat) -> some View {
-        HStack(spacing: 10) {
-            Picker("", selection: $scale) {
-                ForEach(Scale.allCases) { Text($0.rawValue).tag($0) }
+        PageHeader(title: "Zeitplan", subtitle: "KW \(Cal.weekNumber(Date()))") {
+            HStack(spacing: Theme.s) {
+                Picker("", selection: $scale) {
+                    ForEach(Scale.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                Button("Heute") { scrollToToday(range: range, dayW: dayW, animated: true) }
+                    .buttonStyle(OutlineButtonStyle())
+                Button { showLegend.toggle() } label: { Image(systemName: "info") }
+                    .buttonStyle(GlassCircleButtonStyle())
+                    .help("Legende · Balken ziehen verschiebt, rechte Kante ändert die Dauer")
+                    .popover(isPresented: $showLegend, arrowEdge: .bottom) { LegendView().padding(Theme.l) }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Button("Heute") { scrollToToday(range: range, dayW: dayW, animated: true) }
-                .buttonStyle(OutlineButtonStyle())
-            Spacer()
-            Text("Balken ziehen verschiebt · rechte Kante ändert Dauer · leere Zeile ziehen setzt Zeitraum")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-                .lineLimit(1)
-            Button { showLegend.toggle() } label: { Label("Legende", systemImage: "info.circle") }
-                .buttonStyle(OutlineButtonStyle())
-                .popover(isPresented: $showLegend, arrowEdge: .bottom) { LegendView().padding(14) }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Theme.page)
+        .padding(.top, Theme.s)
+        .padding(.bottom, Theme.l)
     }
 
     private func scrollToToday(range: (start: Date, end: Date), dayW: CGFloat, animated: Bool) {
@@ -178,10 +178,10 @@ struct GanttView: View {
                     case .event(let e):
                         HStack(spacing: 8) {
                             Circle().fill(Palette.appointment).frame(width: 8, height: 8)
-                            Text(e.title).font(.system(size: 12)).lineLimit(1)
+                            Text(e.title).font(.system(size: 13)).lineLimit(1)
                             Spacer()
                             Text(e.isAllDay ? Fmt.dayMonth.string(from: e.start) : "\(Fmt.weekdayDay.string(from: e.start)) \(Fmt.time.string(from: e.start))")
-                                .font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
+                                .font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
                         }
                         .padding(.leading, 30).padding(.trailing, 12)
                     case .task(let t, let depth, let hasChildren):
@@ -189,7 +189,7 @@ struct GanttView: View {
                     }
                 }
                 .frame(height: Self.rowHeight)
-                .background(isSelected(row) ? Color.accentColor.opacity(0.10) : .clear)
+                .background(isSelected(row) ? Theme.accent.opacity(0.10) : .clear)
                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.border.opacity(0.5)).frame(height: 0.5) }
             }
         }
@@ -210,7 +210,7 @@ struct GanttView: View {
                         }
                     } label: {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .bold))
+                            .font(.system(size: 10, weight: .bold))
                             .rotationEffect(.degrees(collapsed.contains(t.id) ? 0 : 90))
                             .foregroundStyle(.secondary)
                     }
@@ -222,13 +222,13 @@ struct GanttView: View {
             .frame(width: 12)
             KindGlyph(kind: t.kind, color: t.accent(in: planner), size: 9)
             Text(t.title.isEmpty ? "Ohne Titel" : t.title)
-                .font(.system(size: 12, weight: depth == 0 ? .semibold : .regular))
+                .font(.system(size: 13, weight: depth == 0 ? .semibold : .regular))
                 .strikethrough(t.isDone, color: .secondary)
                 .foregroundStyle(t.isDone ? .secondary : .primary)
                 .lineLimit(1)
             Spacer(minLength: 4)
             if t.priority == .urgent {
-                Image(systemName: "flame.fill").font(.system(size: 9)).foregroundStyle(Palette.priority[.urgent]!)
+                Image(systemName: "flame.fill").font(.system(size: 10)).foregroundStyle(Palette.priority[.urgent]!)
             }
             AvatarStack(t.people.compactMap(planner.person), size: 16, max: 3)
         }
@@ -361,11 +361,11 @@ struct GanttHeader: View {
                         ctx.fill(Path(roundedRect: CGRect(x: x + 2, y: 26, width: dayW - 4, height: 16), cornerRadius: 4),
                                  with: .color(Palette.today))
                     }
-                    ctx.draw(Text(label).font(.system(size: 10, weight: isToday ? .bold : .regular))
+                    ctx.draw(Text(label).font(.system(size: 11, weight: isToday ? .bold : .regular))
                                 .foregroundStyle(isToday ? Color.white : Color.secondary),
                              at: CGPoint(x: x + dayW / 2, y: 34))
                 } else if cal.component(.weekday, from: d) == 2 {
-                    ctx.draw(Text("KW \(Cal.weekNumber(d))").font(.system(size: 9.5)).foregroundStyle(.secondary),
+                    ctx.draw(Text("KW \(Cal.weekNumber(d))").font(.system(size: 10)).foregroundStyle(.secondary),
                              at: CGPoint(x: x + 3, y: 34), anchor: .leading)
                     ctx.fill(Path(CGRect(x: x, y: 26, width: 0.5, height: 16)), with: .color(Theme.border))
                 }
@@ -383,7 +383,7 @@ struct GanttHeader: View {
         ctx.fill(Path(CGRect(x: x, y: 4, width: 0.5, height: 14)), with: .color(Theme.borderStrong))
         let w = CGFloat(b - a) * dayW
         guard w > 40 else { return }
-        ctx.draw(Text(Fmt.monthYear.string(from: d)).font(.system(size: 11, weight: .semibold)),
+        ctx.draw(Text(Fmt.monthYear.string(from: d)).font(.system(size: 12, weight: .semibold)),
                  at: CGPoint(x: max(x + 8, scrollX + 8), y: 11), anchor: .leading)
     }
 
@@ -438,7 +438,7 @@ struct GanttCanvas: View {
                 if case .task(let t, _, _) = row {
                     rowIndex[t.id] = i
                     if t.id == selection {
-                        ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: rh)), with: .color(Color.accentColor.opacity(0.10)))
+                        ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: rh)), with: .color(Theme.accent.opacity(0.10)))
                     }
                 }
                 ctx.fill(Path(CGRect(x: 0, y: y + rh - 0.5, width: size.width, height: 0.5)), with: .color(Theme.border.opacity(0.5)))
@@ -507,11 +507,11 @@ struct GanttCanvas: View {
                         if !planner.conflicts(of: t.id).isEmpty {
                             ctx.stroke(Path(roundedRect: rr.insetBy(dx: -2, dy: -2), cornerRadius: 6),
                                        with: .color(.orange), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
-                            ctx.draw(Text(Image(systemName: "exclamationmark.triangle.fill")).font(.system(size: 10)).foregroundStyle(.orange),
+                            ctx.draw(Text(Image(systemName: "exclamationmark.triangle.fill")).font(.system(size: 11)).foregroundStyle(.orange),
                                      at: CGPoint(x: rr.minX - 9, y: midY))
                         }
                         if t.isDone {
-                            layer.draw(Text(Image(systemName: "checkmark")).font(.system(size: 9, weight: .bold)),
+                            layer.draw(Text(Image(systemName: "checkmark")).font(.system(size: 10, weight: .bold)),
                                        at: CGPoint(x: rr.maxX + (h < 14 ? -8 : 8), y: midY))
                         }
                         // Resize handle hint on the selected bar
@@ -560,7 +560,7 @@ struct GanttCanvas: View {
                                                  startPoint: CGPoint(x: r.minX, y: r.minY), endPoint: CGPoint(x: r.maxX, y: r.maxY)))
         }
         if let text, !text.isEmpty {
-            let resolved = ctx.resolve(Text(text).font(.system(size: 10.5, weight: .medium)).foregroundStyle(labelOn.opacity(0.85)))
+            let resolved = ctx.resolve(Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(labelOn.opacity(0.85)))
             let size = resolved.measure(in: CGSize(width: 1000, height: 20))
             if size.width + 12 <= r.width {
                 ctx.draw(resolved, at: CGPoint(x: r.minX + 6, y: r.midY), anchor: .leading)
@@ -572,7 +572,7 @@ struct GanttCanvas: View {
 
     private func label(_ ctx: GraphicsContext, _ text: String, at p: CGPoint) {
         guard !text.isEmpty else { return }
-        ctx.draw(Text(text).font(.system(size: 10.5)).foregroundStyle(.secondary), at: p, anchor: .leading)
+        ctx.draw(Text(text).font(.system(size: 12)).foregroundStyle(.secondary), at: p, anchor: .leading)
     }
 }
 
@@ -597,7 +597,7 @@ struct LegendView: View {
             GridRow { swatch(Palette.holiday, h: 14); Text("Feiertag (BW)") }
             GridRow { swatch(Palette.phase, h: 14); Text("Phase") }
         }
-        .font(.system(size: 12))
+        .font(.system(size: 13))
     }
 
     private func swatch(_ c: Color, h: CGFloat, border: Bool = false) -> some View {

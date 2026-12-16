@@ -131,3 +131,22 @@ import Testing
         #expect(Catalog.guess("Geschenk").categories == ["sonstiges"])
     }
 }
+
+@Suite struct BoardLayoutTests {
+    @Test func flowPutsDependenciesInColumnsAndSubtasksBelow() {
+        var d = AppData()
+        let a = TaskItem(title: "Research", position: Point(x: 500, y: 13))
+        let b = TaskItem(title: "UI", position: Point(x: 3, y: 400))
+        let c1 = TaskItem(title: "WCAG", parentID: b.id, position: Point(x: 0, y: 0))
+        let c2 = TaskItem(title: "Tokens", parentID: b.id, position: Point(x: 0, y: 0))
+        d.tasks = [b, c1, a, c2]
+        d.dependencies = [Dependency(from: a.id, to: b.id)]
+        let size = BoardLayout.Size(w: 260, h: 120)
+        let pos = BoardLayout.flow(d, sizes: [:], defaultSize: size)
+        #expect(pos[a.id]!.x < pos[b.id]!.x)            // research left of UI
+        #expect(pos[c1.id]!.y > pos[b.id]!.y)           // subtasks below their parent
+        #expect(pos[c1.id]!.y == pos[c2.id]!.y)         // side by side
+        #expect(pos[c1.id]!.x != pos[c2.id]!.x)
+        for p in pos.values { #expect(p.x.truncatingRemainder(dividingBy: 24) == 0 && p.y.truncatingRemainder(dividingBy: 24) == 0) }
+    }
+}

@@ -72,6 +72,8 @@ enum RecipeFilter: Hashable {
 final class AppStore {
     private(set) var data: AppData
     var selection: UUID?
+    /// Several nodes picked on the board (drag a frame or ⇧-click); `selection` is one of them.
+    var selectedIDs: Set<UUID> = []
     /// Task whose title field should grab focus (set right after creating a node).
     var editingTitleID: UUID?
     var showQuickAdd = false
@@ -135,7 +137,7 @@ final class AppStore {
 
     // MARK: - Persistence
 
-    private func changed(tasks: Bool = true) {
+    func changed(tasks: Bool = true) {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
@@ -156,7 +158,7 @@ final class AppStore {
     }
 
     /// Records the current state for ⌘Z before a structural change.
-    private func checkpoint(_ name: String) {
+    func checkpoint(_ name: String) {
         let snapshot = data
         undoManager?.registerUndo(withTarget: self) { store in
             MainActor.assumeIsolated { store.restore(snapshot, name: name) }
@@ -367,6 +369,15 @@ final class AppStore {
     func goToBoard(_ taskID: UUID?) {
         if let pid = task(taskID)?.projectID { currentProjectID = pid } else if currentProjectID == nil { currentProjectID = data.projects.first?.id }
         section = .projects
+    }
+
+    /// Jumps to a task on its board and centres it there.
+    func reveal(_ id: UUID) {
+        selection = id
+        goToBoard(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
+        }
     }
 
     func openProject(_ id: UUID?) {
@@ -1053,3 +1064,134 @@ final class AppStore {
         return d
     }
 }
+
+extension AppStore {
+    /// Deletes several tasks in one undo step.
+    func deleteMany(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        checkpoint("Löschen")
+        for id in ids {
+            guard let t = task(id) else { continue }
+            for i in data.tasks.indices where data.tasks[i].parentID == id && !ids.contains(data.tasks[i].id) {
+                data.tasks[i].parentID = t.parentID
+            }
+            if let ev = t.googleEventID { data.calendar.pendingDeletes.append(ev) }
+        }
+        data.dependencies.removeAll { ids.contains($0.from) || ids.contains($0.to) }
+        data.tasks.removeAll { ids.contains($0.id) }
+        selection = nil
+        selectedIDs = []
+        pruneGroups()
+        changed()
+    }
+
+    func pruneGroups() {
+        let used = Set(data.tasks.compactMap(\.groupID))
+        data.groups.removeAll { !used.contains($0.id) }
+    }
+
+    /// Puts the nodes into one labelled frame (replacing any frame they were in).
+    @discardableResult
+    func group(_ ids: Set<UUID>, name: String = "Gruppe") -> UUID? {
+        guard ids.count > 1 else { return nil }
+        checkpoint("Gruppieren")
+        let g = TaskGroup(name: name)
+        data.groups.append(g)
+        for i in data.tasks.indices where ids.contains(data.tasks[i].id) { data.tasks[i].groupID = g.id }
+        pruneGroups()
+        changed()
+        return g.id
+    }
+
+    func ungroup(_ ids: Set<UUID>) {
+        checkpoint("Gruppierung lösen")
+        for i in data.tasks.indices where ids.contains(data.tasks[i].id) { data.tasks[i].groupID = nil }
+        pruneGroups()
+        changed()
+    }
+
+    func ungroup(group id: UUID) {
+        ungroup(Set(data.tasks.filter { $0.groupID == id }.map(\.id)))
+    }
+
+    func renameGroup(_ id: UUID, _ name: String) {
+        guard let i = data.groups.firstIndex(where: { $0.id == id }) else { return }
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        data.groups[i].name = n.isEmpty ? "Gruppe" : n
+        changed(tasks: false)
+    }
+
+    // MARK: Blocks
+
+    @discardableResult
+    func saveBlock(from ids: Set<UUID>, name: String) -> TaskPreset? {
+        let tasks = data.tasks.filter { ids.contains($0.id) }
+        guard !tasks.isEmpty else { return nil }
+        checkpoint("Block speichern")
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let p = TaskPreset.make(name: n.isEmpty ? "Block" : n, from: tasks, dependencies: data.dependencies)
+        data.presets.append(p)
+        changed(tasks: false)
+        return p
+    }
+
+    func savePreset(_ p: TaskPreset) {
+        checkpoint("Block speichern")
+        if let i = data.presets.firstIndex(where: { $0.id == p.id }) { data.presets[i] = p } else { data.presets.append(p) }
+        changed(tasks: false)
+    }
+
+    func deletePreset(_ id: UUID) {
+        checkpoint("Block löschen")
+        data.presets.removeAll { $0.id == id }
+        changed(tasks: false)
+    }
+
+    /// Drops a block onto the board: its tasks, connections and timeboxes (from `start` on), inside a labelled frame.
+    @discardableResult
+    func insert(_ p: TaskPreset, at origin: Point, start: Date?) -> [UUID] {
+        guard !p.steps.isEmpty else { return [] }
+        checkpoint("Block einfügen")
+        let group = TaskGroup(name: p.name)
+        data.groups.append(group)
+        let offsets = p.startOffsets()
+        var sort = (data.tasks.map(\.sortIndex).max() ?? 0) + 1
+        var ids: [UUID] = []
+        for (i, s) in p.steps.enumerated() {
+            var t = TaskItem(title: s.title, notes: s.notes,
+                             position: BoardLayout.snap(Point(x: origin.x + s.x, y: origin.y + s.y)),
+                             estimateHours: (s.daysMax ?? s.days) * 8, sortIndex: sort)
+            sort += 1
+            t.projectID = activeProjectID
+            t.groupID = group.id
+            if let start {
+                let day = Cal.add(days: offsets[i], to: Cal.day(start))
+                t.start = day
+                t.end = Cal.add(days: s.calendarDays - 1, to: day)
+            }
+            ids.append(t.id)
+            data.tasks.append(t)
+        }
+        for (i, s) in p.steps.enumerated() {
+            if let par = s.parent, ids.indices.contains(par), par != i,
+               let k = data.tasks.firstIndex(where: { $0.id == ids[i] }) {
+                data.tasks[k].parentID = ids[par]
+            }
+        }
+        for l in p.links where ids.indices.contains(l.from) && ids.indices.contains(l.to) && l.from != l.to {
+            data.dependencies.append(Dependency(from: ids[l.from], to: ids[l.to]))
+        }
+        selectedIDs = Set(ids)
+        selection = ids.first
+        changed()
+        return ids
+    }
+
+    /// The example block from the wish list, once.
+    func seedPresets() {
+        guard !UserDefaults.standard.bool(forKey: "presets.seeded.v1") else { return }
+        UserDefaults.standard.set(true, forKey: "presets.seeded.v1")
+        if data.presets.isEmpty { data.presets = [TaskPreset.photoExample]; changed(tasks: false) }
+    }
+}
+

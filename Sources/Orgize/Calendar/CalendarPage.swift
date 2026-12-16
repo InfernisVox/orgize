@@ -314,23 +314,23 @@ struct EventChip: View {
                 Text(event.timeText).font(.ui(11)).monospacedDigit().opacity(0.75)
             }
         }
-        .foregroundStyle(EventChip.textColor(on: event.colorHex ?? "#3B82F6"))
-        .padding(.horizontal, 6).padding(.vertical, compact ? 2 : 4)
+        .foregroundStyle(Theme.foreground)
+        .padding(.leading, 9).padding(.trailing, 5).padding(.vertical, compact ? 2 : 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // Strong colour with a Liquid-Glass sheen: saturated fill, glass on top, a light rim.
+        // Calm and flat: a light tint of the calendar colour, a solid bar on the left, no gradient or glow.
         .background {
-            let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
             ZStack {
-                shape.fill(c.opacity(selected ? 0.95 : hover ? 0.85 : 0.75))
-                shape.fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.0)], startPoint: .top, endPoint: .center))
+                shape.fill(Theme.cardColor)
+                shape.fill(c.opacity(selected ? 0.30 : hover ? 0.22 : 0.15))
             }
-            .glassEffect(.regular.tint(c.opacity(0.55)), in: shape)
         }
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .strokeBorder(selected ? Theme.foreground.opacity(0.85) : .white.opacity(0.35), lineWidth: selected ? 1.5 : 0.6))
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .shadow(color: c.opacity(hover || selected ? 0.45 : 0.25), radius: hover || selected ? 6 : 3, y: 1.5)
-        .scaleEffect(selected ? 1.02 : 1)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 1.5).fill(c).frame(width: 3).padding(.vertical, 3).padding(.leading, 3)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .strokeBorder(selected ? c : Theme.border.opacity(0.6), lineWidth: selected ? 1.5 : 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { tap(NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift)) }
         .onHover { hover = $0 }

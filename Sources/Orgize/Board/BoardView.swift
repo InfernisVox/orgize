@@ -15,6 +15,13 @@ struct BoardView: View {
     @ViewState private var panStart: CGSize?
     @ViewState private var input = BoardInput()
     @ViewState private var toast: String?
+    @ViewState private var marquee: CGRect?
+    @ViewState private var marqueeBase: Set<UUID> = []
+    @ViewState private var renamingGroup: UUID?
+    @ViewState private var showBlocks = false
+    @ViewState private var savingBlock = false
+    @ViewState private var blockName = ""
+    @FocusState private var groupFieldFocused: Bool
     @AppStorage("boardHideDone") private var hideDone = false
     @AppStorage("boardSnap") private var snapToGrid = true
     @AppStorage("board.lastProject") private var lastProject = ""
@@ -35,12 +42,19 @@ struct BoardView: View {
             .overlay(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
                     background
+                    groupFrames
                     EdgeLayer(planner: planner, frameOf: screenFrame, link: link)
                         .allowsHitTesting(false)
                     nodes(planner)
                     EdgeLayer(planner: planner, frameOf: screenFrame, link: nil, labelsOnly: true)
                         .allowsHitTesting(false)
                     edgeRemoveButtons(planner)
+                    if let m = marquee {
+                        Rectangle().fill(Theme.accent.opacity(0.08))
+                            .overlay(Rectangle().strokeBorder(Theme.accent.opacity(0.6), lineWidth: 1))
+                            .frame(width: m.width, height: m.height).offset(x: m.minX, y: m.minY)
+                            .allowsHitTesting(false)
+                    }
                 }
                 .frame(width: boardSize.width, height: boardSize.height, alignment: .topLeading)
             }
@@ -56,14 +70,23 @@ struct BoardView: View {
         .focusEffectDisabled()
         .focused($boardFocused)
         .onKeyPress(keys: [.delete, .deleteForward]) { _ in
-            guard let s = store.selection, store.editingTitleID == nil else { return .ignored }
-            store.delete(s)
+            guard let s = store.selection, store.editingTitleID == nil, renamingGroup == nil else { return .ignored }
+            if multi.count > 1 { store.deleteMany(multi) } else { store.delete(s) }
             return .handled
         }
         .onKeyPress(.escape) {
             store.selection = nil
+            store.selectedIDs = []
             return .handled
         }
+        .onChange(of: store.selection) { _, s in
+            if s == nil || !store.selectedIDs.contains(s!) { if store.selectedIDs.count > 0 { store.selectedIDs = [] } }
+        }
+        .alert("Block speichern", isPresented: $savingBlock) {
+            TextField("Name", text: $blockName)
+            Button("Speichern") { store.saveBlock(from: multi.isEmpty ? Set(store.selection.map { [$0] } ?? []) : multi, name: blockName) }
+            Button("Abbrechen", role: .cancel) {}
+        } message: { Text("Die ausgewählten Knoten werden mit Anordnung, Verbindungen und Dauer als wiederverwendbarer Block abgelegt.") }
         .onAppear {
             offset = CGSize(width: store.data.viewport.offsetX, height: store.data.viewport.offsetY)
             zoom = max(0.3, min(2, store.data.viewport.zoom))
@@ -96,13 +119,34 @@ struct BoardView: View {
         DotGrid(offset: offset, zoom: zoom)
             .contentShape(Rectangle())
             .gesture(
+                // Dragging on empty space draws a selection frame; ⌥-drag moves the board (two-finger scroll also does).
                 DragGesture(minimumDistance: 3, coordinateSpace: .named("board"))
                     .onChanged { v in
-                        if panStart == nil { panStart = offset }
-                        offset = CGSize(width: panStart!.width + v.translation.width,
-                                        height: panStart!.height + v.translation.height)
+                        if marquee == nil && (panStart != nil || NSEvent.modifierFlags.contains(.option)) {
+                            if panStart == nil { panStart = offset }
+                            offset = CGSize(width: panStart!.width + v.translation.width,
+                                            height: panStart!.height + v.translation.height)
+                        } else {
+                            if marquee == nil {
+                                marqueeBase = NSEvent.modifierFlags.contains(.shift) ? multiOrSingle : []
+                                store.editingTitleID = nil
+                                boardFocused = true
+                            }
+                            let r = CGRect(x: min(v.startLocation.x, v.location.x), y: min(v.startLocation.y, v.location.y),
+                                           width: abs(v.location.x - v.startLocation.x), height: abs(v.location.y - v.startLocation.y))
+                            marquee = r
+                            let hit = Set(store.data.tasks.filter(isVisible).compactMap { t in
+                                screenFrame(t.id).map { $0.intersects(r) ? t.id : nil } ?? nil
+                            })
+                            let all = marqueeBase.union(hit)
+                            store.selectedIDs = all
+                            store.selection = hit.first ?? all.first
+                        }
                     }
-                    .onEnded { _ in panStart = nil; persistViewport() }
+                    .onEnded { _ in
+                        if panStart != nil { panStart = nil; persistViewport() }
+                        marquee = nil
+                    }
             )
             .gesture(
                 SpatialTapGesture(count: 2, coordinateSpace: .named("board"))
@@ -112,6 +156,8 @@ struct BoardView: View {
                     }
                     .exclusively(before: SpatialTapGesture(count: 1).onEnded { _ in
                         store.selection = nil
+                        store.selectedIDs = []
+                        renamingGroup = nil
                         store.editingTitleID = nil
                         boardFocused = true
                     })
@@ -125,22 +171,34 @@ struct BoardView: View {
             NodeView(
                 task: task,
                 planner: planner,
-                selected: store.selection == task.id,
+                selected: store.selection == task.id && multi.isEmpty,
                 linkTarget: link?.target == task.id,
                 onPortDrag: { kind, value in portDragChanged(task.id, kind, value) },
                 onPortDragEnd: { kind, value in portDragEnded(task.id, kind, value) }
             )
             .frame(width: Self.nodeWidth)
             .fixedSize(horizontal: false, vertical: true)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Theme.accent, lineWidth: 2).opacity(multi.contains(task.id) ? 1 : 0).allowsHitTesting(false))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { sizes[task.id] = $0 }
             .scaleEffect(zoom, anchor: .topLeading)
             .offset(x: origin.x, y: origin.y)
             .zIndex(store.selection == task.id ? 1 : 0) // keeps the floating toolbar above neighbours
             .gesture(nodeDrag(task))
             .onTapGesture(count: 2) { store.editingTitleID = task.id; store.selection = task.id }
-            .simultaneousGesture(TapGesture().onEnded { store.selection = task.id; boardFocused = true })
-            .contextMenu { NodeContextMenu(task: task, onAddSubtask: { addChild(of: task) },
-                                           onArrangeChildren: { arrangeChildren(of: task.id) }) }
+            .simultaneousGesture(TapGesture().onEnded { tapNode(task.id) })
+            .contextMenu {
+                if multi.count > 1 && multi.contains(task.id) {
+                    multiMenu
+                } else {
+                    NodeContextMenu(task: task, onAddSubtask: { addChild(of: task) },
+                                    onArrangeChildren: { arrangeChildren(of: task.id) })
+                    if task.groupID != nil {
+                        Divider()
+                        Button("Aus Rahmen lösen") { store.ungroup([task.id]) }
+                    }
+                }
+            }
             .transition(.scale(scale: 0.85, anchor: .topLeading).combined(with: .opacity))
         }
         .animation(.spring(duration: 0.3, bounce: 0.2), value: store.data.tasks.count)
@@ -188,6 +246,8 @@ struct BoardView: View {
         ZStack(alignment: .bottom) {
             Color.clear
             if !store.data.tasks.contains(where: inProject) { hint.padding(.bottom, Theme.xxl) }
+            Button("") { groupSelection() }.keyboardShortcut("g", modifiers: .command)
+                .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false)
             HStack {
                 Spacer()
                 zoomControls
@@ -228,6 +288,12 @@ struct BoardView: View {
             Button { zoom(by: 1.2, at: center) } label: { Image(systemName: "plus") }
             Divider().frame(height: 14)
             Button { fitAll() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.help("Alles zeigen")
+            Button { showBlocks.toggle() } label: { Image(systemName: "square.on.square.dashed") }.help("Blöcke: feste Abläufe einfügen")
+                .popover(isPresented: $showBlocks, arrowEdge: .top) {
+                    BlocksPopover(canSaveSelection: !multiOrSingle.isEmpty,
+                                  onInsert: { p, d in insertBlock(p, d) },
+                                  onSaveSelection: { showBlocks = false; blockName = ""; savingBlock = true })
+                }
         }
         .buttonStyle(GhostButtonStyle(padding: 8))
         .font(.ui(13, .medium))
@@ -240,6 +306,7 @@ struct BoardView: View {
     @ViewBuilder
     private var boardMenu: some View {
         Button("Neue Aufgabe") { store.addTask(at: freeSpot(near: toWorld(center))) }
+        Button("Blöcke …") { showBlocks = true }
         Divider()
         Button("Automatisch anordnen") { arrange("Automatisch anordnen") { d, sz, def in BoardLayout.flow(d, sizes: sz, defaultSize: def) } }
         Button("Nach Datum anordnen") { arrange("Nach Datum anordnen") { d, sz, def in BoardLayout.byDate(d, sizes: sz, defaultSize: def) } }
@@ -392,16 +459,23 @@ struct BoardView: View {
     // MARK: - Gestures
 
     private func nodeDrag(_ task: TaskItem) -> some Gesture {
+        moveGesture { [task] in
+            // A picked group moves together; ⌥-drag takes the node's subtasks along.
+            if multi.contains(task.id) { return Array(multi) }
+            var ids = [task.id]
+            if NSEvent.modifierFlags.contains(.option) { ids += store.planner.descendants(of: task.id).map(\.id) }
+            return ids
+        } onStart: {
+            if !multi.contains(task.id) { store.selection = task.id; store.selectedIDs = [task.id] }
+        }
+    }
+
+    private func moveGesture(ids: @escaping () -> [UUID], onStart: @escaping () -> Void) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named("board"))
             .onChanged { v in
                 if drag == nil {
-                    // ⌥-drag moves the node together with all of its subtasks.
-                    var ids = [task.id]
-                    if NSEvent.modifierFlags.contains(.option) {
-                        ids += store.planner.descendants(of: task.id).map(\.id)
-                    }
-                    drag = NodeDrag(ids: ids, delta: .zero)
-                    store.selection = task.id
+                    drag = NodeDrag(ids: ids(), delta: .zero)
+                    onStart()
                 }
                 drag?.delta = CGSize(width: v.translation.width / zoom, height: v.translation.height / zoom)
             }
@@ -411,12 +485,123 @@ struct BoardView: View {
                 for id in d.ids {
                     if let t = store.task(id) {
                         let p = Point(x: t.position.x + d.delta.width, y: t.position.y + d.delta.height)
-                        moves[id] = snapToGrid ? BoardLayout.snap(p) : p
+                        // A group keeps its inner spacing: snap the shift, not every node on its own.
+                        moves[id] = snapToGrid && d.ids.count == 1 ? BoardLayout.snap(p) : p
                     }
                 }
                 drag = nil
                 store.moveMany(moves)
             }
+    }
+
+    // MARK: Multi-selection, frames, blocks
+
+    private var multi: Set<UUID> { store.selectedIDs.count > 1 && store.selection != nil ? store.selectedIDs : [] }
+    private var multiOrSingle: Set<UUID> { multi.isEmpty ? Set(store.selection.map { [$0] } ?? []) : multi }
+
+    private func tapNode(_ id: UUID) {
+        boardFocused = true
+        if NSEvent.modifierFlags.contains(.shift) || NSEvent.modifierFlags.contains(.command) {
+            var s = multiOrSingle
+            if s.contains(id) { s.remove(id) } else { s.insert(id) }
+            store.selectedIDs = s
+            store.selection = s.contains(id) ? id : s.first
+        } else {
+            store.selection = id
+            store.selectedIDs = [id]
+        }
+    }
+
+    @ViewBuilder
+    private var multiMenu: some View {
+        Button("Gruppieren  ⌘G") { groupSelection() }
+        Button("Als Block speichern …") { blockName = ""; savingBlock = true }
+        if store.data.tasks.contains(where: { multi.contains($0.id) && $0.groupID != nil }) {
+            Button("Rahmen lösen") { store.ungroup(multi) }
+        }
+        Divider()
+        Button("\(multi.count) Knoten löschen", role: .destructive) { store.deleteMany(multi) }
+    }
+
+    private func groupSelection() {
+        let ids = multi
+        guard ids.count > 1 else { show("Wähle zuerst mehrere Knoten, mit einem Rahmen oder ⇧-Klick."); return }
+        if let gid = store.group(ids) { renamingGroup = gid; groupFieldFocused = true }
+    }
+
+    /// Dashed frames with a label around grouped nodes; only the label takes clicks, so the board stays usable inside.
+    private var groupFrames: some View {
+        ForEach(store.data.groups) { g in
+            let members = store.data.tasks.filter { $0.groupID == g.id && isVisible($0) }
+            if let r = groupRect(members) {
+                let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+                ZStack(alignment: .topLeading) {
+                    shape.fill(Theme.accent.opacity(0.045)).allowsHitTesting(false)
+                    shape.strokeBorder(Theme.accent.opacity(0.5), style: StrokeStyle(lineWidth: 1.3, dash: [7, 5])).allowsHitTesting(false)
+                    groupLabel(g, members: members).padding(10)
+                }
+                .frame(width: r.width, height: r.height)
+                .offset(x: r.minX, y: r.minY)
+            }
+        }
+    }
+
+    private func groupRect(_ members: [TaskItem]) -> CGRect? {
+        let frames = members.compactMap { screenFrame($0.id) }
+        guard var r = frames.first else { return nil }
+        for f in frames.dropFirst() { r = r.union(f) }
+        let pad = 18 * zoom
+        return CGRect(x: r.minX - pad, y: r.minY - pad - 34, width: r.width + pad * 2, height: r.height + pad * 2 + 34)
+    }
+
+    private func groupLabel(_ g: TaskGroup, members: [TaskItem]) -> some View {
+        let ids = members.map(\.id)
+        return HStack(spacing: 6) {
+            Image(systemName: "square.dashed").font(.system(size: 11, weight: .medium))
+            if renamingGroup == g.id {
+                TextField("Name", text: Binding(get: { g.name }, set: { store.renameGroup(g.id, $0) }))
+                    .textFieldStyle(.plain).font(.ui(13, .semibold)).frame(width: 160)
+                    .focused($groupFieldFocused)
+                    .onSubmit { renamingGroup = nil; boardFocused = true }
+                    .onAppear { groupFieldFocused = true }
+            } else {
+                Text(g.name).font(.ui(13, .semibold)).lineLimit(1)
+            }
+        }
+        .foregroundStyle(Theme.accent)
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(Capsule().fill(Theme.cardColor))
+        .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.5), lineWidth: 1))
+        .contentShape(Capsule())
+        .gesture(moveGesture(ids: { ids }, onStart: { store.selectedIDs = Set(ids); store.selection = ids.first }))
+        .onTapGesture(count: 2) { renamingGroup = g.id }
+        .simultaneousGesture(TapGesture().onEnded { store.selectedIDs = Set(ids); store.selection = ids.first; boardFocused = true })
+        .help("Ziehen verschiebt die Gruppe, Doppelklick benennt sie um")
+        .contextMenu {
+            Button("Umbenennen") { renamingGroup = g.id }
+            Button("Alle auswählen") { store.selectedIDs = Set(ids); store.selection = ids.first }
+            Button("Als Block speichern …") { store.selectedIDs = Set(ids); store.selection = ids.first; blockName = g.name; savingBlock = true }
+            Divider()
+            Button("Rahmen lösen") { store.ungroup(group: g.id) }
+        }
+    }
+
+    /// Below what is already on the board (or in the middle of an empty one).
+    private func blockSpot() -> Point {
+        let tasks = store.data.tasks.filter(inProject)
+        guard !tasks.isEmpty else {
+            let c = toWorld(center)
+            return Point(x: c.x - Self.nodeWidth / 2, y: c.y - 50)
+        }
+        let minX = tasks.map(\.position.x).min() ?? 0
+        let maxY = tasks.map { $0.position.y + Double(sizes[$0.id]?.height ?? Self.defaultSize.height) }.max() ?? 0
+        return Point(x: minX, y: maxY + 110)
+    }
+
+    private func insertBlock(_ p: TaskPreset, _ start: Date?) {
+        showBlocks = false
+        store.insert(p, at: blockSpot(), start: start)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { fitAll() }
     }
 
     private func node(at p: CGPoint, excluding: UUID) -> UUID? {

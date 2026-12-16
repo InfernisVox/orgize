@@ -413,9 +413,19 @@ struct ConflictList: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(conflicts) { c in
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(c.message, systemImage: "exclamationmark.triangle.fill")
+                    // The message leads to the task that clashes.
+                    Button { store.reveal(c.taskID) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                            Text(c.message).multilineTextAlignment(.leading)
+                            Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
+                        }
                         .font(.ui(13))
                         .foregroundStyle(Theme.conflict)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Zur Aufgabe auf dem Board")
                     HStack(spacing: 6) {
                         switch c.kind {
                         case .endsAfterParent:

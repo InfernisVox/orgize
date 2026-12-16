@@ -103,6 +103,12 @@ final class MacCalendarSync {
                            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending })
             }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        // Once: read all calendars (not only the subscribed one chosen before); birthdays stay out.
+        if !UserDefaults.standard.bool(forKey: "maccalendars.readAll.v1") {
+            UserDefaults.standard.set(true, forKey: "maccalendars.readAll.v1")
+            let add = calendars.filter { $0.type != .birthday }.map(\.calendarIdentifier)
+            store.updateMacCalendars { s in s.readCalendarIDs = Array(Set(s.readCalendarIDs + add)) }
+        }
         let wanted = Set(settings.readCalendarIDs)
         let chosen = calendars.filter { wanted.contains($0.calendarIdentifier) }
         guard !chosen.isEmpty else { store.setEvents([], fromMac: true); return }

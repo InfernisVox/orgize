@@ -96,7 +96,7 @@ struct RecipeTimelineView: View {
                                 let bw = max(x(sp.end) - x(sp.start) - 5, 8)
                                 let kind: Kind = lane.isTool ? .tool : sp.passive ? .passive : .active
                                 let done = sp.steps.allSatisfy { recipe.steps[$0].done }
-                                Text(bw > 46 ? sp.steps.map { "\($0 + 1)" }.joined(separator: " · ") : "")
+                                Text(barLabel(lane.name, sp.steps, width: bw))
                                     .font(.ui(10.5, .medium)).monospacedDigit().lineLimit(1)
                                     .foregroundStyle(kind == .active ? Color.white : Theme.foreground.opacity(0.8))
                                     .padding(.horizontal, 6)
@@ -120,12 +120,24 @@ struct RecipeTimelineView: View {
                 }
                 .frame(height: headH + CGFloat(lanes.count) * rowH + 20)
             }
-            Text("Wann du was brauchst. Die Zahlen sind die Schritte, die Linie verbindet, was in einem Schritt zusammenkommt.")
+            Text("Wann du was brauchst. Zahl und Name im Balken: der Schritt und was du dort brauchst. Die Linie verbindet, was in einem Schritt zusammenkommt.")
                 .font(.ui(11.5)).foregroundStyle(Theme.mutedText)
         }
     }
 
     enum Kind { case tool, active, passive }
+
+    /// "1 Öl": the step number and what is used there; shortened to the number (or the name) when the bar is narrow.
+    private func barLabel(_ name: String, _ steps: [Int], width: CGFloat) -> String {
+        let nums = steps.map { "\($0 + 1)" }.joined(separator: "·")
+        let full = "\(nums) \(name)"
+        let fits = { (t: String) in CGFloat(t.count) * 6.4 + 12 <= width }
+        if fits(full) { return full }
+        let first = "\(steps.first.map { $0 + 1 } ?? 0) \(name)"
+        if fits(first) { return first }
+        if fits(nums) { return nums }
+        return ""
+    }
 
     private func fill(_ k: Kind) -> Color {
         switch k {

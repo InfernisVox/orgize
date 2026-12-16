@@ -133,6 +133,8 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     /// Own Google colour ("1"…"11", named by the user, e.g. "Master"); overrides the project colour
     /// in the Gantt and on export. Subtasks inherit it.
     public var googleColorID: String? = nil
+    /// Labelled frame on the board this task sits in.
+    public var groupID: UUID? = nil
 
     public init(
         id: UUID = UUID(),
@@ -311,13 +313,16 @@ public struct AppData: Codable, Sendable {
     public var translateRecipes: Bool = true
     /// Own names for Google's eleven event colours (Google's API does not hand out the labels set there).
     public var colorNames: [String: String] = [:]
+    /// Frames around nodes and saved task blocks on the board.
+    public var groups: [TaskGroup] = []
+    public var presets: [TaskPreset] = []
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
         case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
-        case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars, translateRecipes, colorNames
+        case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars, translateRecipes, colorNames, groups, presets
     }
 
     // Tolerant decoding so new fields never break old data files.
@@ -347,6 +352,8 @@ public struct AppData: Codable, Sendable {
         macCalendars = (try? c.decodeIfPresent(MacCalendarSettings.self, forKey: .macCalendars)) ?? MacCalendarSettings()
         translateRecipes = (try? c.decodeIfPresent(Bool.self, forKey: .translateRecipes)) ?? true
         colorNames = (try? c.decodeIfPresent([String: String].self, forKey: .colorNames)) ?? [:]
+        groups = (try? c.decodeIfPresent([TaskGroup].self, forKey: .groups)) ?? []
+        presets = (try? c.decodeIfPresent([TaskPreset].self, forKey: .presets)) ?? []
         migrateProjects()
     }
 

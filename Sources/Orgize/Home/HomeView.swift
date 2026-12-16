@@ -35,7 +35,10 @@ struct HomeView: View {
                             card("Terminkonflikte", symbol: "exclamationmark.triangle.fill", tint: Theme.conflict) {
                                 ConflictList(conflicts: Array(conflicts.prefix(4)))
                                 if conflicts.count > 4 {
-                                    Text("+ \(conflicts.count - 4) weitere auf dem Board").font(.ui(12)).foregroundStyle(.secondary)
+                                    Button { store.reveal(conflicts[4].taskID) } label: {
+                                        Text("+ \(conflicts.count - 4) weitere auf dem Board").font(.ui(12)).foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -82,11 +85,19 @@ struct HomeView: View {
         let open = store.data.tasks.filter { !$0.isDone }.count
         let doneWeek = store.data.tasks.filter { $0.completedAt.map { Cal.days(from: $0, to: Date()) < 7 } == true }.count
         return ColumnGrid(columns: 4, spacing: Theme.gutter) {
-            StatTile(title: "Offen", value: "\(open)", note: "in \(store.data.projects.count) Projekten", symbol: "circle.dashed")
-            StatTile(title: "Läuft heute", value: "\(planner.runningToday.count)", note: "parallel", symbol: "play.circle")
-            StatTile(title: "Erledigt (7 Tage)", value: "\(doneWeek)", note: "Aufgaben", symbol: "checkmark.circle")
+            StatTile(title: "Offen", value: "\(open)", note: "in \(store.data.projects.count) Projekten", symbol: "circle.dashed") {
+                store.openProject(nil)
+            }
+            StatTile(title: "Läuft heute", value: "\(planner.runningToday.count)", note: "parallel", symbol: "play.circle") {
+                if let t = planner.runningToday.first { store.reveal(t.id) } else { store.section = .calendar }
+            }
+            StatTile(title: "Erledigt (7 Tage)", value: "\(doneWeek)", note: "Aufgaben", symbol: "checkmark.circle") {
+                store.openProject(nil)
+            }
             StatTile(title: "Konflikte", value: "\(conflicts)", note: conflicts == 0 ? "alles im Plan" : "Termine prüfen",
-                     symbol: "exclamationmark.triangle", tint: conflicts > 0 ? Theme.conflict : nil)
+                     symbol: "exclamationmark.triangle", tint: conflicts > 0 ? Theme.conflict : nil) {
+                if let c = planner.allConflicts.first { store.reveal(c.taskID) } else { store.openProject(nil) }
+            }
         }
     }
 
@@ -137,12 +148,17 @@ struct HomeView: View {
             let due = planner.data.tasks.filter { !$0.isDone && $0.interval.map { Cal.shared.isDateInToday($0.end) } == true }
             if events.isEmpty && due.isEmpty { empty("Keine Termine und nichts fällig.") }
             ForEach(events) { e in
+              Button { store.section = .calendar } label: {
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 2).fill(Color(hex: e.colorHex ?? "#3B82F6")).frame(width: 3, height: 16)
                     Text(e.isAllDay ? "ganztägig" : e.start.formatted(.dateTime.hour().minute()))
                         .font(.ui(12)).monospacedDigit().foregroundStyle(.secondary).frame(width: 58, alignment: .leading)
                     Text(e.title).font(Typo.body).lineLimit(1)
+                    Spacer(minLength: 0)
                 }
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
             }
             ForEach(due) { t in TaskLine(task: t, planner: planner, style: .large) { reveal(t.id) } }
         }
@@ -187,13 +203,7 @@ struct HomeView: View {
         }
     }
 
-    private func reveal(_ id: UUID) {
-        store.selection = id
-        store.goToBoard(store.selection)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
-        }
-    }
+    private func reveal(_ id: UUID) { store.reveal(id) }
 
     private func empty(_ text: String) -> some View {
         Text(text).font(Typo.callout).foregroundStyle(.secondary)
@@ -267,7 +277,16 @@ struct StatTile: View {
     let note: String
     let symbol: String
     var tint: Color? = nil
+    var action: (() -> Void)? = nil
     var body: some View {
+        if let action {
+            Button(action: action) { tile }.buttonStyle(.plain).contentShape(Rectangle())
+        } else {
+            tile
+        }
+    }
+
+    private var tile: some View {
         VStack(alignment: .leading, spacing: Theme.s) {
             HStack {
                 Text(title).font(.ui(13, .medium)).foregroundStyle(Theme.mutedText)

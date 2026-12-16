@@ -874,9 +874,13 @@ struct CategoryMenu: View {
 /// Filters on the recipe page: calories per serving and total time.
 struct RecipeFilterBar: View {
     @Environment(AppStore.self) private var store
+    @ViewState private var showQuiz = false
 
     var body: some View {
         HStack(spacing: Theme.s) {
+            Button { showQuiz = true } label: { Label("Was koche ich?", systemImage: "sparkles") }
+                .buttonStyle(OutlineButtonStyle())
+                .sheet(isPresented: $showQuiz) { MealQuizSheet { showQuiz = false } }
             menu("flame", store.recipeMaxKcal.map { "bis \($0) kcal" } ?? "Kalorien",
                  active: store.recipeMaxKcal != nil,
                  options: [300, 400, 500, 600, 800].map { ($0, "bis \($0) kcal pro Portion") }) { store.recipeMaxKcal = $0 }

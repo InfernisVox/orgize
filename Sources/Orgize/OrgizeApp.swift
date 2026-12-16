@@ -32,6 +32,7 @@ struct OrgizeApp: App {
         if !CommandLine.arguments.contains("--render-previews") {
             store.structureRecipes()
             store.seedColorNames()
+            store.seedPresets()
         }
     }
 

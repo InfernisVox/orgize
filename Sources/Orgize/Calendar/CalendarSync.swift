@@ -43,7 +43,7 @@ final class CalendarSync {
                 s.calendars = calendars
                 if let primary = calendars.first(where: \.isPrimary) {
                     s.accountHint = primary.id
-                    if s.readCalendarIDs.isEmpty { s.readCalendarIDs = [primary.id] }
+                    if s.readCalendarIDs.isEmpty { s.readCalendarIDs = calendars.map(\.id) }
                     if s.exportCalendarID == "primary" { s.exportCalendarID = primary.id }
                 }
             }
@@ -83,6 +83,7 @@ final class CalendarSync {
         status = .syncing
         do {
             let api = try await api()
+            try await includeNewCalendars(api)
             try await importEvents(api)
             try await exportTasks(api)
             store.updateCalendar { $0.lastSync = Date() }
@@ -115,6 +116,24 @@ final class CalendarSync {
     private func api() async throws -> GoogleCalendarAPI {
         let token = try await auth.validAccessToken(clientID: settings.clientID)
         return GoogleCalendarAPI(token: token)
+    }
+
+    /// Reads every calendar of the account, not only the primary one (a "Masterarbeit" calendar would stay empty
+    /// otherwise): once for calendars chosen earlier, and from then on for each calendar that newly appears.
+    /// Unticking a calendar in the settings still works; it stays off.
+    private func includeNewCalendars(_ api: GoogleCalendarAPI) async throws {
+        let fresh = try await api.calendars()
+        let key = "calendars.readAll.v1"
+        let migrated = UserDefaults.standard.bool(forKey: key)
+        let known = Set(settings.calendars.map(\.id))
+        store.updateCalendar { s in
+            s.calendars = fresh
+            for c in fresh where !migrated || !known.contains(c.id) {
+                if !s.readCalendarIDs.contains(c.id) { s.readCalendarIDs.append(c.id) }
+            }
+            s.readCalendarIDs.removeAll { id in !fresh.contains { $0.id == id } }
+        }
+        UserDefaults.standard.set(true, forKey: key)
     }
 
     private func importEvents(_ api: GoogleCalendarAPI) async throws {

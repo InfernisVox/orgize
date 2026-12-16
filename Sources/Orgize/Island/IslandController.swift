@@ -32,6 +32,7 @@ final class IslandController {
     static let shared = IslandController()
 
     private var panel: IslandPanel?
+    private var host: IslandHostingView?
     private let model = IslandModel()
     private weak var store: AppStore?
     private var collapseWork: DispatchWorkItem?
@@ -98,7 +99,14 @@ final class IslandController {
         host.sizingOptions = [] // the controller alone sizes the window
         host.onHover = { [weak self] inside in self?.hover(inside) }
         host.onClick = { [weak self] in self?.click() }
-        panel.contentView = host
+        // The hosting view is not the window's content view: as content view SwiftUI keeps resizing the window
+        // from inside AppKit's constraint pass, which crashed when the placement (and so the frame) changed.
+        let container = NSView()
+        host.frame = container.bounds
+        host.autoresizingMask = [.width, .height]
+        container.addSubview(host)
+        panel.contentView = container
+        self.host = host
         panel.onResignKey = { [weak self] in
             self?.model.editing = false
             self?.setExpanded(false)
@@ -111,6 +119,7 @@ final class IslandController {
     private func hide() {
         panel?.orderOut(nil)
         panel = nil
+        host = nil
         wantsExpanded = false
         model.expanded = false
     }
@@ -170,7 +179,7 @@ final class IslandController {
         model.shadowTop = top
         let frame = NSRect(x: anchor.x - size.width / 2 - m, y: anchor.y - size.height - m,
                            width: size.width + 2 * m, height: size.height + m + top).integral
-        (panel.contentView as? IslandHostingView)?.hotInsets = NSEdgeInsets(top: top, left: m, bottom: m, right: m)
+        host?.hotInsets = NSEdgeInsets(top: top, left: m, bottom: m, right: m)
         guard panel.frame != frame else { return }
         // Window resizes are never animated: the island stays pinned at its anchor, only its shape moves.
         NSAnimationContext.runAnimationGroup { ctx in

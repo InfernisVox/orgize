@@ -11,6 +11,25 @@ public enum TypedTaskParser {
         ("freitag", 6), ("fr", 6), ("samstag", 7), ("sa", 7), ("sonntag", 1), ("so", 1),
     ]
 
+    /// Family words and other people words count as persons; so does a capitalised word that is no project
+    /// and does not end like a typical German noun (-ung, -heit, -keit …).
+    static let personWords: Set<String> = ["mama", "papa", "mutter", "vater", "oma", "opa", "omi", "opi", "tante", "onkel",
+        "schwester", "bruder", "chef", "chefin", "kollege", "kollegin", "freund", "freundin", "nachbar", "nachbarin",
+        "kunde", "kundin", "team", "eltern", "kinder", "sohn", "tochter", "mann", "frau", "partner", "partnerin"]
+    static let nounEndings = ["ung", "heit", "keit", "schaft", "tion", "tät", "ment", "nis", "tum", "ismus", "ei", "chen",
+                              "lein", "uni", "arbeit", "projekt", "prüfung", "klausur", "abgabe", "party", "feier", "geburtstag",
+                              "termin", "meeting", "reise", "urlaub", "büro", "schule", "kita", "haus", "wohnung", "auto",
+                              "steuer", "bewerbung", "präsentation", "vortrag", "essen", "kuchen", "weihnachten"]
+
+    static func looksLikePerson(_ w: String, known: [String], projects: [String]) -> Bool {
+        let l = w.lowercased()
+        if known.contains(where: { $0.lowercased() == l || $0.lowercased().hasPrefix(l + " ") }) { return true }
+        if personWords.contains(l) { return true }
+        if projects.contains(where: { $0.lowercased() == l || $0.lowercased().hasPrefix(l) }) { return false }
+        if nounEndings.contains(where: { l.hasSuffix($0) }) { return false }
+        return w.count >= 3
+    }
+
     public static func parse(_ raw: String, now: Date = Date(), knownPeople: [String] = [], projects: [String] = []) -> VoiceTask {
         var text = " " + raw.trimmingCharacters(in: .whitespacesAndNewlines) + " "
         let today = Cal.day(now)
@@ -41,7 +60,39 @@ public enum TypedTaskParser {
                 ?? projects.first { $0.lowercased().replacingOccurrences(of: " ", with: "").hasPrefix(p) } ?? g[1]
         }
 
-        // People: @Name, "mit Anna (und Ben)", or a known first name anywhere
+        // Named days first ("bis Weihnachten", "über Ostern", "nach Silvester"), so "für Weihnachten" is not a person.
+        var start: Date?, due: Date?
+        if let g = take(#"\b(bis|vor|zu|zum|zur|an|am|für|ab|nach|seit|über|um)?\s*(?:den\s+|dem\s+|die\s+)?("# + NamedDays.pattern + #")\b"#),
+           let d = NamedDays.next(g[2], after: today) {
+            switch g[1].lowercased() {
+            case "ab", "nach", "seit": start = g[1].lowercased() == "nach" ? Cal.add(days: 1, to: d) : d
+            case "über": start = d; due = Cal.add(days: 2, to: d)
+            case "vor": due = Cal.add(days: -1, to: d)
+            default: due = d
+            }
+        }
+        // Months: "Ende März", "Mitte Januar", "Anfang Mai", "im Februar", "bis März"
+        let monthNames = NamedDays.months.joined(separator: "|")
+        if due == nil, let g = take(#"\b(bis\s+|im\s+|ab\s+)?(?:(ende|mitte|anfang)\s+)?("# + monthNames + #")\b"#),
+           let mi = NamedDays.months.firstIndex(of: g[3].lowercased()) {
+            var c = Cal.shared.dateComponents([.year], from: today); c.month = mi + 1; c.day = 1
+            var first = Cal.shared.date(from: c).map(Cal.day) ?? today
+            let len = Cal.shared.range(of: .day, in: .month, for: first)?.count ?? 30
+            if Cal.add(days: len - 1, to: first) < today { first = Cal.shared.date(byAdding: .year, value: 1, to: first).map(Cal.day) ?? first }
+            let last = Cal.add(days: len - 1, to: first)
+            let pre = g[1].trimmingCharacters(in: .whitespaces).lowercased()
+            switch g[2].lowercased() {
+            case "ende": due = last
+            case "mitte": due = Cal.add(days: 14, to: first)
+            case "anfang": due = Cal.add(days: 4, to: first)
+            default:
+                if pre == "im" { start = max(first, today); due = last }
+                else if pre == "ab" { start = first }
+                else { due = first } // "bis März": by the start of March
+            }
+        }
+
+        // People: @Name, "mit Anna (und Ben)", "für Dominik", or a known first name anywhere
         var people: [String] = []
         func addPerson(_ n: String) {
             let name = knownPeople.first { $0.lowercased() == n.lowercased() || $0.lowercased().hasPrefix(n.lowercased() + " ") } ?? n
@@ -55,13 +106,30 @@ public enum TypedTaskParser {
                 if !t.isEmpty { addPerson(t) }
             }
         }
+        // "für Dominik": a capitalised word after "für" is a person when it is known or looks like a name
+        // (German nouns are capitalised too, so "für Uni" or "für Steuererklärung" stay in the title).
+        if let re = try? NSRegularExpression(pattern: #"\bfür\s+(\p{Lu}[\p{L}-]+)((?:\s*(?:,|und|&)\s*\p{Lu}[\p{L}-]+)*)(?=[\s.,!?]|$)"#) {
+            // Every "für …"; only the ones that are people leave the title (back to front, so ranges stay valid).
+            var found: [[String]] = []
+            for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+                guard let whole = Range(m.range, in: text) else { continue }
+                let first = Range(m.range(at: 1), in: text).map { String(text[$0]) } ?? ""
+                let rest = Range(m.range(at: 2), in: text).map { String(text[$0]) } ?? ""
+                let names = ([first] + rest.components(separatedBy: CharacterSet(charactersIn: ",&"))
+                    .flatMap { $0.components(separatedBy: " und ") })
+                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                guard names.allSatisfy({ looksLikePerson($0, known: knownPeople, projects: projects) }) else { continue }
+                text.replaceSubrange(whole, with: " ")
+                found.insert(names, at: 0)
+            }
+            found.joined().forEach(addPerson)
+        }
         for name in knownPeople where !people.contains(name) {
             let first = name.split(separator: " ").first.map(String.init) ?? name
             if take(#"\b"# + NSRegularExpression.escapedPattern(for: first) + #"\b"#) != nil { people.append(name) }
         }
 
         // Time frame
-        var start: Date?, due: Date?
         func date(_ d: String, _ m: String, _ y: String) -> Date? {
             var c = Cal.shared.dateComponents([.year], from: today)
             c.day = Int(d); c.month = Int(m)
@@ -78,9 +146,9 @@ public enum TypedTaskParser {
             return Cal.add(days: diff + (next ? 7 : 0), to: today)
         }
         let wd = weekdays.map(\.0).joined(separator: "|")
-        if let g = take(#"\b(?:vom\s+|von\s+|ab\s+)?(\d{1,2})\.(\d{1,2})\.(\d{2,4})?\s*(?:-|–|bis)\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})?"#) {
+        if due == nil, let g = take(#"\b(?:vom\s+|von\s+|ab\s+)?(\d{1,2})\.(\d{1,2})\.(\d{2,4})?\s*(?:-|–|bis)\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})?"#) {
             start = date(g[1], g[2], g[3]); due = date(g[4], g[5], g[6])
-        } else if let g = take(#"\b(?:bis|zum|am|ab|spätestens)?\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})?"#) {
+        } else if due == nil, let g = take(#"\b(?:bis|zum|am|ab|spätestens)?\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})?"#) {
             let d = date(g[1], g[2], g[3])
             if g[0].lowercased().contains("ab") { start = d } else { due = d }
         }

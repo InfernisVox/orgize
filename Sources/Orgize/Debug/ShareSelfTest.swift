@@ -18,6 +18,7 @@ enum ShareSelfTest {
             await share.start(recipe: recipe, servings: recipe.servings)
             print("STATUS \(share.status)")
             print("LINK \(share.link?.absoluteString ?? "-")")
+            print("PIN \(share.pin ?? "-")")
             fflush(stdout)
             guard share.status == .live else { exit(2) }
             let wait = Double(ProcessInfo.processInfo.environment["SELFTEST_WAIT"] ?? "12") ?? 12

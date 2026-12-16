@@ -55,6 +55,14 @@ struct CookShareTests {
         #expect(link.fragment == jsKey)
     }
 
+    @Test func testPasswords() {
+        let pins = (0..<200).map { _ in CookShareCrypto.newPIN() }
+        #expect(pins.allSatisfy { $0.count == 6 && $0.allSatisfy(\.isNumber) })
+        #expect(Set(pins).count > 190)
+        #expect(CookShareCrypto.formatPIN("482913") == "482 913")
+        #expect(CookShareCrypto.formatPIN("007") == "007")
+    }
+
     @Test func testServerAddressRules() {
         let n = ShareSettings.normalizedServer
         #expect(n("https://orgize-share.vercel.app/")?.absoluteString == "https://orgize-share.vercel.app")

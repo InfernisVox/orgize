@@ -150,6 +150,19 @@ public enum CookShareCrypto {
     /// Secret that lets only this Orgize start and end sessions on the relay.
     public static func newOwnerSecret() -> String { Base64URL.encode(random(32)) }
 
+    /// 6-digit password (uniform, from the system CSPRNG) that friends need to join; valid 30 minutes.
+    public static func newPIN() -> String {
+        var g = SystemRandomNumberGenerator()
+        return String(format: "%06d", Int.random(in: 0..<1_000_000, using: &g))
+    }
+
+    /// "482913" → "482 913"
+    public static func formatPIN(_ pin: String) -> String {
+        pin.count == 6 ? "\(pin.prefix(3)) \(pin.suffix(3))" : pin
+    }
+
+    public static let pinLifetime: TimeInterval = 30 * 60
+
     public static func isSessionID(_ s: String) -> Bool {
         s.count == 22 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
     }

@@ -72,16 +72,13 @@ enum ShareHTTP {
 
     static func renewOwnerSecret() { Keychain.set(CookShareCrypto.newOwnerSecret(), for: "share_secret", service: Keychain.shareService) }
 
-    /// Checks address, storage and secret without creating anything (a create with an invalid payload is
-    /// refused with 400 only after the secret was accepted).
+    /// Checks address, storage and secret without creating anything: reading an unknown session as owner
+    /// answers 200 only when the secret is accepted (401 otherwise, 503 without secret, 500 without storage).
     static func check(server: URL) async -> Result<Void, Error> {
         do {
             let probe = CookShareCrypto.newSessionID()
-            let (_, s1) = try await send(try request(server, "/api/session?id=\(probe)"), server: server)
-            guard s1 == 200 else { throw Failure.status(s1) }
-            let (_, s2) = try await send(try request(server, "/api/session", method: "POST",
-                                                     json: ["id": probe, "blob": "x", "create": true], secret: ownerSecret), server: server)
-            guard s2 == 400 else { throw Failure.status(s2) }
+            let (_, code) = try await send(try request(server, "/api/session?id=\(probe)", secret: ownerSecret), server: server)
+            guard code == 200 else { throw Failure.status(code) }
             return .success(())
         } catch { return .failure(error) }
     }
@@ -97,6 +94,10 @@ final class CookShareSession {
     private(set) var link: URL?
     private(set) var people: [String] = []
     private(set) var startedAt: Date?
+    /// The 6-digit password friends need to join, and until when it works.
+    private(set) var pin: String?
+    private(set) var pinExpires: Date?
+    var pinValid: Bool { pinExpires.map { $0 > Date() } ?? false }
     /// Servings changed by a friend; the cook view follows `servingsVersion`.
     private(set) var remoteServings: Int?
     private(set) var servingsVersion = 0
@@ -124,9 +125,12 @@ final class CookShareSession {
         do {
             let key = try CookShareCrypto.key(keyText)
             let blob = try CookShareCrypto.seal(.recipe(SharedRecipe(recipe), done: recipe.steps.map(\.done), by: myName), key: key)
+            let pin = CookShareCrypto.newPIN()
             let (_, code) = try await ShareHTTP.send(try ShareHTTP.request(server, "/api/session", method: "POST",
-                json: ["id": id, "blob": blob, "create": true], secret: ShareHTTP.ownerSecret), server: server)
+                json: ["id": id, "blob": blob, "pin": pin, "create": true], secret: ShareHTTP.ownerSecret), server: server)
             guard code == 201 else { throw ShareHTTP.Failure.status(code) }
+            self.pin = pin
+            pinExpires = Date().addingTimeInterval(CookShareCrypto.pinLifetime)
             self.server = server; self.id = id; self.key = key
             ownBlobs.insert(blob)
             link = CookShareCrypto.link(server: server, id: id, key: keyText)
@@ -139,6 +143,27 @@ final class CookShareSession {
             status = .failed(error.localizedDescription)
             recipeID = nil
         }
+    }
+
+    /// A fresh 30-minute password for latecomers (also unlocks after too many wrong tries).
+    func renewPIN() async {
+        guard isRunning, let server else { return }
+        let pin = CookShareCrypto.newPIN()
+        guard let r = try? ShareHTTP.request(server, "/api/session", method: "POST",
+                                             json: ["id": id, "pin": pin, "renewPin": true], secret: ShareHTTP.ownerSecret),
+              let (_, code) = try? await ShareHTTP.send(r, server: server) else { return }
+        if code == 200 {
+            self.pin = pin
+            pinExpires = Date().addingTimeInterval(CookShareCrypto.pinLifetime)
+        } else if code == 404 {
+            reset(.ended)
+        }
+    }
+
+    func copyPIN() {
+        guard let pin else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(pin, forType: .string)
     }
 
     func copyLink() {
@@ -168,6 +193,8 @@ final class CookShareSession {
     /// Previews only (--render-previews): show a state without any network.
     func previewSet(_ status: Status, recipeID: UUID?, people: [String] = []) {
         self.status = status; self.recipeID = recipeID; self.people = people
+        pin = status == .live ? "482913" : nil
+        pinExpires = status == .live ? Date().addingTimeInterval(27 * 60 + 20) : nil
     }
 
     // MARK: - private
@@ -175,13 +202,14 @@ final class CookShareSession {
     private var myName: String { store.data.share.displayName.trimmingCharacters(in: .whitespaces) }
 
     private func reset(_ s: Status) {
-        status = s; key = nil; id = ""; server = nil; link = nil; recipeID = nil; startedAt = nil
+        status = s; key = nil; id = ""; server = nil; link = nil; recipeID = nil; startedAt = nil; pin = nil; pinExpires = nil
         ownBlobs = []; people = []
     }
 
     private func send(_ event: CookEvent) {
         guard isRunning, let server, let key, let blob = try? CookShareCrypto.seal(event, key: key),
-              let r = try? ShareHTTP.request(server, "/api/session", method: "POST", json: ["id": id, "blob": blob]) else { return }
+              let r = try? ShareHTTP.request(server, "/api/session", method: "POST", json: ["id": id, "blob": blob],
+                                             secret: ShareHTTP.ownerSecret) else { return }
         ownBlobs.insert(blob)
         Task {
             let result = try? await ShareHTTP.send(r, server: server)
@@ -214,7 +242,7 @@ final class CookShareSession {
 
     /// Reads one stream window (the server closes it after ~25 s). Returns true when the session is gone.
     private func streamOnce(server: URL) async throws -> Bool {
-        let r = try ShareHTTP.request(server, "/api/stream?id=\(id)&from=\(next)")
+        let r = try ShareHTTP.request(server, "/api/stream?id=\(id)&from=\(next)", secret: ShareHTTP.ownerSecret)
         let (bytes, response) = try await ShareHTTP.session.bytes(for: r)
         guard let http = response as? HTTPURLResponse, ShareSettings.allows(http.url, server: server) else { throw ShareHTTP.Failure.blocked }
         guard http.statusCode == 200 else { throw ShareHTTP.Failure.status(http.statusCode) }

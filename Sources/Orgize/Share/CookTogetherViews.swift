@@ -11,15 +11,21 @@ struct CookTogetherBar: View {
 
     var body: some View {
         let configured = store.data.share.server != nil
-        HStack(alignment: .center, spacing: Theme.m) {
-            icon
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.ui(14, .medium))
-                Text(detail(configured: configured)).font(.ui(13)).foregroundStyle(Theme.mutedText)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Theme.m) {
+            HStack(alignment: .center, spacing: Theme.m) {
+                icon
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.ui(14, .medium))
+                    Text(detail(configured: configured)).font(.ui(13)).foregroundStyle(Theme.mutedText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: Theme.m)
+                controls(configured: configured)
             }
-            Spacer(minLength: Theme.m)
-            controls(configured: configured)
+            if sharingHere, let pin = share.pin {
+                Rectangle().fill(Theme.green.opacity(0.25)).frame(height: 1)
+                pinRow(pin)
+            }
         }
         .padding(.horizontal, Theme.l).padding(.vertical, Theme.m)
         .background(RoundedRectangle(cornerRadius: Theme.controlRadius + 2).fill(sharingHere ? Theme.green.opacity(0.07) : Theme.fill.opacity(0.5)))
@@ -64,7 +70,7 @@ struct CookTogetherBar: View {
         if case .failed(let msg) = share.status { return msg }
         if share.status == .ended { return "Der Link funktioniert nicht mehr." }
         if !configured { return "Einmal einrichten, dann bekommen Freunde einen Link und haken im Browser mit." }
-        return "Link für Freunde: Sie sehen Zutaten und Schritte und haken live mit. Ende-zu-Ende verschlüsselt, 24 Stunden gültig."
+        return "Link und 6-stelliges Passwort für Freunde: Sie sehen Zutaten und Schritte und haken live mit. Ende-zu-Ende verschlüsselt."
     }
 
     @ViewBuilder private func controls(configured: Bool) -> some View {
@@ -91,6 +97,56 @@ struct CookTogetherBar: View {
             }
         }
         .fixedSize()
+    }
+
+    /// The password friends type in after opening the link, with how long it still works.
+    private func pinRow(_ pin: String) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let left = max(0, (share.pinExpires ?? ctx.date).timeIntervalSince(ctx.date))
+            HStack(alignment: .center, spacing: Theme.m) {
+                Image(systemName: "key.fill").font(.system(size: 13)).foregroundStyle(left > 0 ? Theme.green : Theme.mutedText)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(CookShareCrypto.formatPIN(pin))
+                        .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                        .tracking(1.5)
+                        .foregroundStyle(left > 0 ? Theme.foreground : Theme.mutedText)
+                        .strikethrough(left == 0)
+                        .textSelection(.enabled)
+                    Text(left > 0
+                         ? "Passwort zum Öffnen · gilt noch \(Self.remaining(left)). Am besten getrennt vom Link sagen."
+                         : "Passwort abgelaufen. Wer schon drin ist, bleibt dabei. Für Nachzügler ein neues erstellen.")
+                        .font(.ui(12)).foregroundStyle(Theme.mutedText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: Theme.m)
+                HStack(spacing: Theme.s) {
+                    if left > 0 {
+                        Button { share.copyPIN(); flashPIN() } label: { Text(pinCopied ? "Kopiert" : "Kopieren") }
+                            .buttonStyle(OutlineButtonStyle())
+                    }
+                    if left > 0 {
+                        Button { Task { await share.renewPIN() } } label: { Label("Neues Passwort", systemImage: "arrow.clockwise") }
+                            .buttonStyle(OutlineButtonStyle())
+                    } else {
+                        Button { Task { await share.renewPIN() } } label: { Label("Neues Passwort", systemImage: "arrow.clockwise") }
+                            .buttonStyle(PrimaryButtonStyle())
+                    }
+                }
+                .fixedSize()
+            }
+        }
+    }
+
+    static func remaining(_ seconds: TimeInterval) -> String {
+        let s = Int(seconds.rounded(.up))
+        return s >= 60 ? "\(Int((Double(s) / 60).rounded(.up))) min" : "\(s) s"
+    }
+
+    @ViewState private var pinCopied = false
+    private func flashPIN() {
+        pinCopied = true
+        Task { try? await Task.sleep(for: .seconds(3)); pinCopied = false }
     }
 
     private func flashCopied() {
@@ -173,6 +229,8 @@ struct CookShareSettings: View {
             SettingsCard(title: "Datenschutz") {
                 point("lock", "Ende-zu-Ende verschlüsselt",
                       "Rezept und Haken werden auf deinem Mac bzw. im Browser mit AES-256-GCM verschlüsselt. Der Schlüssel steht nur im Link hinter dem #, den Browser nie an Server schicken.")
+                point("key", "Zusätzlich ein Passwort",
+                      "Jede Sitzung bekommt ein zufälliges 6-stelliges Passwort, das 30 Minuten gilt. Ohne es liefert der Server nichts aus, auch nicht verschlüsselt. Nach 10 falschen Versuchen ist es gesperrt; „Neues Passwort“ lässt Nachzügler rein.")
                 point("server.rack", "Der Server sieht nur Datensalat",
                       "Vercel und Upstash speichern verschlüsselte Einträge und Zeitstempel und sehen wie jeder Webserver die IP-Adressen. Nach 24 Stunden oder „Beenden“ wird alles gelöscht.")
                 point("square.and.arrow.up", "Nur was zum Kochen nötig ist",

@@ -560,25 +560,56 @@ struct SettingRow<Control: View>: View {
 }
 
 /// Titled card for a group of settings rows, separated by hairlines.
+/// A settings box. Click its title to fold it away (remembered per box), e.g. once a setup is done.
 struct SettingsCard<Content: View>: View {
     let title: String
     var subtitle: String? = nil
     @ViewBuilder var content: () -> Content
+    @AppStorage private var collapsed: Bool
+    @ViewState private var hover = false
+
+    init(title: String, subtitle: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.subtitle = subtitle
+        self.content = content
+        _collapsed = AppStorage(wrappedValue: false, "settings.collapsed." + title)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(Typo.headline)
-                if let subtitle { Text(subtitle).font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true) }
-            }
-            .padding(.bottom, Theme.s)
-            Divider().overlay(Theme.border)
-            Group(subviews: content()) { subs in
-                ForEach(subs.indices, id: \.self) { i in
-                    subs[i]
-                    if i < subs.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) }
+            Button { withAnimation(Theme.snappy) { collapsed.toggle() } } label: {
+                HStack(alignment: .top, spacing: Theme.s) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(Typo.headline)
+                        if let subtitle, !collapsed {
+                            Text(subtitle).font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: Theme.s)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .rotationEffect(.degrees(collapsed ? -90 : 0))
+                        .foregroundStyle(Theme.mutedText.opacity(hover || collapsed ? 1 : 0.45))
+                        .padding(.top, 4)
                 }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hover = $0 }
+            .help(collapsed ? "Aufklappen" : "Einklappen")
+            .padding(.bottom, collapsed ? 0 : Theme.s)
+            if !collapsed {
+                Divider().overlay(Theme.border)
+                Group(subviews: content()) { subs in
+                    ForEach(subs.indices, id: \.self) { i in
+                        subs[i]
+                        if i < subs.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) }
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .pageCard()
+        .clipped()
     }
 }

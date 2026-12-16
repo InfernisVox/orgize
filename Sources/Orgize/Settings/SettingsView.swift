@@ -386,6 +386,10 @@ private struct EverywhereSettings: View {
                 }
             }
             SettingsCard(title: "Spotlight") {
+                SettingRow(title: "⌘ Leertaste → „org“ → Tab → Aufgabe → ↩",
+                           detail: "Der schnellste Weg: Aufgabe mit Termin, ! Priorität und @Person tippen, Return. Tipp: In Spotlight lässt sich „org – Aufgabe“ auch ein Kurzbefehl (Quick Key) geben.") {
+                    Image(systemName: "bolt").foregroundStyle(Theme.mutedText)
+                }
                 SettingRow(title: "⌘ Leertaste → „Zu Orgize hinzufügen“",
                            detail: "Text eingeben: Er landet in der Notiz „Eingang“, Aufgaben darin werden als Knoten vorgeschlagen.") {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.mutedText)

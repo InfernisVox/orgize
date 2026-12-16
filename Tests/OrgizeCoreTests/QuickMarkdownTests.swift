@@ -23,3 +23,19 @@ struct QuickMarkdownTests {
         #expect(QuickMarkdown.apply(old: "• a", new: "• ") == "• ")
     }
 }
+
+struct NutritionEstimateTests {
+    @Test func unitsInNamesAndEnglish() throws {
+        let liqueur = [RecipeIngredient(text: "", amount: 2, unit: nil, name: "Liter Apfelsaft"),
+                       RecipeIngredient(text: "", amount: 180, unit: "g", name: "brauner Zucker"),
+                       RecipeIngredient(text: "", amount: 750, unit: "ml", name: "brauner Rum"),
+                       RecipeIngredient(text: "", amount: 3, unit: nil, name: "Stange Zimt")]
+        let m = try #require(RecipeParser.estimateMacros(liqueur, servings: 4))
+        #expect(m.kcal > 500 && m.kcal < 900)
+        let thai = [RecipeIngredient(text: "", amount: 2, unit: nil, name: "tbsp oil"),
+                    RecipeIngredient(text: "", amount: 365, unit: "g", name: "ground pork"),
+                    RecipeIngredient(text: "", amount: 2, unit: nil, name: "eggs")]
+        let t = try #require(RecipeParser.estimateMacros(thai, servings: 2))
+        #expect(t.kcal > 500 && t.protein > 30)
+    }
+}

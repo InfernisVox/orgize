@@ -84,7 +84,9 @@ final class AppStore {
     var recipeSearch = ""
     var recipeFilter: RecipeFilter = .all
     /// Ingredient names the recipe grid is filtered by (all must be in a recipe).
-    var recipeIngredients: Set<String> = []
+    /// Recipe filters on the recipe page (nil = no limit).
+    var recipeMaxKcal: Int?
+    var recipeMaxMinutes: Int?
     var settingsTab: SettingsTab = .calendar
     /// First day of the week shown in "Kalender".
     var calendarWeek: Date = Cal.week(containing: Date()).start

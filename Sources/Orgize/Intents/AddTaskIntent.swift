@@ -95,3 +95,28 @@ enum VoiceTaskAI {
         return "Angelegt: " + parts.joined(separator: " ")
     }
 }
+
+/// Fastest way in: ⌘Space, type "org", Tab, type the task, Return. Same parsing as dictation
+/// (dates, priority, people, project), without the on-device model so it is instant.
+struct QuickTaskIntent: AppIntent {
+    static let title: LocalizedStringResource = "org – Aufgabe"
+    static let description = IntentDescription("Schnell eine Aufgabe in Orgize anlegen: „org“, Tab, Text, Return.")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "Aufgabe")
+    var text: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let data = AppDelegate.store?.data ?? DataFile.load() ?? AppData()
+        let v = VoiceTaskParser.parse(text, knownPeople: data.people.map(\.name), projects: data.projects.map(\.name))
+        if let store = AppDelegate.store {
+            _ = store.addVoiceTask(v)
+        } else {
+            var d = data
+            _ = d.insert(v, projectID: nil, at: Point(x: 80, y: (d.tasks.map(\.position.y).max() ?? 0) + 320))
+            try? DataFile.save(d)
+        }
+        return .result(dialog: IntentDialog(stringLiteral: "✓ \(v.title)"))
+    }
+}

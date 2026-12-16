@@ -77,12 +77,23 @@ task_action = make_action(
     "Diktierte Aufgabe: Orgize nimmt Titel, Termin, Priorität, Personen, Projekt und Subtasks heraus und legt sie an.",
     "Aufgabe", ["orgize", "aufgabe", "task", "todo", "siri", "erinnern"])
 
+quick_action = make_action(
+    "QuickTaskIntent", "6Orgize15QuickTaskIntentV", "org – Aufgabe", "${text}",
+    "Schnell eine Aufgabe in Orgize anlegen: „org“, Tab, Text, Return.",
+    "Aufgabe", ["org", "orgize", "aufgabe", "task", "todo"])
+
 data = {
-    "actions": {"AddToOrgizeIntent": action, "AddTaskIntent": task_action},
+    "actions": {"AddToOrgizeIntent": action, "AddTaskIntent": task_action, "QuickTaskIntent": quick_action},
     "assistantEntities": [],
     "assistantIntentNegativePhrases": [],
     "assistantIntents": [],
     "autoShortcuts": [{
+        "actionIdentifier": "QuickTaskIntent",
+        "availabilityAnnotations": AVAIL,
+        "phraseTemplates": [s("org ${applicationName}"), s("${applicationName} org"), s("Schnell Aufgabe in ${applicationName}")],
+        "shortTitle": s("org"),
+        "systemImageName": "plus.circle",
+    }, {
         "actionIdentifier": "AddTaskIntent",
         "availabilityAnnotations": AVAIL,
         "phraseTemplates": [s("Neue Aufgabe in ${applicationName}"), s("Aufgabe in ${applicationName} anlegen"),

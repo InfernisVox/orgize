@@ -31,6 +31,11 @@ struct ContentView: View {
                         .id(store.section)
                         .transition(.opacity.combined(with: .offset(y: 6)))
                     if store.showQuickAdd {
+                        // A click anywhere outside the field closes it.
+                        Color.black.opacity(0.001)
+                            .contentShape(Rectangle())
+                            .onTapGesture { store.showQuickAdd = false }
+                            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in store.showQuickAdd = false })
                         QuickAddPanel()
                             .padding(.top, Theme.l)
                             .transition(.move(edge: .top).combined(with: .opacity))
@@ -432,6 +437,13 @@ struct QuickAddPanel: View {
         .glassPanel(radius: Theme.cardRadius)
         .shadow(color: .black.opacity(0.12), radius: 20, y: 8)
         .onAppear { focused = true }
+        // Focus went elsewhere (other field, other window, other app): close when nothing was typed.
+        .onChange(of: focused) { _, f in
+            if !f && text.trimmingCharacters(in: .whitespaces).isEmpty { store.showQuickAdd = false }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            if text.trimmingCharacters(in: .whitespaces).isEmpty { store.showQuickAdd = false }
+        }
         .background {
             // ⇧↩ adds as subtask of the selection.
             Button("") { submit(asSubtask: true) }

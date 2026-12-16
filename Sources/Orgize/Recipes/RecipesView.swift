@@ -33,10 +33,8 @@ struct RecipesView: View {
             case .category(let c): r.category == c
             }
             guard f else { return false }
-            if !store.recipeIngredients.isEmpty {
-                let have = Set(r.ingredients.map { RecipesPanel.key($0.name) })
-                guard store.recipeIngredients.isSubset(of: have) else { return false }
-            }
+            if let k = store.recipeMaxKcal { guard let m = r.displayMacros, m.kcal <= Double(k) else { return false } }
+            if let t = store.recipeMaxMinutes { guard let m = r.minutes, m <= t else { return false } }
             return q.isEmpty || r.title.lowercased().contains(q) || r.ingredients.contains { $0.name.lowercased().contains(q) }
         }
     }
@@ -44,7 +42,9 @@ struct RecipesView: View {
     private var grid: some View {
         MaybeScroll(scrolls: scrolls) {
             VStack(alignment: .leading, spacing: Theme.xl) {
-                PageHeader(title: title, subtitle: subtitle)
+                PageHeader(title: title, subtitle: subtitle) {
+                    if !store.data.recipes.isEmpty { RecipeFilterBar() }
+                }
                 if store.data.recipes.isEmpty {
                     InlineImport().frame(maxWidth: 560).padding(.top, Theme.xl).frame(maxWidth: .infinity)
                 } else if filtered.isEmpty {
@@ -78,9 +78,6 @@ struct RecipesView: View {
     private var subtitle: String {
         let n = filtered.count
         let base = n == 1 ? "1 Rezept" : "\(n) Rezepte"
-        if !store.recipeIngredients.isEmpty {
-            return base + " mit " + store.recipeIngredients.sorted().joined(separator: ", ")
-        }
         return n == 1 ? base : base + " · Link einfügen, Orgize macht ein kurzes Rezept daraus"
     }
 }
@@ -130,7 +127,7 @@ struct RecipeCard: View {
                     VStack(alignment: .leading, spacing: Theme.m) {
                         Rectangle().fill(Theme.border).frame(height: 1)
                         IngredientList(recipe: recipe, servings: recipe.servings, compact: true)
-                        if let m = recipe.macros { MacroBars(macros: m) }
+                        if let m = recipe.displayMacros { MacroBars(macros: m) }
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
@@ -232,7 +229,7 @@ struct RecipeMeta: View {
         if compact {
             HStack(spacing: Theme.m) {
                 if let m = recipe.minutes { item("clock", RecipeFormat.duration(m)) }
-                if let k = recipe.macros?.kcal { item("flame", "\(Int(k)) kcal") }
+                if let k = recipe.displayMacros?.kcal { item("flame", "\(Int(k)) kcal") }
                 item("person.2", "\(recipe.servings)")
                 item("list.number", "\(recipe.steps.count)")
             }
@@ -249,7 +246,7 @@ struct RecipeMeta: View {
     private var full: some View {
         HStack(spacing: Theme.s) {
             if let m = recipe.minutes { Badge(text: RecipeFormat.duration(m), systemImage: "clock") }
-            if let k = recipe.macros?.kcal { Badge(text: "\(Int(k)) kcal", systemImage: "flame") }
+            if let k = recipe.displayMacros?.kcal { Badge(text: "\(Int(k)) kcal", systemImage: "flame") }
             Badge(text: "\(servings ?? recipe.servings) Port.", systemImage: "person.2")
             Badge(text: "\(recipe.steps.count) Schritte", systemImage: "list.number")
         }
@@ -328,14 +325,123 @@ struct RecipeDetail: View {
     let recipeID: UUID
     var scrolls = true
     @ViewState private var servings = 0
+    /// The recipe card floats beside the steps: left or right, or minimised to a small pill.
+    @AppStorage("recipe.cardRight") private var cardRight = false
+    @AppStorage("recipe.cardMinimized") private var cardMinimized = false
+    @ViewState private var cardDrag: CGFloat = 0
 
     var body: some View {
         let r = store.recipe(recipeID) ?? Recipe(title: "")
         let servings = self.servings > 0 ? self.servings : r.servings
         let done = r.steps.filter(\.done).count
         HStack(alignment: .top, spacing: 0) {
+            if !cardRight && !cardMinimized { recipeCard(r, servings: servings).transition(.move(edge: .leading).combined(with: .opacity)) }
+            stepsColumn(r, done: done, servings: servings)
+            if cardRight && !cardMinimized { recipeCard(r, servings: servings).transition(.move(edge: .trailing).combined(with: .opacity)) }
+        }
+        .overlay(alignment: cardRight ? .topTrailing : .topLeading) {
+            if cardMinimized { minimizedPill(r).padding(Theme.m).transition(.scale(scale: 0.8).combined(with: .opacity)) }
+        }
+        .animation(Theme.snappy, value: cardRight)
+        .animation(Theme.snappy, value: cardMinimized)
+        .animation(Theme.snappy, value: done)
+        .onAppear { if self.servings == 0 { self.servings = r.servings } }
+        .onChange(of: share.servingsVersion) {
+            if share.isSharing(r.id), let n = share.remoteServings { withAnimation(Theme.snappy) { self.servings = n } }
+        }
+        .onChange(of: servings) { _, n in if share.isSharing(r.id), n > 0 { share.sendServings(n) } }
+    }
+
+    /// Small pill for the minimised recipe card: title, and a click brings the card back.
+    private func minimizedPill(_ r: Recipe) -> some View {
+        Button { cardMinimized = false } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "book.pages").font(.system(size: 12, weight: .medium))
+                Text(r.title).font(.ui(13, .medium)).lineLimit(1).frame(maxWidth: 220)
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.mutedText)
+            }
+            .padding(.horizontal, 12).frame(height: 34)
+            .glassPanel(radius: 17)
+        }
+        .buttonStyle(.plain)
+        .help("Rezept wieder aufklappen")
+    }
+
+    /// The floating recipe card. Drag its top bar sideways to move it to the other side.
+    private func recipeCard(_ r: Recipe, servings: Int) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Text("Rezept").font(.ui(12, .medium)).foregroundStyle(Theme.mutedText)
+                Capsule().fill(Theme.mutedText.opacity(0.35)).frame(width: 30, height: 4).frame(maxWidth: .infinity)
+                Button { cardRight.toggle() } label: {
+                    Image(systemName: cardRight ? "arrow.left.to.line" : "arrow.right.to.line").font(.system(size: 11, weight: .medium))
+                }
+                .buttonStyle(GhostButtonStyle(padding: 5)).foregroundStyle(Theme.mutedText)
+                .help(cardRight ? "Nach links" : "Nach rechts")
+                Button { cardMinimized = true } label: {
+                    Image(systemName: "minus").font(.system(size: 11, weight: .semibold))
+                }
+                .buttonStyle(GhostButtonStyle(padding: 5)).foregroundStyle(Theme.mutedText)
+                .help("Minimieren: mehr Platz für die Schritte")
+            }
+            .padding(.horizontal, Theme.m).padding(.top, Theme.s).padding(.bottom, 2)
+            .contentShape(Rectangle())
+            .pointerStyle(.grabIdle)
+            .gesture(DragGesture(minimumDistance: 4)
+                .onChanged { cardDrag = $0.translation.width }
+                .onEnded { v in
+                    if v.translation.width > 80 { cardRight = true } else if v.translation.width < -80 { cardRight = false }
+                    withAnimation(Theme.snappy) { cardDrag = 0 }
+                })
             MaybeScroll(scrolls: scrolls) {
+                recipeContent(r, servings: servings).padding(.horizontal, Theme.l).padding(.bottom, Theme.l).padding(.top, Theme.s)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.cardColor))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.border))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 14, y: 4)
+        .offset(x: cardDrag * 0.4)
+        .padding(Theme.m)
+        .resizableWidth("recipeCard", default: 400, range: 320...640, edge: cardRight ? .leading : .trailing)
+    }
+
+    @ViewBuilder
+    private func participants(_ r: Recipe) -> some View {
+        if share.isSharing(r.id) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Gerade dabei").font(Typo.headline)
+                    Spacer()
+                    Circle().fill(Theme.green).frame(width: 7, height: 7)
+                    Text("live").font(.ui(12)).foregroundStyle(Theme.mutedText)
+                }
+                HStack(spacing: 8) {
+                    Text("🧑‍🍳").font(.system(size: 18)).frame(width: 30, height: 30).background(Circle().fill(Theme.muted))
+                    Text(store.data.share.displayName.isEmpty ? "Du" : "\(store.data.share.displayName) (du)").font(.ui(13.5))
+                }
+                if share.people.isEmpty {
+                    Text("Sobald jemand beitritt oder etwas abhakt, erscheint er hier.")
+                        .font(.ui(12.5)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(share.people, id: \.self) { name in
+                    HStack(spacing: 8) {
+                        Text(ShareAvatar.emoji(for: name)).font(.system(size: 18)).frame(width: 30, height: 30)
+                            .background(Circle().fill(Theme.muted))
+                        Text(name).font(.ui(13.5))
+                    }
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
+            }
+            .pageCard(padding: Theme.l)
+            .animation(Theme.snappy, value: share.people)
+        }
+    }
+
+    private func recipeContent(_ r: Recipe, servings: Int) -> some View {
                 VStack(alignment: .leading, spacing: Theme.l) {
+                    participants(r)
                     RecipeImage(recipe: r, height: 210)
                     Text(r.title).font(.ui(24, .semibold)).tracking(-0.3).fixedSize(horizontal: false, vertical: true)
                     RecipeMeta(recipe: r, servings: servings)
@@ -364,7 +470,7 @@ struct RecipeDetail: View {
                         IngredientList(recipe: r, servings: servings)
                     }
                     .pageCard(padding: Theme.l)
-                    if let m = r.macros { MacroBars(macros: m).pageCard(padding: Theme.l) }
+                    if let m = r.displayMacros { MacroBars(macros: m).pageCard(padding: Theme.l) }
                     HStack(spacing: Theme.s) {
                         Button { store.addIngredientsToShopping(r, servings: servings) } label: {
                             Label("Auf Einkaufsliste", systemImage: "cart.badge.plus")
@@ -376,12 +482,9 @@ struct RecipeDetail: View {
                         }
                     }
                 }
-                .padding(Theme.xl)
-            }
-            .frame(width: 400)
-            .background(Theme.sidebar)
-            .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
+    }
 
+    private func stepsColumn(_ r: Recipe, done: Int, servings: Int) -> some View {
             MaybeScroll(scrolls: scrolls) {
                 VStack(alignment: .leading, spacing: Theme.l) {
                     HStack(alignment: .firstTextBaseline) {
@@ -429,15 +532,8 @@ struct RecipeDetail: View {
                 }
                 .frame(maxWidth: 720, alignment: .leading)
                 .padding(Theme.page)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: cardMinimized ? .center : .leading)
             }
-        }
-        .animation(Theme.snappy, value: done)
-        .onAppear { if self.servings == 0 { self.servings = r.servings } }
-        .onChange(of: share.servingsVersion) {
-            if share.isSharing(r.id), let n = share.remoteServings { withAnimation(Theme.snappy) { self.servings = n } }
-        }
-        .onChange(of: servings) { _, n in if share.isSharing(r.id), n > 0 { share.sendServings(n) } }
     }
 
     private func stepper(_ servings: Int) -> some View {
@@ -647,5 +743,40 @@ struct CategoryMenu: View {
             Divider()
             Button("Ohne Kategorie") { store.updateRecipe(recipe.id) { $0.category = nil } }
         }
+    }
+}
+
+/// Filters on the recipe page: calories per serving and total time.
+struct RecipeFilterBar: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        HStack(spacing: Theme.s) {
+            menu("flame", store.recipeMaxKcal.map { "bis \($0) kcal" } ?? "Kalorien",
+                 active: store.recipeMaxKcal != nil,
+                 options: [300, 400, 500, 600, 800].map { ($0, "bis \($0) kcal pro Portion") }) { store.recipeMaxKcal = $0 }
+            menu("timer", store.recipeMaxMinutes.map { "bis \($0) Min." } ?? "Kochzeit",
+                 active: store.recipeMaxMinutes != nil,
+                 options: [15, 20, 30, 45, 60, 90].map { ($0, "bis \($0) Minuten") }) { store.recipeMaxMinutes = $0 }
+            if store.recipeMaxKcal != nil || store.recipeMaxMinutes != nil {
+                Button("Zurücksetzen") { withAnimation(Theme.snappy) { store.recipeMaxKcal = nil; store.recipeMaxMinutes = nil } }
+                    .buttonStyle(GhostButtonStyle()).foregroundStyle(Theme.mutedText)
+            }
+        }
+    }
+
+    private func menu(_ symbol: String, _ label: String, active: Bool, options: [(Int, String)],
+                      set: @escaping (Int?) -> Void) -> some View {
+        Menu {
+            Button("Alle") { withAnimation(Theme.snappy) { set(nil) } }
+            Divider()
+            ForEach(options, id: \.0) { v, text in Button(text) { withAnimation(Theme.snappy) { set(v) } } }
+        } label: {
+            Label(label, systemImage: symbol)
+        }
+        .menuStyle(.button).menuIndicator(.visible)
+        .buttonStyle(OutlineButtonStyle())
+        .tint(active ? Theme.accent : nil)
+        .fixedSize()
     }
 }

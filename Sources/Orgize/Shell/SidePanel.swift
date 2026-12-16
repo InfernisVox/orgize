@@ -351,37 +351,6 @@ struct RecipesPanel: View {
                             }
                         }
                     }
-                    let ingredients = RecipesPanel.commonIngredients(all)
-                    if !ingredients.isEmpty {
-                        HStack {
-                            SectionLabel("Zutaten")
-                            Spacer()
-                            if !store.recipeIngredients.isEmpty {
-                                Button("Zurücksetzen") { withAnimation(Theme.snappy) { store.recipeIngredients = [] } }
-                                    .buttonStyle(.plain).font(.ui(11)).foregroundStyle(Theme.mutedText)
-                            }
-                        }
-                        .padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)
-                        FlowLayout(spacing: 5) {
-                            ForEach(ingredients, id: \.self) { name in
-                                let on = store.recipeIngredients.contains(name)
-                                Button {
-                                    withAnimation(Theme.snappy) {
-                                        if on { store.recipeIngredients.remove(name) } else { store.recipeIngredients.insert(name) }
-                                        store.openRecipeID = nil
-                                    }
-                                } label: {
-                                    Text(name).font(.ui(12, on ? .medium : .regular))
-                                        .padding(.horizontal, 8).frame(height: 24)
-                                        .foregroundStyle(on ? Color.white : Theme.foreground.opacity(0.85))
-                                        .background(Capsule().fill(on ? Theme.accent : Theme.muted))
-                                        .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.border))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                    }
                     if !sources.isEmpty {
                         SectionLabel("Quellen").padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)
                         ForEach(sources, id: \.key) { host, n in

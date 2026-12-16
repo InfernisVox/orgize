@@ -262,7 +262,8 @@ public enum RecipeParser {
     struct Nutrient { let keys: [String]; let kcal, p, c, f: Double; var piece: Double = 100 }
 
     /// Per 100 g. `piece` = grams per "Stück".
-    static let table: [Nutrient] = [
+    static let table: [Nutrient] = baseTable + NutritionData.foods
+    static let baseTable: [Nutrient] = [
         Nutrient(keys: ["spaghetti", "nudel", "pasta", "penne", "fusilli", "tagliatelle", "lasagne"], kcal: 355, p: 12, c: 71, f: 1.5),
         Nutrient(keys: ["reis"], kcal: 350, p: 7, c: 78, f: 0.6),
         Nutrient(keys: ["kartoffel"], kcal: 77, p: 2, c: 17, f: 0.1, piece: 150),
@@ -337,14 +338,22 @@ public enum RecipeParser {
         case "zehe", "zehen": return a * 5
         case "scheibe", "scheiben": return a * 30
         case "bund", "handvoll": return a * 40
-        case "", "stück", "stk": return a * n.piece
+        case "oz": return a * 28.35
+        case "lb", "lbs": return a * 453.6
+        case "cup", "cups": return a * (n.kcal > 300 && n.f < 50 ? 130 : 240)
+        case "tbsp", "tablespoon", "tablespoons": return a * 15
+        case "tsp", "teaspoon", "teaspoons": return a * 5
+        case "stick", "sticks": return a * 113
+        case "stange", "stangen", "schote", "schoten": return a * 3
+        case "", "stück", "stk", "clove", "cloves": return a * n.piece
         default: return nil
         }
     }
 
     public static func estimateMacros(_ ingredients: [RecipeIngredient], servings: Int) -> Macros? {
         var kcal = 0.0, p = 0.0, c = 0.0, f = 0.0, matched = 0
-        for i in ingredients {
+        for raw in ingredients {
+            let i = NutritionData.normalized(raw)
             let name = i.name.lowercased()
             let words = Set(name.split(whereSeparator: { !$0.isLetter }).map(String.init))
             // Prefer the most specific (longest) matching key.

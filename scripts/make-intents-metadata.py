@@ -79,7 +79,7 @@ task_action = make_action(
 
 quick_action = make_action(
     "QuickTaskIntent", "6Orgize15QuickTaskIntentV", "org – Aufgabe", "${text}",
-    "Schnell eine Aufgabe in Orgize anlegen: „org“, Tab, Text, Return.",
+    "Aufgabe direkt eintippen: Termin, Wichtigkeit, Personen und Projekt werden herausgelesen.",
     "Aufgabe", ["org", "orgize", "aufgabe", "task", "todo"])
 
 data = {

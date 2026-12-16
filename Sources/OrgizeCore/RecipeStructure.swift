@@ -152,3 +152,56 @@ public enum RecipeStructure {
         return slots
     }
 }
+
+// MARK: Keywords
+
+public extension RecipeStructure {
+    /// Words that carry no instruction ("dann", "vorsichtig", articles …).
+    static let fillerWords: Set<String> = [
+        "dann", "nun", "jetzt", "anschließend", "danach", "zunächst", "zuerst", "zuletzt", "schließlich", "einfach",
+        "etwas", "bitte", "gut", "gründlich", "vorsichtig", "langsam", "ganz", "kurz", "nochmals", "noch", "einmal", "ca", "ca.",
+        "circa", "ungefähr", "etwa", "sie", "du", "man", "ihr", "wir", "es", "die", "der", "das", "den", "dem", "des", "ein",
+        "eine", "einen", "einem", "einer", "eines", "alle", "allen", "alles", "beiseite", "dabei", "dazu", "hierfür", "hierzu",
+        "sowie", "so", "sehr", "leicht", "sorgfältig", "jeweils", "inzwischen", "währenddessen", "mittlerweile", "zum", "zur",
+    ]
+
+    /// A step as short keyword lines: one per sentence or clause, filler and articles removed.
+    /// "Die Butter mit dem Zucker in einer Schüssel cremig aufschlagen. Dann die Eier nach und nach unterrühren."
+    /// → ["Butter mit Zucker in Schüssel cremig aufschlagen", "Eier nach und nach unterrühren"]
+    static func keywords(_ text: String) -> [String] {
+        var t = text.replacingOccurrences(of: #"\([^)]*\)"#, with: "", options: .regularExpression)
+        for sep in [", dann ", ", danach ", ", anschließend ", " und dann ", ", bis ", "; "] {
+            t = t.replacingOccurrences(of: sep, with: sep == ", bis " ? ". Bis " : ". ", options: .caseInsensitive)
+        }
+        let sentences = t.split(whereSeparator: { ".!?".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        var out: [String] = []
+        for s in sentences {
+            // "Heizen Sie den Ofen auf 175 °C vor" → "Ofen auf 175 °C vorheizen" (recipe infinitive style).
+            var parts = s.split(separator: " ").map(String.init)
+            if parts.count > 2, parts[1].lowercased() == "sie" {
+                let verb = parts[0].lowercased()
+                parts.removeFirst(2)
+                let particles: Set<String> = ["vor", "an", "auf", "ab", "aus", "ein", "zu", "mit", "unter", "um", "durch", "weg",
+                                              "hinzu", "dazu", "zurück", "nach", "heraus", "hinein", "unter", "über", "bei", "fest"]
+                if let last = parts.last?.trimmingCharacters(in: CharacterSet(charactersIn: ",")), particles.contains(last.lowercased()) {
+                    parts.removeLast(); parts.append(last.lowercased() + verb)
+                } else { parts.append(verb) }
+            }
+            // Keep "°C", numbers and units; drop filler words.
+            var words: [String] = []
+            for raw in parts {
+                let w = String(raw)
+                let key = w.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ",:"))
+                if fillerWords.contains(key) { continue }
+                words.append(w)
+            }
+            var line = words.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-"))
+            line = line.replacingOccurrences(of: #"\s*,\s*,"#, with: ",", options: .regularExpression)
+            guard line.split(separator: " ").count >= 1, line.count > 2 else { continue }
+            if let f = line.first, f.isLowercase { line = f.uppercased() + line.dropFirst() }
+            out.append(line)
+        }
+        return out.isEmpty ? [text] : out
+    }
+}

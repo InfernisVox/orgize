@@ -109,7 +109,7 @@ enum PreviewRenderer {
             render(HStack(spacing: 0) { VStack(spacing: 0) { CalendarPanel() }.frame(width: 232) }
                 .environment(store).environment(share).environment(sync), size: CGSize(width: 232, height: 760),
                    scheme: scheme, to: dir.appendingPathComponent("calendar-panel-\(suffix).png"))
-            for tab in [SettingsTab.calendar, .phone, .share, .everywhere, .privacy] {
+            for tab in [SettingsTab.calendar, .phone, .share, .everywhere, .privacy] where ProcessInfo.processInfo.environment["ORGIZE_NO_SETTINGS"] == nil {
                 store.settingsTab = tab
                 render(SettingsPage(scrolls: false).environment(store).environment(share).environment(sync).environment(inbox).environment(macCals), size: CGSize(width: 900, height: 1100),
                        scheme: scheme, to: dir.appendingPathComponent("settings-\(tab.rawValue)-\(suffix).png"))
@@ -161,7 +161,7 @@ enum PreviewRenderer {
         islandShot("island-notes-only", expanded: true, atNotch: false) { $0.showTasks = false; $0.width = 460; $0.height = 200; $0.topOffset = 0.6 }
         store.updateIsland { $0 = IslandSettings() }
         if let r = store.data.recipes.first(where: { $0.steps.count > 2 }) {
-            render(RecipeTimelineView(recipe: r).padding(20).environment(store), size: CGSize(width: 800, height: 230),
+            render(RecipeTimelineView(recipe: r).padding(20).environment(store), size: CGSize(width: 900, height: 470),
                    scheme: .light, to: dir.appendingPathComponent("recipe-timeline.png"))
         }
         exit(0)

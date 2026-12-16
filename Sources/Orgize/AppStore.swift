@@ -445,6 +445,11 @@ final class AppStore {
     /// Links steps to ingredients etc. for recipes imported before that existed (once).
     func structureRecipes() {
         var any = false
+        // German recipes: metric units right away (translated ones get it during translation).
+        for i in data.recipes.indices where data.recipes[i].metric == nil && data.recipes[i].translatedFrom == nil
+            && (!data.translateRecipes || RecipeTranslator.foreignLanguage(data.recipes[i]) == nil) {
+            data.recipes[i] = RecipeMetric.apply(data.recipes[i]); data.recipes[i].structured = nil; any = true
+        }
         for i in data.recipes.indices where data.recipes[i].structured != true {
             data.recipes[i] = RecipeStructure.apply(data.recipes[i]); any = true
         }

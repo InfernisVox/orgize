@@ -2,10 +2,15 @@ import AppKit
 import SwiftUI
 import OrgizeCore
 
-/// The cooking process drawn as a time line: one lane for what you do, one for what runs by itself
-/// (oven, fridge, resting); arrows show which step waits for which.
+/// The cooking process as a time line: one row per step with what you need and what you do on the left,
+/// the bar on the right at its time. Solid bars need you, dashed bars run by themselves (oven, fridge);
+/// curves show which step waits for which.
 struct RecipeTimelineView: View {
     let recipe: Recipe
+    var onClose: (() -> Void)? = nil
+
+    private let rowH: CGFloat = 60
+    private let labelW: CGFloat = 300
 
     var body: some View {
         let slots = RecipeStructure.timeline(recipe)
@@ -13,65 +18,97 @@ struct RecipeTimelineView: View {
         VStack(alignment: .leading, spacing: Theme.m) {
             HStack {
                 Text("Ablauf").font(Typo.headline)
-                Spacer()
                 Text("etwa \(RecipeFormat.duration(total))").font(.ui(13)).foregroundStyle(Theme.mutedText)
+                Spacer()
+                HStack(spacing: 10) {
+                    legend(passive: false, "du")
+                    legend(passive: true, "läuft nebenbei")
+                }
+                if let onClose {
+                    Button(action: onClose) { Image(systemName: "xmark") }
+                        .buttonStyle(GhostButtonStyle(padding: 5)).help("Zeitstrahl ausblenden")
+                }
             }
             GeometryReader { g in
-                let labelW: CGFloat = 92
-                let w = g.size.width - labelW
-                let x = { (m: Int) in labelW + w * CGFloat(m) / CGFloat(total) }
-                let laneY: (Bool) -> CGFloat = { $0 ? 74 : 22 }
+                let w = max(g.size.width - labelW - 12, 40)
+                let x = { (m: Int) in labelW + 12 + w * CGFloat(m) / CGFloat(total) }
+                let y = { (i: Int) in CGFloat(i) * rowH }
                 ZStack(alignment: .topLeading) {
-                    // Lanes
-                    ForEach([false, true], id: \.self) { passive in
-                        Text(passive ? "läuft nebenbei" : "du").font(.ui(11.5)).foregroundStyle(Theme.mutedText)
-                            .frame(width: labelW - 8, alignment: .leading)
-                            .offset(y: laneY(passive) + 5)
-                        Rectangle().fill(Theme.border).frame(width: w, height: 1).offset(x: labelW, y: laneY(passive) + 30)
+                    // Minute grid
+                    ForEach(ticks(total), id: \.self) { m in
+                        Rectangle().fill(Theme.border.opacity(0.6)).frame(width: 1, height: CGFloat(slots.count) * rowH)
+                            .offset(x: x(m))
+                        Text(m == 0 ? "0" : "\(m)′").font(.ui(10)).foregroundStyle(Theme.mutedText.opacity(0.8))
+                            .offset(x: x(m) - 4, y: CGFloat(slots.count) * rowH + 4)
+                    }
+                    // Rows: number, ingredients, keywords
+                    ForEach(slots, id: \.step) { s in
+                        let step = recipe.steps[s.step]
+                        let ings = (step.ingredientIDs ?? []).compactMap { id in recipe.ingredients.first { $0.id == id } }
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("\(s.step + 1)").font(.ui(12, .semibold)).monospacedDigit()
+                                .foregroundStyle(Theme.mutedText).frame(width: 18, alignment: .trailing)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(RecipeStructure.keywords(step.text).first ?? step.text)
+                                    .font(.ui(12.5, .medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                                if !ings.isEmpty {
+                                    Text(ings.map { $0.name }.joined(separator: ", "))
+                                        .font(.ui(11.5)).foregroundStyle(Theme.mutedText).lineLimit(1)
+                                }
+                            }
+                        }
+                        .frame(width: labelW, height: rowH, alignment: .leading)
+                        .opacity(step.done ? 0.5 : 1)
+                        .help(step.text)
+                        .offset(y: y(s.step))
+                        if s.step > 0 { Rectangle().fill(Theme.border.opacity(0.5)).frame(width: g.size.width, height: 1).offset(y: y(s.step)) }
                     }
                     // Dependencies
                     Canvas { ctx, _ in
                         for s in slots {
                             for a in s.after {
                                 let p = slots[a]
-                                let from = CGPoint(x: x(p.start + p.minutes), y: laneY(p.passive) + 13)
-                                let to = CGPoint(x: x(s.start), y: laneY(s.passive) + 13)
-                                guard p.passive != s.passive || from.x < to.x - 1 else { continue }
+                                let from = CGPoint(x: x(p.start + p.minutes), y: y(p.step) + rowH / 2)
+                                let to = CGPoint(x: x(s.start), y: y(s.step) + rowH / 2)
+                                if to.x < from.x - 1 { continue }   // runs in parallel, no waiting
                                 var path = Path()
                                 path.move(to: from)
-                                path.addCurve(to: to, control1: CGPoint(x: from.x + 18, y: from.y), control2: CGPoint(x: to.x - 18, y: to.y))
-                                ctx.stroke(path, with: .color(Theme.mutedText.opacity(0.5)), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+                                path.addCurve(to: to, control1: CGPoint(x: from.x + 14, y: from.y), control2: CGPoint(x: to.x - 14, y: to.y))
+                                ctx.stroke(path, with: .color(Theme.mutedText.opacity(0.45)), style: StrokeStyle(lineWidth: 1.1, dash: [3, 3]))
                             }
                         }
                     }
-                    // Steps
+                    .allowsHitTesting(false)
+                    // Bars
                     ForEach(slots, id: \.step) { s in
                         let done = recipe.steps[s.step].done
-                        let bw = max(x(s.start + s.minutes) - x(s.start) - 2, 22)
-                        HStack(spacing: 4) {
-                            Text("\(s.step + 1)").font(.ui(11.5, .semibold)).monospacedDigit()
-                            if bw > 60 { Text(RecipeFormat.duration(s.minutes)).font(.ui(11)).opacity(0.85).lineLimit(1) }
-                        }
-                        .foregroundStyle(s.passive ? Theme.foreground : .white)
-                        .padding(.horizontal, 6)
-                        .frame(width: bw, height: 26, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(s.passive ? Theme.accent.opacity(0.18) : Theme.accent.opacity(done ? 0.4 : 0.9)))
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(Theme.accent.opacity(s.passive ? 0.6 : 0), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                        .help("\(s.step + 1). \(recipe.steps[s.step].text)")
-                        .offset(x: x(s.start), y: laneY(s.passive))
-                    }
-                    // Minute ticks
-                    ForEach(ticks(total), id: \.self) { m in
-                        Text(m == 0 ? "0" : "\(m)′").font(.ui(10)).foregroundStyle(Theme.mutedText.opacity(0.8))
-                            .offset(x: x(m) - 4, y: 112)
+                        let bw = max(x(s.start + s.minutes) - x(s.start) - 2, 18)
+                        Text(bw > 52 ? RecipeFormat.duration(s.minutes) : "")
+                            .font(.ui(11, .medium)).lineLimit(1)
+                            .foregroundStyle(s.passive ? Theme.foreground : .white)
+                            .padding(.horizontal, 6)
+                            .frame(width: bw, height: 24, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(s.passive ? Theme.accent.opacity(0.16) : Theme.accent.opacity(done ? 0.4 : 0.9)))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(Theme.accent.opacity(s.passive ? 0.65 : 0), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                            .help("\(s.step + 1). \(recipe.steps[s.step].text)")
+                            .offset(x: x(s.start), y: y(s.step) + (rowH - 24) / 2)
                     }
                 }
             }
-            .frame(height: 128)
-            Text("Dauer aus den Schritten gelesen, sonst geschätzt. Gestrichelt: wartet auf den vorigen Schritt.")
+            .frame(height: CGFloat(slots.count) * rowH + 20)
+            Text("Dauer aus den Schritten gelesen, sonst geschätzt. Gestrichelte Linien: wartet auf den Schritt davor.")
                 .font(.ui(11.5)).foregroundStyle(Theme.mutedText)
+        }
+    }
+
+    private func legend(passive: Bool, _ text: String) -> some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 3).fill(passive ? Theme.accent.opacity(0.16) : Theme.accent.opacity(0.9))
+                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.accent.opacity(passive ? 0.65 : 0), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                .frame(width: 14, height: 9)
+            Text(text).font(.ui(11.5)).foregroundStyle(Theme.mutedText)
         }
     }
 

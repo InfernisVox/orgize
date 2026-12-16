@@ -92,7 +92,8 @@ public enum RecipeParser {
     static func yield(_ any: Any?) -> Int? {
         if let i = any as? Int { return max(1, i) }
         if let d = any as? Double { return max(1, Int(d)) }
-        if let s = any as? String { return Int(s.filter(\.isNumber).prefix(3)).map { max(1, $0) } }
+        // "3-4 Portionen" → 3 (the first number, not "34").
+        if let s = any as? String, let r = s.range(of: #"\d+"#, options: .regularExpression) { return Int(s[r]).map { max(1, min($0, 99)) } }
         if let a = any as? [Any] { return a.lazy.compactMap(yield).first }
         return nil
     }
@@ -283,7 +284,10 @@ public enum RecipeParser {
         Nutrient(keys: ["hackfleisch", "hack"], kcal: 250, p: 20, c: 0, f: 19),
         Nutrient(keys: ["hähnchen", "hühnchen", "huhn", "pute", "geflügel"], kcal: 165, p: 31, c: 0, f: 3.6, piece: 150),
         Nutrient(keys: ["rind", "steak"], kcal: 200, p: 26, c: 0, f: 10),
-        Nutrient(keys: ["schwein"], kcal: 240, p: 25, c: 0, f: 15),
+        Nutrient(keys: ["schweinebauch", "pork belly", "bauchfleisch"], kcal: 520, p: 9, c: 0, f: 53),
+        Nutrient(keys: ["schweineschulter", "schweinenacken", "pork shoulder", "pork butt"], kcal: 260, p: 17, c: 0, f: 21),
+        Nutrient(keys: ["schwein", "schweine"], kcal: 240, p: 25, c: 0, f: 15),
+        Nutrient(keys: ["eiweiß", "egg white"], kcal: 50, p: 11, c: 0.7, f: 0.2, piece: 33),
         Nutrient(keys: ["speck", "bacon", "pancetta"], kcal: 450, p: 15, c: 1, f: 42),
         Nutrient(keys: ["lachs"], kcal: 200, p: 20, c: 0, f: 13, piece: 125),
         Nutrient(keys: ["thunfisch"], kcal: 130, p: 28, c: 0, f: 1),
@@ -346,21 +350,33 @@ public enum RecipeParser {
         case "stick", "sticks": return a * 113
         case "stange", "stangen", "schote", "schoten": return a * 3
         case "", "stück", "stk", "clove", "cloves": return a * n.piece
+        case "pfund": return a * 500
         default: return nil
         }
     }
 
     public static func estimateMacros(_ ingredients: [RecipeIngredient], servings: Int) -> Macros? {
         var kcal = 0.0, p = 0.0, c = 0.0, f = 0.0, matched = 0
-        for raw in ingredients {
-            let i = NutritionData.normalized(raw)
+        func lookup(_ i: RecipeIngredient) -> Nutrient? {
             let name = i.name.lowercased()
             let words = Set(name.split(whereSeparator: { !$0.isLetter }).map(String.init))
             // Prefer the most specific (longest) matching key.
-            let hit = table.compactMap { n -> (Nutrient, Int)? in
+            return table.compactMap { n -> (Nutrient, Int)? in
                 let k = n.keys.filter { key in key.count <= 3 ? words.contains(key) : name.contains(key) }.map(\.count).max()
                 return k.map { (n, $0) }
             }.max { $0.1 < $1.1 }?.0
+        }
+        for raw in ingredients {
+            var i = NutritionData.normalized(raw)
+            var hit = lookup(i)
+            // Translated names can be odd ("Schweinehinterteil"): fall back to the original line.
+            // So does a line whose unit got lost ("1 Pfund …" as name) while the source says grams.
+            let unitLost = (raw.unit ?? "").isEmpty && raw.name.first?.isNumber == true
+            if hit == nil || grams(i, hit!) == nil || unitLost, !raw.text.isEmpty, raw.edited != true {
+                let line = RecipeMetric.ingredient(fromLine: raw.text)
+                let alt = NutritionData.normalized(RecipeIngredient(text: raw.text, amount: line.amount, unit: line.unit, name: line.name))
+                if let n = lookup(alt), grams(alt, n) != nil { i = alt; hit = n }
+            }
             guard let n = hit, let g = grams(i, n) else { continue }
             let factor = g / 100
             kcal += n.kcal * factor; p += n.p * factor; c += n.c * factor; f += n.f * factor

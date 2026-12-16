@@ -629,6 +629,8 @@ public struct Recipe: Codable, Hashable, Sendable, Identifiable {
     public var structured: Bool? = nil
     /// Title was changed by the user.
     public var titleEdited: Bool? = nil
+    /// Units converted to metric (RecipeMetric.version); nil = not yet.
+    public var metric: Int? = nil
 
     public init(id: UUID = UUID(), title: String, sourceURL: String? = nil, imageFile: String? = nil, servings: Int = 2,
                 prepMinutes: Int? = nil, cookMinutes: Int? = nil, totalMinutes: Int? = nil,

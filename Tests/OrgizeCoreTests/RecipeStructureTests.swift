@@ -35,3 +35,12 @@ struct RecipeStructureTests {
         #expect(t[2].start < t[1].start + t[1].minutes, "the lemon can be pressed while the oven runs")
     }
 }
+
+struct RecipeKeywordTests {
+    @Test func stepsBecomeKeywords() {
+        let k = RecipeStructure.keywords("Die Butter mit dem Zucker in einer Schüssel cremig aufschlagen. Dann die Eier nach und nach unterrühren.")
+        #expect(k == ["Butter mit Zucker in Schüssel cremig aufschlagen", "Eier nach und nach unterrühren"])
+        #expect(RecipeStructure.keywords("Heizen Sie den Ofen auf 175 °C vor.") == ["Ofen auf 175 °C vorheizen"])
+        #expect(RecipeStructure.keywords("Lassen Sie den Teig 30 Minuten ruhen.") == ["Teig 30 Minuten ruhen lassen"])
+    }
+}

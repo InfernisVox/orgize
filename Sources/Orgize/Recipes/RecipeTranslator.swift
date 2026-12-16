@@ -18,56 +18,55 @@ enum RecipeTranslator {
         return Locale.Language(identifier: lang.rawValue)
     }
 
-    /// Translates title, ingredient names and states, and steps; units in names become German ones.
-    static func translate(_ r: Recipe, with session: TranslationSession, from lang: Locale.Language) async throws -> Recipe {
-        var texts: [String] = [r.title]
-        texts += r.ingredients.map(\.name)
-        texts += r.ingredients.map { $0.note ?? "" }
-        texts += r.steps.map(\.text)
-        let requests = texts.enumerated().map { TranslationSession.Request(sourceText: $0.element.isEmpty ? " " : $0.element, clientIdentifier: "\($0.offset)") }
-        let responses = try await session.translations(from: requests)
-        var out = texts
-        for resp in responses { if let i = resp.clientIdentifier.flatMap(Int.init), i < out.count, !texts[i].isEmpty { out[i] = resp.targetText } }
+    /// Translates title, ingredients and steps. Ingredients are rebuilt from their original line first, so
+    /// units become metric and only the bare name is translated ("1 lb pork butt" → 450 g „Schweineschulter“).
+    /// `stepsToo == false` repairs a recipe translated by an older version (its steps are German already).
+    static func translate(_ r: Recipe, with session: TranslationSession, from lang: Locale.Language,
+                          stepsToo: Bool = true) async throws -> Recipe {
         var t = r
-        var k = 0
-        if r.titleEdited != true { t.title = out[0] }
-        k = 1
+        var states: [String?] = []
         for i in t.ingredients.indices {
-            t.ingredients[i].name = germanUnits(out[k + i], &t.ingredients[i])
+            let ing = t.ingredients[i]
+            guard ing.edited != true, !ing.text.isEmpty else { states.append(nil); continue }
+            let line = RecipeMetric.ingredient(fromLine: ing.text)
+            t.ingredients[i].amount = line.amount
+            t.ingredients[i].unit = line.unit
+            t.ingredients[i].name = line.name
+            states.append(line.state)
         }
-        k += t.ingredients.count
-        for i in t.ingredients.indices where !(t.ingredients[i].note ?? "").isEmpty {
-            t.ingredients[i].note = out[k + i]
-        }
-        k += t.ingredients.count
-        for i in t.steps.indices { t.steps[i].text = out[k + i] }
-        t.translatedFrom = lang.languageCode?.identifier ?? "en"
-        t.structured = nil
-        return RecipeStructure.apply(t)
-    }
+        if stepsToo { for i in t.steps.indices { t.steps[i].text = RecipeMetric.stepText(t.steps[i].text) } }
 
-    /// Cups, tablespoons, pounds … → German kitchen units where it is safe; the name loses the unit word.
-    private static func germanUnits(_ name: String, _ ing: inout RecipeIngredient) -> String {
-        var n = name.trimmingCharacters(in: .whitespaces)
-        let units: [(String, String, Double)] = [   // word in name, German unit, factor
-            ("EL ", "EL", 1), ("Esslöffel ", "EL", 1), ("TL ", "TL", 1), ("Teelöffel ", "TL", 1),
-            ("Tasse ", "Tasse", 1), ("Tassen ", "Tasse", 1), ("Becher ", "Tasse", 1), ("Pfund ", "g", 453.6),
-            ("Unze ", "g", 28.35), ("Unzen ", "g", 28.35), ("Zehen ", "Zehe", 1), ("Zehe ", "Zehe", 1),
-        ]
-        if (ing.unit ?? "").isEmpty {
-            for (w, u, f) in units where n.hasPrefix(w) {
-                n = String(n.dropFirst(w.count))
-                ing.unit = u
-                if let a = ing.amount { ing.amount = (a * f).rounded(toPlaces: f == 1 ? 2 : 0) }
-                break
-            }
+        var texts: [String] = []
+        var apply: [(String) -> Void] = []
+        func add(_ text: String, _ set: @escaping (String) -> Void) {
+            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+            texts.append(text); apply.append(set)
         }
-        return n
-    }
-}
+        var out = t
+        if stepsToo && r.titleEdited != true { add(t.title) { out.title = $0 } }
+        for i in t.ingredients.indices where t.ingredients[i].edited != true && !t.ingredients[i].text.isEmpty {
+            add(t.ingredients[i].name) { out.ingredients[i].name = $0 }
+            if let st = states[i] { add(st) { out.ingredients[i].note = $0 } } else { out.ingredients[i].note = nil }
+        }
+        if stepsToo { for i in t.steps.indices where t.steps[i].edited != true { add(t.steps[i].text) { out.steps[i].text = $0 } } }
 
-private extension Double {
-    func rounded(toPlaces p: Int) -> Double { let m = pow(10, Double(p)); return (self * m).rounded() / m }
+        let requests = texts.enumerated().map { TranslationSession.Request(sourceText: $0.element, clientIdentifier: "\($0.offset)") }
+        for resp in try await session.translations(from: requests) {
+            if let k = resp.clientIdentifier.flatMap(Int.init), k < apply.count { apply[k](resp.targetText) }
+        }
+        for i in out.ingredients.indices {
+            // German capitalisation for the first letter of a noun-like name.
+            if let f = out.ingredients[i].name.first, f.isLowercase { out.ingredients[i].name = f.uppercased() + out.ingredients[i].name.dropFirst() }
+            if let n = out.ingredients[i].note, let f = n.first, f.isUppercase, n.count > 1 { out.ingredients[i].note = f.lowercased() + n.dropFirst() }
+        }
+        if !stepsToo { for i in out.steps.indices { out.steps[i].text = RecipeMetric.stepText(out.steps[i].text) } }
+        out.servings = RecipeMetric.fixedServings(out.servings)
+        out.translatedFrom = lang.languageCode?.identifier ?? "en"
+        out.metric = RecipeMetric.version
+        out.structured = nil
+        if out.macros?.estimated != false { out.macros = nil }
+        return RecipeStructure.apply(out)
+    }
 }
 
 /// Attach to a view: translates every recipe that is not in German, one language at a time.
@@ -83,9 +82,13 @@ struct AutoTranslateRecipes: ViewModifier {
             .onChange(of: store.data.recipes.count) { next() }
             .translationTask(config) { session in
                 guard let lang = source else { return }
-                for r in store.data.recipes where RecipeTranslator.foreignLanguage(r)?.minimalIdentifier == lang.minimalIdentifier {
-                    if let t = try? await RecipeTranslator.translate(r, with: session, from: lang) {
-                        store.replaceRecipe(t)
+                let id = lang.minimalIdentifier
+                for r in store.data.recipes {
+                    if RecipeTranslator.foreignLanguage(r)?.minimalIdentifier == id {
+                        if let t = try? await RecipeTranslator.translate(r, with: session, from: lang) { store.replaceRecipe(t) }
+                    } else if r.metric == nil, let from = r.translatedFrom,
+                              Locale.Language(identifier: from).minimalIdentifier == id {
+                        if let t = try? await RecipeTranslator.translate(r, with: session, from: lang, stepsToo: false) { store.replaceRecipe(t) }
                     }
                 }
                 config = nil
@@ -96,7 +99,10 @@ struct AutoTranslateRecipes: ViewModifier {
 
     private func next() {
         guard config == nil, store.data.translateRecipes else { return }
-        guard let lang = store.data.recipes.lazy.compactMap({ RecipeTranslator.foreignLanguage($0) }).first else { return }
+        // New recipes in another language, or ones an older version translated with broken units.
+        let lang = store.data.recipes.lazy.compactMap({ RecipeTranslator.foreignLanguage($0) }).first
+            ?? store.data.recipes.lazy.filter { $0.metric == nil }.compactMap { $0.translatedFrom.map { Locale.Language(identifier: $0) } }.first
+        guard let lang else { return }
         source = lang
         config = TranslationSession.Configuration(source: lang, target: Locale.Language(identifier: "de"))
     }

@@ -345,7 +345,8 @@ struct RecipeDetail: View {
     @AppStorage("recipe.cardMinimized") private var cardMinimized = false
     @ViewState private var cardDrag: CGFloat = 0
     @ViewState private var editing = false
-    @ViewState private var showTimeline = false
+    @AppStorage("recipe.showTimeline") private var showTimeline = false
+    @AppStorage("recipe.fullText") private var fullStepText = false
 
     var body: some View {
         let r = store.recipe(recipeID) ?? Recipe(title: "")
@@ -501,6 +502,13 @@ struct RecipeDetail: View {
                     }
                     .pageCard(padding: Theme.l)
                     if let m = r.displayMacros { MacroBars(macros: m).pageCard(padding: Theme.l) }
+                    if r.steps.count > 1 {
+                        Button { withAnimation(Theme.snappy) { showTimeline.toggle() } } label: {
+                            Label(showTimeline ? "Zeitstrahl ausblenden" : "Ablauf als Zeitstrahl", systemImage: "chart.bar.xaxis")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(OutlineButtonStyle(height: 36))
+                    }
                     HStack(spacing: Theme.s) {
                         Button { store.addIngredientsToShopping(r, servings: servings) } label: {
                             Label("Auf Einkaufsliste", systemImage: "cart.badge.plus")
@@ -536,6 +544,8 @@ struct RecipeDetail: View {
                             Button { withAnimation(Theme.snappy) { showTimeline.toggle() } } label: {
                                 Label(showTimeline ? "Zeitstrahl ausblenden" : "Als Zeitstrahl zeigen", systemImage: "chart.bar.xaxis")
                             }
+                            Toggle("Schritte als ganzer Text", isOn: $fullStepText)
+                            Divider()
                             Button { RecipePDF.save(r, servings: servings) } label: { Label("Als PDF sichern …", systemImage: "doc.richtext") }
                         } label: { Image(systemName: "ellipsis") }
                             .menuStyle(.button).menuIndicator(.hidden).buttonStyle(GhostButtonStyle()).fixedSize()
@@ -555,7 +565,7 @@ struct RecipeDetail: View {
                     ProgressLine(done: done, total: r.steps.count)
                     CookTogetherBar(recipe: r, servings: servings)
                     if showTimeline && !editing {
-                        RecipeTimelineView(recipe: r).pageCard(padding: Theme.l)
+                        RecipeTimelineView(recipe: r) { withAnimation(Theme.snappy) { showTimeline = false } }.pageCard(padding: Theme.l)
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                     if editing { StepsEditor(recipe: r) } else {
@@ -618,6 +628,7 @@ struct StepRow: View {
     var factor: Double = 1
     let toggle: () -> Void
     @ViewState private var hover = false
+    @AppStorage("recipe.fullText") private var fullText = false
 
     var body: some View {
         let ings = (step.ingredientIDs ?? []).compactMap { id in recipe?.ingredients.first { $0.id == id } }
@@ -659,12 +670,27 @@ struct StepRow: View {
                     Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 2)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(step.text)
-                        .font(.ui(current ? 16.5 : 15.5, current ? .medium : .regular))
-                        .lineSpacing(3)
-                        .foregroundStyle(step.done ? Theme.mutedText : Theme.foreground)
-                        .strikethrough(step.done, color: Theme.mutedText)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // Same font for every state: highlighting must not change line breaks.
+                    Group {
+                        if fullText {
+                            Text(step.text)
+                        } else {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(Array(RecipeStructure.keywords(step.text).enumerated()), id: \.offset) { _, line in
+                                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                        Circle().fill(Theme.mutedText.opacity(0.6)).frame(width: 4, height: 4).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
+                                        Text(line)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .font(.ui(15.5))
+                    .lineSpacing(3)
+                    .foregroundStyle(step.done ? Theme.mutedText : Theme.foreground)
+                    .strikethrough(step.done, color: Theme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(fullText ? "" : step.text)
                     if step.minutes != nil || step.passive == true {
                         HStack(spacing: 6) {
                             if let m = step.minutes { Badge(text: RecipeFormat.duration(m), systemImage: "timer") }
@@ -678,7 +704,8 @@ struct StepRow: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(Theme.l)
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                .fill(current ? Theme.accentSoft : hover ? Theme.muted : step.edited == true ? Theme.accent.opacity(0.04) : Theme.cardColor))
+                .fill(current ? Theme.accentSoft : hover ? Theme.muted : step.edited == true ? Theme.accent.opacity(0.04)
+                      : step.done ? Theme.cardColor : Theme.foreground.opacity(0.035)))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                 .strokeBorder(current ? Theme.accent.opacity(0.6) : Theme.border, lineWidth: current ? 1.5 : 1))
             .contentShape(Rectangle())

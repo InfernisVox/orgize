@@ -152,3 +152,43 @@ public enum Catalog {
         return ("🛒", ["sonstiges"])
     }
 }
+
+/// Shopping list as text / HTML (for the clipboard and Apple Notes).
+public enum ShoppingExport {
+    static func groups(_ items: [ShoppingItem]) -> [(String, [ShoppingItem])] {
+        let open = items.filter { !$0.done }
+        var out: [(String, [ShoppingItem])] = []
+        for cat in Catalog.categories {
+            let xs = open.filter { $0.categoryID == cat.id }
+            if !xs.isEmpty { out.append(("\(cat.emoji) \(cat.name)", xs)) }
+        }
+        let known = Set(Catalog.categories.map(\.id))
+        let rest = open.filter { !known.contains($0.categoryID) }
+        if !rest.isEmpty { out.append(("Sonstiges", rest)) }
+        return out
+    }
+
+    static func line(_ i: ShoppingItem) -> String {
+        i.note.map { "\(i.name) (\($0))" } ?? i.name
+    }
+
+    public static func text(_ items: [ShoppingItem], title: String = "Einkaufsliste") -> String {
+        var s = title + "\n"
+        for (name, xs) in groups(items) {
+            s += "\n" + name + "\n" + xs.map { "- " + line($0) }.joined(separator: "\n") + "\n"
+        }
+        return s
+    }
+
+    public static func html(_ items: [ShoppingItem], title: String = "Einkaufsliste") -> String {
+        func esc(_ t: String) -> String {
+            t.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+        }
+        var s = "<h1>\(esc(title))</h1>"
+        for (name, xs) in groups(items) {
+            s += "<h3>\(esc(name))</h3><ul>" + xs.map { "<li>\(esc(line($0)))</li>" }.joined() + "</ul>"
+        }
+        return s
+    }
+}

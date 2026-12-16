@@ -21,6 +21,8 @@ final class IslandController {
     private let model = IslandModel()
     private weak var store: AppStore?
     private var collapseWork: DispatchWorkItem?
+    /// What the island should become; the window and the SwiftUI state follow in two steps.
+    private var wantsExpanded = false
     private var observers: [NSObjectProtocol] = []
 
     static let expandedSize = CGSize(width: 640, height: 250)
@@ -52,6 +54,7 @@ final class IslandController {
         .environment(store)
         .environment(model)
         let host = IslandHostingView(rootView: AnyView(root))
+        host.sizingOptions = [] // the controller alone sizes the window
         host.onHover = { [weak self] inside in self?.hover(inside) }
         panel.contentView = host
         panel.onResignKey = { [weak self] in
@@ -73,7 +76,9 @@ final class IslandController {
     }
 
     /// Positions the panel: collapsed = notch rect, expanded = wider rect hanging from the top edge.
-    func layout() {
+    func layout() { layout(large: model.expanded) }
+
+    private func layout(large: Bool) {
         guard let panel, let screen else { return }
         let f = screen.frame
         if screen.safeAreaInsets.top > 0,
@@ -84,11 +89,18 @@ final class IslandController {
             model.hasNotch = false
             model.notchSize = CGSize(width: 120, height: NSStatusBar.system.thickness)
         }
-        let size = model.expanded
+        let size = large
             ? IslandController.expandedSize
             : CGSize(width: model.notchSize.width + 60, height: model.notchSize.height)
         let frame = NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
-        panel.setFrame(frame, display: true)
+        guard panel.frame != frame else { return }
+        // Window resizes are never animated: the island stays pinned to the top centre, only its shape moves.
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            ctx.allowsImplicitAnimation = false
+            panel.setFrame(frame, display: true)
+        }
+        panel.contentView?.layoutSubtreeIfNeeded()
     }
 
     private func hover(_ inside: Bool) {
@@ -102,17 +114,22 @@ final class IslandController {
         }
     }
 
+    /// Opening: 1) grow the (invisible) window while the island is still notch-sized and pinned to the top,
+    /// 2) on the next run-loop turn animate the shape downwards. Closing runs the other way round.
     private func setExpanded(_ on: Bool) {
-        guard model.expanded != on else { return }
+        guard wantsExpanded != on else { return }
+        wantsExpanded = on
         if on {
-            model.expanded = true
-            layout()
+            layout(large: true)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.wantsExpanded, !self.model.expanded else { return }
+                withAnimation(IslandMotion.open) { self.model.expanded = true }
+            }
         } else {
-            model.expanded = false
-            // Let the SwiftUI shape shrink first, then shrink the window.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
-                guard let self, !self.model.expanded else { return }
-                self.layout()
+            withAnimation(IslandMotion.close) { model.expanded = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + IslandMotion.closeDuration) { [weak self] in
+                guard let self, !self.wantsExpanded else { return }
+                self.layout(large: false)
             }
             if panel?.isKeyWindow == true { panel?.resignKey() }
         }

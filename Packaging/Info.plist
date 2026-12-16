@@ -23,5 +23,6 @@
 			<key>CFBundleURLSchemes</key><array><string>orgize</string></array>
 		</dict>
 	</array>
+	<key>NSAppleEventsUsageDescription</key><string>Orgize legt deine Einkaufsliste als Notiz in Apple Notizen an.</string>
 </dict>
 </plist>

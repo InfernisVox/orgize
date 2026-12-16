@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes Metadata.appintents for the Spotlight action "Zu Orgize hinzufügen".
+"""Writes Metadata.appintents for "Zu Orgize hinzufügen" and the Siri action "Aufgabe in Orgize anlegen".
 
 Xcode normally generates this with appintentsmetadataprocessor, which the Command Line
 Tools do not ship. The format mirrors what Xcode 27 emits for a simple AppIntent with
@@ -61,12 +61,35 @@ action = {
     "visibilityMetadata": {"assistantOnly": False, "isDiscoverable": True},
 }
 
+def make_action(identifier, mangled, title, summary, desc, param_title, keywords):
+    a = json.loads(json.dumps(action))
+    a["actionConfiguration"]["actionSummary"]["wrapper"]["summaryString"]["formatString"] = summary
+    a["descriptionMetadata"] = {"descriptionText": s(desc), "searchKeywords": [s(k) for k in keywords]}
+    a["fullyQualifiedTypeName"] = "Orgize." + identifier
+    a["identifier"] = identifier
+    a["mangledTypeName"] = a["mangledTypeNameV2"] = mangled
+    a["title"] = s(title)
+    a["parameters"][0]["title"] = s(param_title)
+    return a
+
+task_action = make_action(
+    "AddTaskIntent", "6Orgize13AddTaskIntentV", "Aufgabe in Orgize anlegen", "${text} in Orgize anlegen",
+    "Diktierte Aufgabe: Orgize nimmt Titel, Termin, Priorität, Personen, Projekt und Subtasks heraus und legt sie an.",
+    "Aufgabe", ["orgize", "aufgabe", "task", "todo", "siri", "erinnern"])
+
 data = {
-    "actions": {"AddToOrgizeIntent": action},
+    "actions": {"AddToOrgizeIntent": action, "AddTaskIntent": task_action},
     "assistantEntities": [],
     "assistantIntentNegativePhrases": [],
     "assistantIntents": [],
     "autoShortcuts": [{
+        "actionIdentifier": "AddTaskIntent",
+        "availabilityAnnotations": AVAIL,
+        "phraseTemplates": [s("Neue Aufgabe in ${applicationName}"), s("Aufgabe in ${applicationName} anlegen"),
+                            s("${applicationName} Aufgabe hinzufügen"), s("Task in ${applicationName} hinzufügen")],
+        "shortTitle": s("Aufgabe anlegen"),
+        "systemImageName": "checklist",
+    }, {
         "actionIdentifier": "AddToOrgizeIntent",
         "availabilityAnnotations": AVAIL,
         "phraseTemplates": [s("Zu ${applicationName} hinzufügen"), s("In ${applicationName} notieren")],

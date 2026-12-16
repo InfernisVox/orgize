@@ -29,6 +29,13 @@ struct AddToOrgizeIntent: AppIntent {
 struct OrgizeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
+            intent: AddTaskIntent(),
+            phrases: ["Neue Aufgabe in \(.applicationName)", "Aufgabe in \(.applicationName) anlegen",
+                      "\(.applicationName) Aufgabe hinzufügen", "Task in \(.applicationName) hinzufügen"],
+            shortTitle: "Aufgabe anlegen",
+            systemImageName: "checklist"
+        )
+        AppShortcut(
             intent: AddToOrgizeIntent(),
             phrases: ["Zu \(.applicationName) hinzufügen", "In \(.applicationName) notieren"],
             shortTitle: "Zu Orgize hinzufügen",

@@ -311,6 +311,20 @@ final class AppStore {
         section = .projects
     }
 
+    /// Dictated task from Siri: goes into its project, below that project's other tasks.
+    @discardableResult
+    func addVoiceTask(_ v: VoiceTask) -> UUID {
+        checkpoint("Aufgabe per Siri")
+        let pid = data.projects.first { $0.name.caseInsensitiveCompare(v.projectName ?? "") == .orderedSame }?.id ?? activeProjectID
+        let inProject = data.tasks.filter { $0.projectID == pid }
+        let pos = Point(x: inProject.map(\.position.x).min() ?? 80, y: (inProject.map(\.position.y).max() ?? -200) + 320)
+        let id = data.insert(v, projectID: pid, at: pos)
+        selection = id
+        changed()
+        saveNow()
+        return id
+    }
+
     // MARK: - Recipes
 
     func recipe(_ id: UUID?) -> Recipe? {

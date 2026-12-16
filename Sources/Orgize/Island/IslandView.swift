@@ -16,27 +16,35 @@ struct IslandView: View {
         let expanded = model.expanded
         let notch = model.notchSize
         let wing: CGFloat = 30
-        ZStack(alignment: .top) {
-            IslandShape(bottomRadius: expanded ? 26 : notch.height / 2.2, topRadius: expanded ? 12 : 6)
-                .fill(Color.black)
-                .frame(width: expanded ? IslandController.expandedSize.width : notch.width + wing * 2,
-                       height: expanded ? IslandController.expandedSize.height : notch.height)
-                .shadow(color: .black.opacity(expanded ? 0.35 : 0), radius: 16, y: 6)
-
-            if expanded {
-                expandedContent
-                    .frame(width: IslandController.expandedSize.width - 36,
-                           height: IslandController.expandedSize.height - notch.height - 14)
-                    .padding(.top, notch.height + 2)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-            } else {
-                collapsedContent(width: notch.width, wing: wing, height: notch.height)
-                    .transition(.opacity)
+        let shape = IslandShape(bottomRadius: expanded ? 26 : notch.height / 2.2, topRadius: expanded ? 12 : 6)
+        // The black body grows out of the notch: top edge fixed, bottom edge drops down, sides widen.
+        shape
+            .fill(Color.black)
+            .frame(width: expanded ? IslandController.expandedSize.width : notch.width + wing * 2,
+                   height: expanded ? IslandController.expandedSize.height : notch.height)
+            .overlay(alignment: .top) {
+                ZStack(alignment: .top) {
+                    if expanded {
+                        expandedContent
+                            .frame(width: IslandController.expandedSize.width - 36,
+                                   height: IslandController.expandedSize.height - notch.height - 14)
+                            .padding(.top, notch.height + 2)
+                            .transition(.asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: -14))
+                                    .animation(.easeOut(duration: 0.24).delay(0.08)),
+                                removal: .opacity.animation(.easeIn(duration: 0.1))))
+                    } else {
+                        collapsedContent(width: notch.width, wing: wing, height: notch.height)
+                            .transition(.opacity.animation(.easeOut(duration: 0.12)))
+                    }
+                }
+                .frame(width: IslandController.expandedSize.width, alignment: .top)
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .environment(\.colorScheme, .dark)
-        .animation(.spring(duration: 0.32, bounce: 0.18), value: expanded)
+            // Content is revealed by the growing shape, like a curtain from the top.
+            .clipShape(shape)
+            .shadow(color: .black.opacity(expanded ? 0.35 : 0), radius: 16, y: 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .environment(\.colorScheme, .dark)
         .onChange(of: editorFocused) { _, f in model.editing = f }
     }
 
@@ -286,6 +294,13 @@ struct Triangle: Shape {
 }
 
 /// Notch-like shape: tiny concave "ears" at the top, rounded bottom.
+/// Motion for the island: opening drops down with a little overshoot, closing is quicker and settles flat.
+enum IslandMotion {
+    static let open = Animation.spring(response: 0.42, dampingFraction: 0.74)
+    static let close = Animation.spring(response: 0.3, dampingFraction: 0.95)
+    static let closeDuration = 0.34
+}
+
 struct IslandShape: Shape {
     var bottomRadius: CGFloat
     var topRadius: CGFloat

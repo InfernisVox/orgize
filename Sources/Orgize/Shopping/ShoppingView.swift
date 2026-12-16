@@ -7,6 +7,8 @@ struct ShoppingView: View {
     var scrolls = true
     @ViewState private var input = ""
     @FocusState private var inputFocused: Bool
+    @ViewState private var copied = false
+    @ViewState private var exportMessage: String?
 
     private let columns = [GridItem(.adaptive(minimum: 104, maximum: 104), spacing: Theme.s)]
 
@@ -16,9 +18,38 @@ struct ShoppingView: View {
         MaybeScroll(scrolls: scrolls) {
             VStack(alignment: .leading, spacing: Theme.xl) {
                 PageHeader(title: "Einkaufsliste", subtitle: "\(open.count) offen") {
-                    if !bought.isEmpty {
-                        Button("Gekaufte leeren") { store.clearBoughtShopping() }.buttonStyle(OutlineButtonStyle())
+                    HStack(spacing: Theme.s) {
+                        if !bought.isEmpty {
+                            Button("Gekaufte leeren") { store.clearBoughtShopping() }.buttonStyle(OutlineButtonStyle())
+                        }
+                        Button {
+                            NotesExport.copy(store.data.shopping)
+                            withAnimation(Theme.snappy) { copied = true }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { withAnimation(Theme.snappy) { copied = false } }
+                        } label: {
+                            Label(copied ? "Kopiert" : "Kopieren", systemImage: copied ? "checkmark" : "doc.on.doc")
+                                .contentTransition(.symbolEffect(.replace))
+                        }
+                        .buttonStyle(OutlineButtonStyle())
+                        .disabled(open.isEmpty)
+                        .help("Als Liste in die Zwischenablage (Überschriften und Punkte bleiben beim Einfügen in Notizen erhalten)")
+                        ShareLink(item: ShoppingExport.text(store.data.shopping)) { Image(systemName: "square.and.arrow.up") }
+                            .buttonStyle(IconButtonStyle())
+                            .disabled(open.isEmpty)
+                            .help("Teilen …")
+                        Button {
+                            exportMessage = NotesExport.sendToNotes(store.data.shopping)
+                        } label: { Label("In Notizen", systemImage: "note.text.badge.plus") }
+                            .buttonStyle(PrimaryButtonStyle(height: 32))
+                            .disabled(open.isEmpty)
+                            .help("Legt in Apple Notizen die Notiz „Einkaufsliste“ an oder aktualisiert sie")
                     }
+                }
+                if let exportMessage {
+                    Label(exportMessage, systemImage: "exclamationmark.triangle")
+                        .font(.ui(13)).foregroundStyle(Theme.red)
+                        .onTapGesture { self.exportMessage = nil }
+                        .transition(.opacity)
                 }
                 addField
                 if open.isEmpty {

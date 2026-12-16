@@ -299,13 +299,14 @@ public struct AppData: Codable, Sendable {
     public var recipes: [Recipe] = []
     /// iPhone inbox through the Reminders list "Orgize".
     public var reminders = ReminderSettings()
+    public var share = ShareSettings()
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
         case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
-        case projects, recipes, reminders
+        case projects, recipes, reminders, share
     }
 
     // Tolerant decoding so new fields never break old data files.
@@ -329,6 +330,7 @@ public struct AppData: Codable, Sendable {
         projects = try c.decodeIfPresent([Project].self, forKey: .projects) ?? []
         recipes = try c.decodeIfPresent([Recipe].self, forKey: .recipes) ?? []
         reminders = try c.decodeIfPresent(ReminderSettings.self, forKey: .reminders) ?? ReminderSettings()
+        share = (try? c.decodeIfPresent(ShareSettings.self, forKey: .share)) ?? ShareSettings()
         migrateProjects()
     }
 

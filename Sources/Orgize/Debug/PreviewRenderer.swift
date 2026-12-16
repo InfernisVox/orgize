@@ -28,6 +28,7 @@ enum PreviewRenderer {
         store.selection = store.data.tasks.first { $0.title == "UI Design" }?.id
         let sync = CalendarSync(store: store)
         let inbox = RemindersInbox(store: store) // never started in previews: no Reminders access
+        let share = CookShareSession(store: store) // never connects in previews
         store.addShopping("Milch"); store.addShopping("Eier"); store.addShopping("Holzschrauben")
         store.addShopping("Bananen"); store.addShopping("Akkus"); store.addShopping("Spülmittel")
         store.setQuickNote(0, text: "Onboarding: Fortschrittsbalken oben, Skip-Button größer")
@@ -70,60 +71,68 @@ enum PreviewRenderer {
             let suffix = scheme == .light ? "light" : "dark"
             store.section = .projects
             store.currentProjectID = nil
-            render(ContentView().environment(store).environment(sync), size: CGSize(width: 1440, height: 900),
+            render(ContentView().environment(store).environment(share).environment(sync), size: CGSize(width: 1440, height: 900),
                    scheme: scheme, to: dir.appendingPathComponent("shell-\(suffix).png"))
-            render(ClusterPreview().environment(store), size: CGSize(width: 1100, height: 620),
+            render(ClusterPreview().environment(store).environment(share), size: CGSize(width: 1100, height: 620),
                    scheme: scheme, to: dir.appendingPathComponent("cluster-\(suffix).png"))
             render(HStack(spacing: 12) {
                 ForEach(store.data.projects) { p in ProjectCard(project: p, planner: store.planner, running: 1) }
-            }.padding(16).environment(store), size: CGSize(width: 760, height: 150),
+            }.padding(16).environment(store).environment(share), size: CGSize(width: 760, height: 150),
                    scheme: scheme, to: dir.appendingPathComponent("projectcards-\(suffix).png"))
             store.currentProjectID = web
-            render(RecipesView(scrolls: false).environment(store), size: CGSize(width: 1100, height: 720),
+            render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1100, height: 720),
                    scheme: scheme, to: dir.appendingPathComponent("recipes-\(suffix).png"))
-            store.openRecipeID = store.data.recipes.first?.id
-            render(RecipesView(scrolls: false).environment(store), size: CGSize(width: 1200, height: 900),
+            store.openRecipeID = store.data.recipes.first { !$0.steps.isEmpty }?.id
+            render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1200, height: 900),
                    scheme: scheme, to: dir.appendingPathComponent("recipe-detail-\(suffix).png"))
+            store.updateShare { $0.serverURL = "https://orgize-share.vercel.app" }
+            render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1200, height: 900),
+                   scheme: scheme, to: dir.appendingPathComponent("recipe-detail-ready-\(suffix).png"))
+            share.previewSet(.live, recipeID: store.openRecipeID, people: ["Lena", "Mia"])
+            render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1200, height: 900),
+                   scheme: scheme, to: dir.appendingPathComponent("recipe-detail-live-\(suffix).png"))
+            share.previewSet(.idle, recipeID: nil)
+            store.updateShare { $0.serverURL = "" }
             store.openRecipeID = nil
-            render(BoardPreview().environment(store).environment(sync), size: CGSize(width: 1300, height: 640),
+            render(BoardPreview().environment(store).environment(share).environment(sync), size: CGSize(width: 1300, height: 640),
                    scheme: scheme, to: dir.appendingPathComponent("board-\(suffix).png"))
-            render(GanttPreview().environment(store), size: CGSize(width: 1300, height: 360),
+            render(GanttPreview().environment(store).environment(share), size: CGSize(width: 1300, height: 360),
                    scheme: scheme, to: dir.appendingPathComponent("gantt-\(suffix).png"))
-            render(MenuBarView().environment(store).environment(sync), size: CGSize(width: 368, height: 680),
+            render(MenuBarView().environment(store).environment(share).environment(sync), size: CGSize(width: 368, height: 680),
                    scheme: scheme, to: dir.appendingPathComponent("menubar-\(suffix).png"))
-            render(HomeView(scrolls: false).environment(store).environment(sync), size: CGSize(width: 1000, height: 980),
+            render(HomeView(scrolls: false).environment(store).environment(share).environment(sync), size: CGSize(width: 1000, height: 980),
                    scheme: scheme, to: dir.appendingPathComponent("home-\(suffix).png"))
-            render(CalendarPage(scrolls: false).environment(store).environment(sync), size: CGSize(width: 1100, height: 760),
+            render(CalendarPage(scrolls: false).environment(store).environment(share).environment(sync), size: CGSize(width: 1100, height: 760),
                    scheme: scheme, to: dir.appendingPathComponent("calendar-\(suffix).png"))
             render(HStack(spacing: 0) { VStack(spacing: 0) { CalendarPanel() }.frame(width: 232) }
-                .environment(store).environment(sync), size: CGSize(width: 232, height: 760),
+                .environment(store).environment(share).environment(sync), size: CGSize(width: 232, height: 760),
                    scheme: scheme, to: dir.appendingPathComponent("calendar-panel-\(suffix).png"))
-            for tab in [SettingsTab.calendar, .phone, .everywhere, .privacy] {
+            for tab in [SettingsTab.calendar, .phone, .share, .everywhere, .privacy] {
                 store.settingsTab = tab
-                render(SettingsPage(scrolls: false).environment(store).environment(sync).environment(inbox), size: CGSize(width: 900, height: 1100),
+                render(SettingsPage(scrolls: false).environment(store).environment(share).environment(sync).environment(inbox), size: CGSize(width: 900, height: 1100),
                        scheme: scheme, to: dir.appendingPathComponent("settings-\(tab.rawValue)-\(suffix).png"))
             }
-            render(RecipesPanelPreview().environment(store), size: CGSize(width: 232, height: 760),
+            render(RecipesPanelPreview().environment(store).environment(share), size: CGSize(width: 232, height: 760),
                    scheme: scheme, to: dir.appendingPathComponent("recipes-panel-\(suffix).png"))
-            render(ShoppingView(scrolls: false).environment(store), size: CGSize(width: 900, height: 560),
+            render(ShoppingView(scrolls: false).environment(store).environment(share), size: CGSize(width: 900, height: 560),
                    scheme: scheme, to: dir.appendingPathComponent("shopping-\(suffix).png"))
             if let note = store.data.notes.first {
                 let a = store.suggestions(for: note)
                 render(VStack(alignment: .leading, spacing: 8) {
                     ForEach(a.tasks) { TaskSuggestionCard(s: $0, noteID: note.id) }
                     ForEach(a.products) { ProductSuggestionCard(p: $0, noteID: note.id) }
-                }.padding(14).environment(store), size: CGSize(width: 280, height: 560),
+                }.padding(14).environment(store).environment(share), size: CGSize(width: 280, height: 560),
                        scheme: scheme, to: dir.appendingPathComponent("suggestions-\(suffix).png"))
             }
             if let t = store.selectedTask {
-                render(InspectorStatic(task: t).environment(store).environment(sync), size: CGSize(width: 320, height: 900),
+                render(InspectorStatic(task: t).environment(store).environment(share).environment(sync), size: CGSize(width: 320, height: 900),
                        scheme: scheme, to: dir.appendingPathComponent("inspector-\(suffix).png"))
             }
         }
-        render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(island),
+        render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(share).environment(island),
                size: IslandController.expandedSize, scheme: .dark, to: dir.appendingPathComponent("island.png"))
         island.expanded = false
-        render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(island),
+        render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(share).environment(island),
                size: CGSize(width: 260, height: 32), scheme: .dark, to: dir.appendingPathComponent("island-collapsed.png"))
         exit(0)
     }

@@ -7,14 +7,19 @@ struct OrgizeApp: App {
     @ViewState private var store: AppStore
     @ViewState private var calendar: CalendarSync
     @ViewState private var reminders: RemindersInbox
+    @ViewState private var cookShare: CookShareSession
 
     init() {
         PreviewRenderer.runIfRequested()
+        #if DEBUG
+        ShareSelfTest.runIfRequested()
+        #endif
         let store = AppStore()
         _store = State(initialValue: store)
         _calendar = State(initialValue: CalendarSync(store: store))
         let reminders = RemindersInbox(store: store)
         _reminders = State(initialValue: reminders)
+        _cookShare = State(initialValue: CookShareSession(store: store))
         AppDelegate.store = store
         AppDelegate.reminders = reminders
     }
@@ -25,6 +30,7 @@ struct OrgizeApp: App {
                 .environment(store)
                 .environment(calendar)
                 .environment(reminders)
+                .environment(cookShare)
                 .frame(minWidth: 980, minHeight: 620)
         }
         .defaultSize(width: 1320, height: 840)

@@ -16,6 +16,7 @@ struct SettingsPage: View {
                     switch store.settingsTab {
                     case .calendar: GoogleCalendarSettings()
                     case .phone: PhoneSettings()
+                    case .share: CookShareSettings()
                     case .everywhere: EverywhereSettings()
                     case .general: GeneralSettings()
                     case .people: PeopleSettings()
@@ -37,6 +38,7 @@ struct SettingsPage: View {
         switch store.settingsTab {
         case .calendar: "Termine sehen, als Aufgaben übernehmen und Aufgaben in deinen Kalender schreiben."
         case .phone: "Vom iPhone aus Aufgaben und Einkäufe hinzufügen, über die Erinnerungen-App und iCloud."
+        case .share: "Rezepte per Link teilen: Freunde kochen im Browser mit und haken Schritte live ab."
         case .everywhere: "Orgize außerhalb des Fensters: Notch, Siri, Spotlight und Schreibtisch."
         case .general: "Menüleiste, Apple Intelligence und Daten."
         case .people: "Personen, die du Aufgaben zuweist."
@@ -492,12 +494,14 @@ private struct PrivacySettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gutter) {
             SettingsCard(title: "Wohin sich Orgize verbindet") {
-                point("network", "Nur zu Google, wenn der Kalender verbunden ist",
+                point("network", "Zu Google nur, wenn der Kalender verbunden ist",
                       "oauth2.googleapis.com und www.googleapis.com. Jede Anfrage wird gegen diese Liste geprüft, andere Ziele sind gesperrt.")
                 point("link", "Rezept-Links nur auf deinen Klick",
                       "Die eingefügte Seite und ihr Foto, sonst nichts. Adressen im lokalen Netz werden nicht geladen.")
                 point("iphone", "iPhone über Erinnerungen, ohne eigene Verbindung",
                       "Die Liste „Orgize“ gleicht Apple per iCloud ab. Orgize liest sie lokal und baut dafür keine Verbindung auf.")
+                point("person.2.wave.2", "Gemeinsam kochen nur über deinen eigenen Dienst",
+                      "Nur während einer Koch-Sitzung, nur zur Adresse deines Vercel-Projekts. Rezept und Haken sind Ende-zu-Ende verschlüsselt, der Server sieht keine Inhalte.")
                 point("waveform", "Siri und Apple Intelligence bleiben auf dem Mac",
                       "Die Zusammenfassung läuft mit dem On-Device-Modell, nicht in der Cloud.")
             }

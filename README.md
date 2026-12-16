@@ -58,6 +58,8 @@ Jedes Rezept hat eine Kategorie (Hauptgericht, Vorspeise, Suppe, Beilage, Desser
 - Datum wird zum Zeitraum, `!!!` zu „dringend“, Uhrzeit und Notizen werden Stichpunkte. Nennst du ein Projekt („… für Masterarbeit“), landet die Aufgabe dort, sonst im gewählten Projekt.
 Orgize baut dafür keine eigene Verbindung auf und liest nur diese Liste.
 
+**Gemeinsam kochen:** Im Rezept „Link erstellen“. Orgize kopiert einen Link, den du per Nachricht schickst. Freunde öffnen ihn im Browser, sehen Zutaten und Schritte und haken live mit; Haken und Portionen gleichen sich in beide Richtungen ab. Rezept und Haken sind Ende-zu-Ende verschlüsselt, der Schlüssel steht nur im Link hinter dem `#`. Dafür läuft ein kleines eigenes Vercel-Projekt ([orgize-share](https://github.com/InfernisVox/orgize-share)) als Weiterleitung; Einrichtung in *Einstellungen → Gemeinsam kochen*. Sitzungen enden nach 24 Stunden oder mit „Beenden“.
+
 **Spotlight:** `⌘ Leertaste`, „Zu Orgize hinzufügen“ eintippen, Text eingeben. Der Text landet in der angehefteten Notiz „Eingang“, erkannte Aufgaben erscheinen dort als Vorschläge. Alternativ `orgize://capture?text=…`.
 
 **Island:** Beim Überfahren der Notch (ohne Notch: oben mittig in der Menüleiste) klappt eine schwarze Island auf. Zugeklappt zeigt sie links nur die Zahl der offenen Aufgaben dieser Woche. Sie wächst aus der Notch nach unten auf und zieht sich beim Verlassen wieder hinein. Aufgeklappt zeigt sie die nächsten Aufgaben zum Abhaken, Subtasks eingerückt unter ihrer Aufgabe, und vier Schnellnotizen, die du über Dreieck, Kreis, Raute und Rechteck wechselst. Der orange Senden-Knopf unten rechts im Feld macht daraus eine vollständige Notiz mit Stichpunkten. Ein Klick auf eine Aufgabe öffnet sie in Orgize. Abschaltbar in den Einstellungen.
@@ -77,6 +79,7 @@ Alle Daten liegen in `~/Library/Application Support/Orgize/data.json` (Ordner `0
 - **Nur HTTPS, TLS 1.2+.** Zertifikate prüft macOS. `http://` wird auf `https://` gehoben.
 - **Google (`GoogleHTTP`):** jede Anfrage gegen die Host-Liste geprüft, keine Weiterleitungen, flüchtige Sitzung ohne Cookies, Cache und gespeicherte Zugangsdaten, Antworten höchstens 8 MB. Anmeldung mit PKCE und `state`, Rückleitung nur an `127.0.0.1`. Rechte: Kalenderliste lesen, Termine lesen/schreiben, sonst nichts. Token und Client-Secret liegen im Schlüsselbund (`WhenUnlockedThisDeviceOnly`, kein iCloud-Abgleich). „Trennen“ widerruft den Zugang bei Google.
 - **iPhone:** läuft über die Erinnerungen-Liste „Orgize“, die Apple per iCloud abgleicht. Orgize liest sie lokal über EventKit, nur diese Liste, und hakt übernommene Einträge ab.
+- **Gemeinsam kochen:** nur während einer Koch-Sitzung und nur zur eingetragenen Adresse deines eigenen Vercel-Projekts, HTTPS mit TLS 1.2+, ohne Weiterleitungen, Cookies oder Cache. Übertragen werden Titel, Zutaten, Schritte, Portionen und Haken, verschlüsselt mit AES-256-GCM; kein Foto, keine Quelle. Der Schlüssel zum Anlegen von Sitzungen liegt im Schlüsselbund.
 - **Rezept-Links:** keine Adressen im lokalen Netz (localhost, 10.x, 192.168.x, `.local` …), Weiterleitungen nur zu anderen öffentlichen HTTPS-Adressen, Seite höchstens 5 MB, Bild 12 MB, Inhaltstyp wird geprüft, keine Cookies. Fotos werden verkleinert neu kodiert unter `images/` gespeichert, Metadaten des Originals fallen weg.
 
 ## Google Kalender einrichten (einmalig)

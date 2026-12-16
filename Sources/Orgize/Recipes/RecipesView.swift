@@ -324,6 +324,7 @@ struct MacroBars: View {
 
 struct RecipeDetail: View {
     @Environment(AppStore.self) private var store
+    @Environment(CookShareSession.self) private var share
     let recipeID: UUID
     var scrolls = true
     @ViewState private var servings = 0
@@ -392,7 +393,12 @@ struct RecipeDetail: View {
                         }
                         Spacer()
                         if done > 0 {
-                            Button { withAnimation(Theme.snappy) { store.resetSteps(r.id) } } label: {
+                            Button {
+                                if share.isSharing(r.id) {
+                                    for (i, s) in r.steps.enumerated() where s.done { share.sendStep(index: i, done: false) }
+                                }
+                                withAnimation(Theme.snappy) { store.resetSteps(r.id) }
+                            } label: {
                                 Label("Zurücksetzen", systemImage: "arrow.counterclockwise")
                             }
                             .buttonStyle(OutlineButtonStyle())
@@ -400,11 +406,13 @@ struct RecipeDetail: View {
                         }
                     }
                     ProgressLine(done: done, total: r.steps.count)
+                    CookTogetherBar(recipe: r, servings: servings)
                     VStack(spacing: Theme.s) {
                         let current = r.steps.firstIndex { !$0.done }
                         ForEach(Array(r.steps.enumerated()), id: \.element.id) { i, step in
                             StepRow(index: i + 1, step: step, current: i == current) {
                                 withAnimation(Theme.snappy) { store.toggleStep(r.id, step.id) }
+                                if share.isSharing(r.id) { share.sendStep(index: i, done: !step.done) }
                             }
                             .appear(i)
                         }
@@ -426,6 +434,10 @@ struct RecipeDetail: View {
         }
         .animation(Theme.snappy, value: done)
         .onAppear { if self.servings == 0 { self.servings = r.servings } }
+        .onChange(of: share.servingsVersion) {
+            if share.isSharing(r.id), let n = share.remoteServings { withAnimation(Theme.snappy) { self.servings = n } }
+        }
+        .onChange(of: servings) { _, n in if share.isSharing(r.id), n > 0 { share.sendServings(n) } }
     }
 
     private func stepper(_ servings: Int) -> some View {

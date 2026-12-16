@@ -1,0 +1,261 @@
+import AppKit
+import CryptoKit
+import Foundation
+import OrgizeCore
+
+/// The second (and only other) network access Orgize makes: to the user's own relay for „Gemeinsam kochen“.
+/// Only while a session is running, only to the one configured address, HTTPS + TLS 1.2+, no redirects,
+/// no cookies, no cache. Everything sent is end-to-end encrypted except the session id and the owner secret.
+enum ShareHTTP {
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 40
+        c.timeoutIntervalForResource = 120
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.urlCredentialStorage = nil
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.tlsMinimumSupportedProtocolVersion = .TLSv12
+        c.waitsForConnectivity = false
+        return URLSession(configuration: c, delegate: NoRedirects.shared, delegateQueue: nil)
+    }()
+
+    static let maxResponseBytes = 1024 * 1024
+    static let maxLineBytes = 200 * 1024
+
+    enum Failure: LocalizedError {
+        case notConfigured, blocked, status(Int), badResponse
+        var errorDescription: String? {
+            switch self {
+            case .notConfigured: "Zuerst in den Einstellungen unter „Teilen“ die Adresse deines Vercel-Projekts eintragen."
+            case .blocked: "Anfrage an eine andere Adresse blockiert."
+            case .status(401): "Der geheime Schlüssel passt nicht zu deinem Vercel-Projekt."
+            case .status(503): "In Vercel fehlt die Variable ORGIZE_SHARE_SECRET."
+            case .status(let s): "Der Teil-Dienst antwortet mit Fehler \(s)."
+            case .badResponse: "Unerwartete Antwort vom Teil-Dienst."
+            }
+        }
+    }
+
+    static func request(_ server: URL, _ path: String, method: String = "GET", json: [String: Any]? = nil,
+                        secret: String? = nil) throws -> URLRequest {
+        guard let url = URL(string: server.absoluteString + path), ShareSettings.allows(url, server: server) else { throw Failure.blocked }
+        var r = URLRequest(url: url)
+        r.httpMethod = method
+        r.httpShouldHandleCookies = false
+        if let json {
+            r.httpBody = try JSONSerialization.data(withJSONObject: json)
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let secret { r.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization") }
+        return r
+    }
+
+    static func send(_ r: URLRequest, server: URL) async throws -> (Data, Int) {
+        guard ShareSettings.allows(r.url, server: server) else { throw Failure.blocked }
+        let (data, response) = try await session.data(for: r)
+        guard let http = response as? HTTPURLResponse, ShareSettings.allows(http.url, server: server),
+              data.count <= maxResponseBytes else { throw Failure.badResponse }
+        return (data, http.statusCode)
+    }
+
+    static var ownerSecret: String {
+        #if DEBUG
+        if let s = ProcessInfo.processInfo.environment["ORGIZE_SHARE_SECRET_DEBUG"] { return s } // self-test only
+        #endif
+        if let s = Keychain.get("share_secret", service: Keychain.shareService) { return s }
+        let s = CookShareCrypto.newOwnerSecret()
+        Keychain.set(s, for: "share_secret", service: Keychain.shareService)
+        return s
+    }
+
+    static func renewOwnerSecret() { Keychain.set(CookShareCrypto.newOwnerSecret(), for: "share_secret", service: Keychain.shareService) }
+
+    /// Checks address, storage and secret without creating anything (a create with an invalid payload is
+    /// refused with 400 only after the secret was accepted).
+    static func check(server: URL) async -> Result<Void, Error> {
+        do {
+            let probe = CookShareCrypto.newSessionID()
+            let (_, s1) = try await send(try request(server, "/api/session?id=\(probe)"), server: server)
+            guard s1 == 200 else { throw Failure.status(s1) }
+            let (_, s2) = try await send(try request(server, "/api/session", method: "POST",
+                                                     json: ["id": probe, "blob": "x", "create": true], secret: ownerSecret), server: server)
+            guard s2 == 400 else { throw Failure.status(s2) }
+            return .success(())
+        } catch { return .failure(error) }
+    }
+}
+
+/// One running „Gemeinsam kochen“ session (at most one at a time).
+@MainActor @Observable
+final class CookShareSession {
+    enum Status: Equatable { case idle, starting, live, reconnecting, ended, failed(String) }
+
+    private(set) var status: Status = .idle
+    private(set) var recipeID: UUID?
+    private(set) var link: URL?
+    private(set) var people: [String] = []
+    private(set) var startedAt: Date?
+    /// Servings changed by a friend; the cook view follows `servingsVersion`.
+    private(set) var remoteServings: Int?
+    private(set) var servingsVersion = 0
+
+    private let store: AppStore
+    private var server: URL?
+    private var id = ""
+    private var key: SymmetricKey?
+    private var next = 0
+    private var listenTask: Task<Void, Never>?
+    private var ownBlobs: Set<String> = []
+
+    init(store: AppStore) { self.store = store }
+
+    var isRunning: Bool { status == .starting || status == .live || status == .reconnecting }
+    func isSharing(_ recipeID: UUID) -> Bool { isRunning && self.recipeID == recipeID }
+
+    func start(recipe: Recipe, servings: Int) async {
+        if isRunning { await end() }
+        guard let server = store.data.share.server else { status = .failed(ShareHTTP.Failure.notConfigured.localizedDescription); return }
+        status = .starting
+        recipeID = recipe.id; people = []; next = 0; ownBlobs = []; remoteServings = nil
+        let id = CookShareCrypto.newSessionID()
+        let keyText = CookShareCrypto.newKey()
+        do {
+            let key = try CookShareCrypto.key(keyText)
+            let blob = try CookShareCrypto.seal(.recipe(SharedRecipe(recipe), done: recipe.steps.map(\.done), by: myName), key: key)
+            let (_, code) = try await ShareHTTP.send(try ShareHTTP.request(server, "/api/session", method: "POST",
+                json: ["id": id, "blob": blob, "create": true], secret: ShareHTTP.ownerSecret), server: server)
+            guard code == 201 else { throw ShareHTTP.Failure.status(code) }
+            self.server = server; self.id = id; self.key = key
+            ownBlobs.insert(blob)
+            link = CookShareCrypto.link(server: server, id: id, key: keyText)
+            startedAt = Date()
+            status = .live
+            if servings != recipe.servings { send(.servings(servings, by: myName)) }
+            copyLink()
+            listen()
+        } catch {
+            status = .failed(error.localizedDescription)
+            recipeID = nil
+        }
+    }
+
+    func copyLink() {
+        guard let link else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link.absoluteString, forType: .string)
+    }
+
+    func sendStep(index: Int, done: Bool) { send(.step(index: index, done: done, by: myName)) }
+    func sendServings(_ n: Int) {
+        guard n != remoteServings else { return } // don't echo a friend's change back
+        send(.servings(n, by: myName))
+    }
+
+    func end() async {
+        listenTask?.cancel(); listenTask = nil
+        if let server, !id.isEmpty {
+            if let r = try? ShareHTTP.request(server, "/api/session?id=\(id)", method: "DELETE", secret: ShareHTTP.ownerSecret) {
+                _ = try? await ShareHTTP.send(r, server: server)
+            }
+        }
+        reset(.ended)
+    }
+
+    func dismiss() { if !isRunning { reset(.idle) } }
+
+    /// Previews only (--render-previews): show a state without any network.
+    func previewSet(_ status: Status, recipeID: UUID?, people: [String] = []) {
+        self.status = status; self.recipeID = recipeID; self.people = people
+    }
+
+    // MARK: - private
+
+    private var myName: String { store.data.share.displayName.trimmingCharacters(in: .whitespaces) }
+
+    private func reset(_ s: Status) {
+        status = s; key = nil; id = ""; server = nil; link = nil; recipeID = nil; startedAt = nil
+        ownBlobs = []; people = []
+    }
+
+    private func send(_ event: CookEvent) {
+        guard isRunning, let server, let key, let blob = try? CookShareCrypto.seal(event, key: key),
+              let r = try? ShareHTTP.request(server, "/api/session", method: "POST", json: ["id": id, "blob": blob]) else { return }
+        ownBlobs.insert(blob)
+        Task {
+            let result = try? await ShareHTTP.send(r, server: server)
+            if result?.1 == 404 { self.reset(.ended) }
+        }
+    }
+
+    private func listen() {
+        listenTask?.cancel()
+        listenTask = Task { [weak self] in
+            var failures = 0
+            while !Task.isCancelled {
+                guard let self, self.isRunning, let server = self.server else { return }
+                do {
+                    let gone = try await self.streamOnce(server: server)
+                    if gone { self.reset(.ended); return }
+                    failures = 0
+                    if self.status == .reconnecting { self.status = .live }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    if Task.isCancelled { return }
+                    failures += 1
+                    self.status = .reconnecting
+                    try? await Task.sleep(for: .seconds(min(30, 1 << min(failures, 5))))
+                }
+            }
+        }
+    }
+
+    /// Reads one stream window (the server closes it after ~25 s). Returns true when the session is gone.
+    private func streamOnce(server: URL) async throws -> Bool {
+        let r = try ShareHTTP.request(server, "/api/stream?id=\(id)&from=\(next)")
+        let (bytes, response) = try await ShareHTTP.session.bytes(for: r)
+        guard let http = response as? HTTPURLResponse, ShareSettings.allows(http.url, server: server) else { throw ShareHTTP.Failure.blocked }
+        guard http.statusCode == 200 else { throw ShareHTTP.Failure.status(http.statusCode) }
+        var eventName = ""
+        var eventID: Int?
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            guard line.utf8.count <= ShareHTTP.maxLineBytes else { throw ShareHTTP.Failure.badResponse }
+            if line.hasPrefix("event:") {
+                eventName = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("id:") {
+                eventID = Int(line.dropFirst(3).trimmingCharacters(in: .whitespaces))
+            } else if line.hasPrefix("data:") {
+                let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                defer { eventName = ""; eventID = nil }
+                if eventName == "gone" { return true }
+                if eventName == "error" { throw ShareHTTP.Failure.badResponse }
+                guard let index = eventID, index >= next else { continue }
+                next = index + 1
+                receive(data)
+            }
+        }
+        return false
+    }
+
+    private func receive(_ blob: String) {
+        if ownBlobs.remove(blob) != nil { return } // our own event coming back
+        guard let key, let event = try? CookShareCrypto.open(blob, key: key) else { return }
+        let by = event.by
+        if !by.isEmpty, !people.contains(by) { people.append(by) }
+        guard let recipeID else { return }
+        switch event {
+        case .step(let i, let done, _):
+            store.setStep(recipeID, index: i, done: done)
+        case .servings(let n, _) where (1...99).contains(n):
+            remoteServings = n
+            servingsVersion += 1
+        case .end:
+            reset(.ended)
+        default:
+            break
+        }
+    }
+}

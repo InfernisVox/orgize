@@ -81,8 +81,9 @@ enum GoogleError: LocalizedError {
 
 enum Keychain {
     static let service = "de.orgize.google"
+    static let shareService = "de.orgize.share"
 
-    static func set(_ value: String?, for account: String) {
+    static func set(_ value: String?, for account: String, service: String = Keychain.service) {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrService as String: service,
                                    kSecAttrAccount as String: account]
@@ -95,7 +96,7 @@ enum Keychain {
         SecItemAdd(add as CFDictionary, nil)
     }
 
-    static func get(_ account: String) -> String? {
+    static func get(_ account: String, service: String = Keychain.service) -> String? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: service,
                                 kSecAttrAccount as String: account,

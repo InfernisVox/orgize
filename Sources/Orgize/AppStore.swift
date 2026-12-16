@@ -35,12 +35,13 @@ enum AppSection: String, CaseIterable, Identifiable {
 }
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case calendar, phone, everywhere, general, people, privacy, shortcuts
+    case calendar, phone, share, everywhere, general, people, privacy, shortcuts
     var id: String { rawValue }
     var label: String {
         switch self {
         case .calendar: "Google Kalender"
         case .phone: "iPhone"
+        case .share: "Gemeinsam kochen"
         case .everywhere: "Island, Siri & Widgets"
         case .general: "Allgemein"
         case .people: "Personen"
@@ -52,6 +53,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .calendar: "calendar"
         case .phone: "iphone"
+        case .share: "person.2.wave.2"
         case .everywhere: "capsule"
         case .general: "slider.horizontal.3"
         case .people: "person.2"
@@ -441,6 +443,17 @@ final class AppStore {
         updateRecipe(recipeID) { r in
             if let i = r.steps.firstIndex(where: { $0.id == stepID }) { r.steps[i].done.toggle() }
         }
+    }
+
+    /// Sets a step by position (used by „Gemeinsam kochen“, where friends only know step numbers).
+    func setStep(_ recipeID: UUID, index: Int, done: Bool) {
+        guard recipe(recipeID)?.steps.indices.contains(index) == true, recipe(recipeID)?.steps[index].done != done else { return }
+        updateRecipe(recipeID) { $0.steps[index].done = done }
+    }
+
+    func updateShare(_ mutate: (inout ShareSettings) -> Void) {
+        mutate(&data.share)
+        changed(tasks: false)
     }
 
     func resetSteps(_ recipeID: UUID) {

@@ -1,0 +1,314 @@
+import Foundation
+
+// MARK: - Calendar helpers
+
+public enum Cal {
+    public static let shared: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.locale = Locale(identifier: "de_DE")
+        c.firstWeekday = 2 // Monday
+        c.minimumDaysInFirstWeek = 4 // ISO weeks
+        c.timeZone = .current
+        return c
+    }()
+
+    public static func day(_ d: Date) -> Date { shared.startOfDay(for: d) }
+
+    public static func add(days: Int, to d: Date) -> Date {
+        shared.date(byAdding: .day, value: days, to: d) ?? d
+    }
+
+    public static func days(from a: Date, to b: Date) -> Int {
+        shared.dateComponents([.day], from: day(a), to: day(b)).day ?? 0
+    }
+
+    /// Monday 00:00 ... next Monday 00:00 (exclusive) of the week containing `d`.
+    public static func week(containing d: Date) -> (start: Date, end: Date) {
+        let start = shared.dateInterval(of: .weekOfYear, for: d)?.start ?? day(d)
+        return (start, add(days: 7, to: start))
+    }
+
+    public static func weekNumber(_ d: Date) -> Int { shared.component(.weekOfYear, from: d) }
+
+    public static func isWeekend(_ d: Date) -> Bool { shared.isDateInWeekend(d) }
+}
+
+// MARK: - Holidays (Baden-Württemberg)
+
+public enum Holidays {
+    /// Gregorian Easter Sunday (anonymous algorithm).
+    public static func easter(_ year: Int) -> Date {
+        let a = year % 19, b = year / 100, c = year % 100
+        let d = b / 4, e = b % 4, f = (b + 8) / 25, g = (b - f + 1) / 3
+        let h = (19 * a + b - d - g + 15) % 30
+        let i = c / 4, k = c % 4
+        let l = (32 + 2 * e + 2 * i - h - k) % 7
+        let m = (a + 11 * h + 22 * l) / 451
+        let month = (h + l - 7 * m + 114) / 31
+        let day = ((h + l - 7 * m + 114) % 31) + 1
+        return Cal.shared.date(from: DateComponents(year: year, month: month, day: day))!
+    }
+
+    public static func badenWuerttemberg(year: Int) -> [Date: String] {
+        func d(_ m: Int, _ day: Int) -> Date { Cal.shared.date(from: DateComponents(year: year, month: m, day: day))! }
+        let e = easter(year)
+        return [
+            d(1, 1): "Neujahr",
+            d(1, 6): "Heilige Drei Könige",
+            Cal.add(days: -2, to: e): "Karfreitag",
+            Cal.add(days: 1, to: e): "Ostermontag",
+            d(5, 1): "Tag der Arbeit",
+            Cal.add(days: 39, to: e): "Christi Himmelfahrt",
+            Cal.add(days: 50, to: e): "Pfingstmontag",
+            Cal.add(days: 60, to: e): "Fronleichnam",
+            d(10, 3): "Tag der Deutschen Einheit",
+            d(11, 1): "Allerheiligen",
+            d(12, 25): "1. Weihnachtstag",
+            d(12, 26): "2. Weihnachtstag",
+        ]
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [Int: [Date: String]] = [:]
+
+    public static func name(for date: Date) -> String? {
+        let year = Cal.shared.component(.year, from: date)
+        lock.lock(); defer { lock.unlock() }
+        if cache[year] == nil { cache[year] = badenWuerttemberg(year: year) }
+        return cache[year]?[Cal.day(date)]
+    }
+}
+
+// MARK: - Planning queries
+
+/// Fast lookups over an `AppData` snapshot. Build once per render pass.
+public struct Planner {
+    public let data: AppData
+    public let byID: [UUID: TaskItem]
+    public let children: [UUID: [TaskItem]]
+    public let roots: [TaskItem]
+    public let blockers: [UUID: [UUID]]   // task -> tasks it waits for
+    public let dependents: [UUID: [UUID]] // task -> tasks waiting for it
+    public let now: Date
+
+    public init(_ data: AppData, now: Date = Date()) {
+        self.data = data
+        self.now = now
+        var byID: [UUID: TaskItem] = [:]
+        for t in data.tasks { byID[t.id] = t }
+        self.byID = byID
+
+        var children: [UUID: [TaskItem]] = [:]
+        var roots: [TaskItem] = []
+        for t in data.tasks {
+            if let p = t.parentID, byID[p] != nil {
+                children[p, default: []].append(t)
+            } else {
+                roots.append(t)
+            }
+        }
+        let order: (TaskItem, TaskItem) -> Bool = { a, b in
+            let da = a.interval?.start ?? .distantFuture, db = b.interval?.start ?? .distantFuture
+            if da != db { return da < db }
+            if a.sortIndex != b.sortIndex { return a.sortIndex < b.sortIndex }
+            return a.createdAt < b.createdAt
+        }
+        for k in children.keys { children[k]?.sort(by: order) }
+        self.children = children
+        self.roots = roots.sorted(by: order)
+
+        var blockers: [UUID: [UUID]] = [:], dependents: [UUID: [UUID]] = [:]
+        for d in data.dependencies where byID[d.from] != nil && byID[d.to] != nil {
+            blockers[d.to, default: []].append(d.from)
+            dependents[d.from, default: []].append(d.to)
+        }
+        self.blockers = blockers
+        self.dependents = dependents
+    }
+
+    public func kids(_ id: UUID) -> [TaskItem] { children[id] ?? [] }
+
+    public func depth(of id: UUID) -> Int {
+        var depth = 0
+        var cur = byID[id]?.parentID
+        var guardCount = 0
+        while let c = cur, let t = byID[c], guardCount < 64 {
+            depth += 1
+            cur = t.parentID
+            guardCount += 1
+        }
+        return depth
+    }
+
+    /// All descendants (depth-first).
+    public func descendants(of id: UUID) -> [TaskItem] {
+        var out: [TaskItem] = []
+        var stack = kids(id).reversed() as [TaskItem]
+        var seen: Set<UUID> = [id]
+        while let t = stack.popLast() {
+            guard seen.insert(t.id).inserted else { continue }
+            out.append(t)
+            stack.append(contentsOf: kids(t.id).reversed())
+        }
+        return out
+    }
+
+    /// Is `candidate` the task itself or one of its descendants? (prevents cycles when re-parenting)
+    public func isSelfOrDescendant(_ candidate: UUID, of id: UUID) -> Bool {
+        candidate == id || descendants(of: id).contains { $0.id == candidate }
+    }
+
+    /// Done / total over direct and nested subtasks.
+    public func progress(of id: UUID) -> (done: Int, total: Int) {
+        let d = descendants(of: id)
+        return (d.filter(\.isDone).count, d.count)
+    }
+
+    /// Unfinished tasks this one waits for (including those of its ancestors).
+    public func openBlockers(of id: UUID) -> [TaskItem] {
+        var ids: [UUID] = blockers[id] ?? []
+        var cur = byID[id]?.parentID
+        var guardCount = 0
+        while let c = cur, guardCount < 64 {
+            ids += blockers[c] ?? []
+            cur = byID[c]?.parentID
+            guardCount += 1
+        }
+        return ids.compactMap { byID[$0] }.filter { !$0.isDone }
+    }
+
+    public func isBlocked(_ id: UUID) -> Bool { !openBlockers(of: id).isEmpty }
+
+    /// Would adding from -> to create a cycle?
+    public func wouldCycle(from: UUID, to: UUID) -> Bool {
+        if from == to { return true }
+        var stack = [to]
+        var seen: Set<UUID> = []
+        while let n = stack.popLast() {
+            if n == from { return true }
+            guard seen.insert(n).inserted else { continue }
+            stack.append(contentsOf: dependents[n] ?? [])
+        }
+        return false
+    }
+
+    /// Effective time span including subtasks (for parent bars).
+    public func span(of id: UUID) -> (start: Date, end: Date)? {
+        var lo: Date?, hi: Date?
+        for t in [byID[id]].compactMap({ $0 }) + descendants(of: id) {
+            guard let i = t.interval else { continue }
+            lo = min(lo ?? i.start, i.start)
+            hi = max(hi ?? i.end, i.end)
+        }
+        if let lo, let hi { return (lo, hi) }
+        return nil
+    }
+
+    // MARK: Focus & week
+
+    /// Higher = more important right now.
+    public func score(_ t: TaskItem) -> Double {
+        if t.isDone { return -.infinity }
+        var s: Double
+        switch t.priority {
+        case .low: s = 10
+        case .normal: s = 30
+        case .high: s = 60
+        case .urgent: s = 100
+        }
+        if t.status == .doing { s += 40 }
+        let today = Cal.day(now)
+        if let i = t.interval {
+            let daysLeft = Cal.days(from: today, to: i.end)
+            if daysLeft < 0 { s += 80 }                     // overdue
+            else if daysLeft <= 7 { s += Double(7 - daysLeft) * 8 }
+            if i.start <= today && today <= i.end { s += 25 } // currently scheduled
+            if Cal.days(from: today, to: i.start) > 14 { s -= 30 } // far future
+        }
+        if isBlocked(t.id) { s -= 200 }
+        if t.kind == .phase || t.kind == .appointment { s -= 50 }
+        return s
+    }
+
+    public var actionable: [TaskItem] {
+        data.tasks.filter { !$0.isDone && $0.kind != .phase && $0.kind != .appointment }
+    }
+
+    /// Pinned focus task, otherwise the most important actionable task.
+    /// A parent with open subtasks yields its most important subtask only when it is not pinned.
+    public var focus: TaskItem? {
+        if let pinned = data.tasks.first(where: { $0.isFocus && !$0.isDone }) { return pinned }
+        return actionable.max { score($0) < score($1) }
+    }
+
+    /// Open tasks whose timebox overlaps the current week, most important first.
+    public var thisWeek: [TaskItem] {
+        let w = Cal.week(containing: now)
+        let lastDay = Cal.add(days: -1, to: w.end)
+        return data.tasks
+            .filter { t in
+                guard t.kind != .phase, let i = t.interval else { return false }
+                if t.isDone, let c = t.completedAt, c < w.start { return false }
+                return i.start <= lastDay && i.end >= w.start
+            }
+            .sorted { a, b in
+                if a.isDone != b.isDone { return !a.isDone }
+                return score(a) > score(b)
+            }
+    }
+
+    public var overdue: [TaskItem] {
+        let today = Cal.day(now)
+        return actionable.filter { ($0.interval?.end).map { $0 < today } ?? false }
+    }
+
+    public func events(on day: Date) -> [CalendarEvent] {
+        let start = Cal.day(day), end = Cal.add(days: 1, to: start)
+        return data.events
+            .filter { !$0.isFromOrgize && $0.start < end && $0.end > start }
+            .sorted { $0.start < $1.start }
+    }
+
+    public func person(_ id: UUID) -> Person? { data.people.first { $0.id == id } }
+}
+
+// MARK: - Formatting
+
+public enum Fmt {
+    public static let dayMonth: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "d. MMM"; return f
+    }()
+    public static let weekdayDay: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "EE d.M."; return f
+    }()
+    public static let time: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "HH:mm"; return f
+    }()
+    public static let monthYear: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "MMMM yyyy"; return f
+    }()
+
+    public static func range(_ i: (start: Date, end: Date)) -> String {
+        if Cal.shared.isDate(i.start, inSameDayAs: i.end) { return dayMonth.string(from: i.start) }
+        return "\(dayMonth.string(from: i.start)) – \(dayMonth.string(from: i.end))"
+    }
+
+    /// "2 W", "3 T", "1 M"
+    public static func duration(_ i: (start: Date, end: Date)) -> String {
+        let days = Cal.days(from: i.start, to: i.end) + 1
+        if days % 7 == 0 { return "\(days / 7) W" }
+        return "\(days) T"
+    }
+
+    /// "heute", "morgen", "in 3 Tagen", "seit 2 Tagen überfällig"
+    public static func due(_ end: Date, now: Date = Date()) -> String {
+        let n = Cal.days(from: now, to: end)
+        switch n {
+        case ..<(-1): return "\(-n) Tage überfällig"
+        case -1: return "seit gestern fällig"
+        case 0: return "heute fällig"
+        case 1: return "morgen fällig"
+        default: return "in \(n) Tagen"
+        }
+    }
+}

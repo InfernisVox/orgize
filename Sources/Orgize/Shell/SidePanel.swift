@@ -11,6 +11,8 @@ struct SidePanel: View {
             case .projects: ProjectsPanel()
             case .notes: NotesPanel()
             case .recipes: RecipesPanel()
+            case .calendar: CalendarPanel()
+            case .settings: SettingsPanel()
             default: EmptyView()
             }
         }
@@ -221,6 +223,7 @@ struct ProjectsPanel: View {
                 Button(colorName(i)) { store.recolorProject(p.id, i) }
             }
         }
+        GoogleColorMenu(project: p)
         Divider()
         Button("Projekt löschen", role: .destructive) { store.deleteProject(p.id) }
     }
@@ -336,6 +339,49 @@ struct RecipesPanel: View {
                     filterRow("Alle Rezepte", "book", all.count, .all)
                     filterRow("Favoriten", "heart", all.filter(\.isFavorite).count, .favorites)
                     filterRow("Bis 30 Minuten", "timer", all.filter { ($0.minutes ?? 999) <= 30 }.count, .quick)
+                    let cats = RecipeCategory.allCases.filter { c in all.contains { $0.category == c } }
+                    if !cats.isEmpty {
+                        SectionLabel("Kategorien").padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)
+                        ForEach(cats) { c in
+                            PanelRow(title: c.label, count: all.filter { $0.category == c }.count,
+                                     selected: store.recipeFilter == .category(c) && store.openRecipeID == nil) {
+                                Text(c.emoji).font(.system(size: 12))
+                            } action: {
+                                withAnimation(Theme.snappy) { store.recipeFilter = .category(c); store.openRecipeID = nil }
+                            }
+                        }
+                    }
+                    let ingredients = RecipesPanel.commonIngredients(all)
+                    if !ingredients.isEmpty {
+                        HStack {
+                            SectionLabel("Zutaten")
+                            Spacer()
+                            if !store.recipeIngredients.isEmpty {
+                                Button("Zurücksetzen") { withAnimation(Theme.snappy) { store.recipeIngredients = [] } }
+                                    .buttonStyle(.plain).font(.ui(11)).foregroundStyle(Theme.mutedText)
+                            }
+                        }
+                        .padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)
+                        FlowLayout(spacing: 5) {
+                            ForEach(ingredients, id: \.self) { name in
+                                let on = store.recipeIngredients.contains(name)
+                                Button {
+                                    withAnimation(Theme.snappy) {
+                                        if on { store.recipeIngredients.remove(name) } else { store.recipeIngredients.insert(name) }
+                                        store.openRecipeID = nil
+                                    }
+                                } label: {
+                                    Text(name).font(.ui(12, on ? .medium : .regular))
+                                        .padding(.horizontal, 8).frame(height: 24)
+                                        .foregroundStyle(on ? Color.white : Theme.foreground.opacity(0.85))
+                                        .background(Capsule().fill(on ? Theme.accent : Theme.muted))
+                                        .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.border))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                    }
                     if !sources.isEmpty {
                         SectionLabel("Quellen").padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)
                         ForEach(sources, id: \.key) { host, n in
@@ -359,6 +405,23 @@ struct RecipesPanel: View {
         .padding(.top, Theme.m)
     }
 
+    /// Ingredient names used by the recipes, most frequent first (for the filter chips).
+    static func commonIngredients(_ recipes: [Recipe]) -> [String] {
+        var count: [String: Int] = [:]
+        for r in recipes {
+            for name in Set(r.ingredients.map { RecipesPanel.key($0.name) }) where name.count > 2 { count[name, default: 0] += 1 }
+        }
+        return count.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(18).map(\.key)
+    }
+
+    /// "brauner Zucker" → "Zucker", "Liter Apfelsaft" → "Apfelsaft": the last noun is the ingredient.
+    static func key(_ name: String) -> String {
+        let words = name.replacingOccurrences(of: #"\(.*?\)"#, with: "", options: .regularExpression)
+            .split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init)
+        let noun = words.last { $0.first?.isUppercase == true } ?? words.last ?? name
+        return noun.trimmingCharacters(in: .punctuationCharacters)
+    }
+
     private func filterRow(_ title: String, _ symbol: String, _ n: Int, _ f: RecipeFilter) -> some View {
         PanelRow(title: title, count: n, selected: store.recipeFilter == f && store.openRecipeID == nil) {
             Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(Theme.mutedText)
@@ -373,4 +436,25 @@ struct RecipesPanel: View {
 
 extension Notification.Name {
     static let orgizeAddRecipe = Notification.Name("orgize.addRecipe")
+}
+
+/// Context menu: which Google Calendar colour belongs to this project folder.
+struct GoogleColorMenu: View {
+    @Environment(AppStore.self) private var store
+    let project: Project
+    var body: some View {
+        Menu("Google-Kalenderfarbe") {
+            Button { store.setProjectGoogleColor(project.id, nil) } label: {
+                if project.googleColorID == nil { Label("Keine", systemImage: "checkmark") } else { Text("Keine") }
+            }
+            Divider()
+            ForEach(GoogleEventColor.all) { c in
+                let owner = store.data.projects.first { $0.googleColorID == c.id && $0.id != project.id }
+                Button { store.setProjectGoogleColor(project.id, c.id) } label: {
+                    let title = owner.map { "\(c.name) (jetzt \($0.name))" } ?? c.name
+                    if project.googleColorID == c.id { Label(title, systemImage: "checkmark") } else { Text(title) }
+                }
+            }
+        }
+    }
 }

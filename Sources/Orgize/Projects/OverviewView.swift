@@ -28,7 +28,7 @@ struct OverviewView: View {
                                 Text("Neues Projekt").font(.ui(13, .medium))
                             }
                             .foregroundStyle(Theme.mutedText)
-                            .frame(width: 150, height: 112)
+                            .frame(width: 120, height: 96)
                             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                                 .strokeBorder(Theme.borderStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
                             .contentShape(Rectangle())
@@ -82,7 +82,7 @@ struct ProjectCard: View {
                     .font(.ui(12)).foregroundStyle(Theme.mutedText)
             }
             .padding(Theme.m + 2)
-            .frame(width: 220, height: 112, alignment: .topLeading)
+            .frame(width: 188, height: 96, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardColor))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.border))
             .contentShape(Rectangle())
@@ -97,42 +97,85 @@ struct ProjectCard: View {
     }
 }
 
-// MARK: - Cluster
+// MARK: - Cluster (3D)
 
-/// Every task as a dot, coloured by project. Lines: grey = subtask, coloured = dependency,
-/// dashed orange = dependency across projects. Hover shows a task and its neighbours.
+/// Every task as a sphere in 3D space, coloured by project. Lines: grey = subtask, coloured = dependency,
+/// dashed orange = dependency across projects. Drag rotates, ⌥-drag pans, pinch / scroll zooms.
+/// Slowly spins on its own until the pointer rests on it.
 struct ClusterView: View {
     @Environment(AppStore.self) private var store
     let todayOnly: Bool
 
-    @ViewState private var positions: [UUID: CGPoint] = [:]
-    @ViewState private var offset: CGSize = .zero
+    @ViewState private var positions: [UUID: Point3] = [:]
+    @ViewState private var yaw: Double = -0.6
+    @ViewState private var pitch: Double = 0.42
     @ViewState private var zoom: CGFloat = 1
-    @ViewState private var panStart: CGSize?
+    @ViewState private var pan: CGSize = .zero
+    @ViewState private var dragStart: (yaw: Double, pitch: Double, pan: CGSize)?
     @ViewState private var zoomStart: CGFloat?
     @ViewState private var hover: UUID?
     @ViewState private var hoverPoint: CGPoint = .zero
     @ViewState private var size: CGSize = .zero
     @ViewState private var computing = false
+    @ViewState private var spinAnchor = Date()
+    @AppStorage("cluster.spin") private var spin = true
+    private let staticRender: Bool
 
-    init(todayOnly: Bool, preset: [UUID: CGPoint]? = nil, presetSize: CGSize? = nil) {
+    /// Radians per second of the idle spin.
+    private static let spinSpeed = 0.07
+
+    init(todayOnly: Bool, preset: [UUID: Point3]? = nil, presetSize: CGSize? = nil) {
         self.todayOnly = todayOnly
+        staticRender = preset != nil
         if let preset, let presetSize {
             _positions = State(initialValue: preset)
             _size = State(initialValue: presetSize)
-            let f = Self.fitting(preset, in: presetSize)
-            _zoom = State(initialValue: f.zoom)
-            _offset = State(initialValue: f.offset)
+            _zoom = State(initialValue: Self.fittingZoom(preset, in: presetSize))
         }
     }
 
-    static func fitting(_ positions: [UUID: CGPoint], in size: CGSize) -> (zoom: CGFloat, offset: CGSize) {
-        var r = CGRect.null
-        for p in positions.values { r = r.union(CGRect(x: p.x, y: p.y, width: 1, height: 1)) }
-        r = r.insetBy(dx: -110, dy: -120)
-        let z = max(0.25, min(1.6, min(size.width / r.width, size.height / r.height)))
-        return (z, CGSize(width: (size.width - r.width * z) / 2 - r.minX * z,
-                          height: (size.height - r.height * z) / 2 - r.minY * z))
+    // MARK: Camera
+
+    private struct Camera {
+        var yaw: Double, pitch: Double, zoom: CGFloat, pan: CGSize, size: CGSize, distance: Double
+
+        /// Screen point, perspective scale (≈1 at the centre plane) and depth (bigger = further away).
+        func project(_ p: Point3) -> (CGPoint, CGFloat, Double) {
+            let cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch)
+            let x1 = p.x * cy + p.z * sy
+            let z1 = -p.x * sy + p.z * cy
+            let y2 = p.y * cp - z1 * sp
+            let z2 = p.y * sp + z1 * cp
+            let f = CGFloat(distance / max(distance + z2, distance * 0.2))
+            return (CGPoint(x: size.width / 2 + pan.width + CGFloat(x1) * f * zoom,
+                            y: size.height / 2 + pan.height + CGFloat(y2) * f * zoom), f, z2)
+        }
+    }
+
+    private static func radius(_ positions: [UUID: Point3]) -> Double {
+        max(120, positions.values.map { sqrt($0.x * $0.x + $0.y * $0.y + $0.z * $0.z) }.max() ?? 120)
+    }
+
+    static func fittingZoom(_ positions: [UUID: Point3], in size: CGSize) -> CGFloat {
+        let r = radius(positions) + 60
+        return max(0.25, min(1.6, min(size.width, size.height) / CGFloat(r * 2.1)))
+    }
+
+    private var spinning: Bool { spin && !staticRender && hover == nil && dragStart == nil }
+
+    private func currentYaw(_ now: Date) -> Double {
+        spinning ? yaw + now.timeIntervalSince(spinAnchor) * Self.spinSpeed : yaw
+    }
+
+    private func camera(_ now: Date = Date()) -> Camera {
+        Camera(yaw: currentYaw(now), pitch: pitch, zoom: zoom, pan: pan, size: size,
+               distance: Self.radius(positions) * 3.2)
+    }
+
+    /// Bakes the running spin into `yaw` before anything pauses or resumes it.
+    private func freeze() {
+        yaw = currentYaw(Date())
+        spinAnchor = Date()
     }
 
     private var signature: Int {
@@ -150,10 +193,16 @@ struct ClusterView: View {
         let colors = Dictionary(uniqueKeysWithValues: store.data.projects.map { ($0.id, Color(hex: $0.colorHex)) })
         let neighbours = hover.map { neighbourSet(of: $0) } ?? []
 
-        Canvas { ctx, sz in
-            draw(ctx, sz, planner: planner, running: running, colors: colors, neighbours: neighbours)
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !spinning)) { tl in
+            let cam = camera(tl.date)
+            Canvas { ctx, sz in
+                draw(ctx, sz, cam: cam, planner: planner, running: running, colors: colors, neighbours: neighbours)
+            }
         }
-        .background(DotGrid(offset: offset, zoom: zoom))
+        .background(
+            RadialGradient(colors: [Theme.fill.opacity(0.9), Theme.background.opacity(0)],
+                           center: .center, startRadius: 0, endRadius: max(size.width, size.height) * 0.6)
+        )
         .overlay(alignment: .topLeading) {
             if let id = hover, let t = store.task(id) {
                 ClusterTip(task: t, project: store.project(t.projectID), planner: planner)
@@ -180,16 +229,22 @@ struct ClusterView: View {
         .gesture(
             DragGesture(minimumDistance: 2)
                 .onChanged { v in
-                    if panStart == nil { panStart = offset }
-                    offset = CGSize(width: panStart!.width + v.translation.width, height: panStart!.height + v.translation.height)
+                    if dragStart == nil { freeze(); dragStart = (yaw, pitch, pan) }
+                    guard let s = dragStart else { return }
+                    if NSEvent.modifierFlags.contains(.option) {
+                        pan = CGSize(width: s.pan.width + v.translation.width, height: s.pan.height + v.translation.height)
+                    } else {
+                        yaw = s.yaw + Double(v.translation.width) * 0.008
+                        pitch = max(-1.3, min(1.3, s.pitch + Double(v.translation.height) * 0.006))
+                    }
                 }
-                .onEnded { _ in panStart = nil }
+                .onEnded { _ in dragStart = nil; spinAnchor = Date() }
         )
         .simultaneousGesture(
             MagnifyGesture()
                 .onChanged { v in
                     if zoomStart == nil { zoomStart = zoom }
-                    zoom(to: zoomStart! * v.magnification, around: CGPoint(x: size.width / 2, y: size.height / 2))
+                    zoom = max(0.25, min(3, zoomStart! * v.magnification))
                 }
                 .onEnded { _ in zoomStart = nil }
         )
@@ -201,8 +256,12 @@ struct ClusterView: View {
             case .active(let p):
                 hoverPoint = p
                 let id = nearest(to: p)
-                if id != hover { withAnimation(Theme.quick) { hover = id } }
+                if id != hover {
+                    if hover == nil || id == nil { freeze() }
+                    withAnimation(Theme.quick) { hover = id }
+                }
             case .ended:
+                if hover != nil { freeze() }
                 withAnimation(Theme.quick) { hover = nil }
             }
         }
@@ -212,91 +271,124 @@ struct ClusterView: View {
 
     // MARK: Drawing
 
-    private func screen(_ p: CGPoint) -> CGPoint {
-        CGPoint(x: p.x * zoom + offset.width, y: p.y * zoom + offset.height)
-    }
-
-    private func draw(_ ctx: GraphicsContext, _ sz: CGSize, planner: Planner, running: Set<UUID>,
+    private func draw(_ ctx: GraphicsContext, _ sz: CGSize, cam: Camera, planner: Planner, running: Set<UUID>,
                       colors: [UUID: Color], neighbours: Set<UUID>) {
         let tasks = store.data.tasks
+        guard !positions.isEmpty else { return }
         func dimmed(_ id: UUID) -> Bool {
             if hover != nil { return !neighbours.contains(id) }
             if todayOnly { return !running.contains(id) }
             return false
         }
+        var proj: [UUID: (p: CGPoint, f: CGFloat, z: Double)] = [:]
+        for (id, w) in positions { let r = cam.project(w); proj[id] = (r.0, r.1, r.2) }
+        let R = Self.radius(positions)
+        /// 1 near the viewer, ~0.35 at the back: simple depth fog.
+        func fog(_ z: Double) -> Double { max(0.35, min(1, 0.68 - z / (R * 2.4))) }
 
-        // Project halos
+        // Floor: concentric rings + spokes below the cluster, in perspective.
+        let floorY = (positions.values.map(\.y).max() ?? 0) + 70
+        for ring in [0.45, 0.8, 1.15] {
+            var path = Path()
+            for k in 0...64 {
+                let a = Double(k) / 64 * 2 * .pi
+                let pt = cam.project(Point3(x: cos(a) * R * ring, y: floorY, z: sin(a) * R * ring)).0
+                if k == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+            }
+            ctx.stroke(path, with: .color(Theme.borderStrong.opacity(0.55)), lineWidth: 1)
+        }
+        for k in 0..<12 {
+            let a = Double(k) / 12 * 2 * .pi
+            var path = Path()
+            path.move(to: cam.project(Point3(x: cos(a) * R * 0.2, y: floorY, z: sin(a) * R * 0.2)).0)
+            path.addLine(to: cam.project(Point3(x: cos(a) * R * 1.15, y: floorY, z: sin(a) * R * 1.15)).0)
+            ctx.stroke(path, with: .color(Theme.border.opacity(0.8)), lineWidth: 1)
+        }
+
+        // Project halos: soft spheres with the project name on top, plus a shadow on the floor.
         for p in store.data.projects {
             let pts = tasks.filter { $0.projectID == p.id }.compactMap { positions[$0.id] }
             guard !pts.isEmpty else { continue }
-            let cx = pts.map(\.x).reduce(0, +) / Double(pts.count)
-            let cy = pts.map(\.y).reduce(0, +) / Double(pts.count)
-            let r = (pts.map { hypot($0.x - cx, $0.y - cy) }.max() ?? 0) + 34
-            let c = screen(CGPoint(x: cx, y: cy))
-            let rr = r * zoom
+            let c = Point3(x: pts.map(\.x).reduce(0, +) / Double(pts.count),
+                           y: pts.map(\.y).reduce(0, +) / Double(pts.count),
+                           z: pts.map(\.z).reduce(0, +) / Double(pts.count))
+            let r = (pts.map { sqrt(pow($0.x - c.x, 2) + pow($0.y - c.y, 2) + pow($0.z - c.z, 2)) }.max() ?? 0) + 30
+            let (sc, f, z) = cam.project(c)
+            let rr = CGFloat(r) * f * cam.zoom
             let color = colors[p.id] ?? .gray
-            let circle = Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: rr * 2, height: rr * 2))
-            ctx.fill(circle, with: .color(color.opacity(0.05)))
-            ctx.stroke(circle, with: .color(color.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
+            // floor shadow
+            let shadowC = cam.project(Point3(x: c.x, y: floorY, z: c.z))
+            let sw = rr * 1.1, sh = rr * 1.1 * CGFloat(max(0.12, abs(sin(cam.pitch))))
+            ctx.fill(Path(ellipseIn: CGRect(x: shadowC.0.x - sw, y: shadowC.0.y - sh, width: sw * 2, height: sh * 2)),
+                     with: .color(color.opacity(0.08)))
+            let circle = Path(ellipseIn: CGRect(x: sc.x - rr, y: sc.y - rr, width: rr * 2, height: rr * 2))
+            ctx.fill(circle, with: .radialGradient(Gradient(colors: [color.opacity(0.10), color.opacity(0.02)]),
+                                                   center: CGPoint(x: sc.x - rr * 0.3, y: sc.y - rr * 0.35),
+                                                   startRadius: 0, endRadius: rr * 1.3))
+            ctx.stroke(circle, with: .color(color.opacity(0.3 * fog(z))), style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
             ctx.draw(Text(p.name).font(.ui(13, .semibold)).foregroundStyle(color),
-                     at: CGPoint(x: c.x, y: c.y - rr - 10))
+                     at: CGPoint(x: sc.x, y: sc.y - rr - 10))
         }
 
-        // Subtask links
-        for t in tasks {
-            guard let pid = t.parentID, let a = positions[pid], let b = positions[t.id] else { continue }
-            var path = Path(); path.move(to: screen(a)); path.addLine(to: screen(b))
-            let faint = dimmed(t.id) || dimmed(pid)
-            ctx.stroke(path, with: .color(Theme.borderStrong.opacity(faint ? 0.3 : 1)), lineWidth: 1)
-        }
-
-        // Dependencies
-        for d in store.data.dependencies {
-            guard let a = positions[d.from], let b = positions[d.to],
-                  let ta = planner.byID[d.from], let tb = planner.byID[d.to] else { continue }
-            let p1 = screen(a), p2 = screen(b)
-            let cross = ta.projectID != tb.projectID
-            let faint = dimmed(d.from) || dimmed(d.to)
-            var path = Path()
-            path.move(to: p1)
-            let mid = CGPoint(x: (p1.x + p2.x) / 2 + (p2.y - p1.y) * 0.12, y: (p1.y + p2.y) / 2 - (p2.x - p1.x) * 0.12)
-            path.addQuadCurve(to: p2, control: mid)
-            let color = cross ? Theme.accent : (colors[ta.projectID ?? UUID()] ?? .gray)
-            ctx.stroke(path, with: .color(color.opacity(faint ? 0.15 : 0.75)),
-                       style: StrokeStyle(lineWidth: cross ? 1.5 : 1.2, lineCap: .round, dash: cross ? [5, 4] : []))
-            if !faint {
-                ctx.fill(EdgeLayer.arrowHead(at: p2, from: mid), with: .color(color.opacity(0.8)))
+        // Edges, far ones first.
+        struct Edge { let a: UUID; let b: UUID; let kind: Int } // 0 subtask, 1 dependency
+        var edges: [Edge] = tasks.compactMap { t in t.parentID.map { Edge(a: $0, b: t.id, kind: 0) } }
+        edges += store.data.dependencies.map { Edge(a: $0.from, b: $0.to, kind: 1) }
+        edges.sort { ((proj[$0.a]?.z ?? 0) + (proj[$0.b]?.z ?? 0)) > ((proj[$1.a]?.z ?? 0) + (proj[$1.b]?.z ?? 0)) }
+        for e in edges {
+            guard let a = proj[e.a], let b = proj[e.b] else { continue }
+            let faint = dimmed(e.a) || dimmed(e.b)
+            let depth = fog((a.z + b.z) / 2)
+            if e.kind == 0 {
+                var path = Path(); path.move(to: a.p); path.addLine(to: b.p)
+                ctx.stroke(path, with: .color(Theme.mutedText.opacity((faint ? 0.12 : 0.55) * depth)), lineWidth: 1)
+            } else {
+                guard let ta = planner.byID[e.a], let tb = planner.byID[e.b] else { continue }
+                let cross = ta.projectID != tb.projectID
+                var path = Path()
+                path.move(to: a.p)
+                let mid = CGPoint(x: (a.p.x + b.p.x) / 2 + (b.p.y - a.p.y) * 0.12, y: (a.p.y + b.p.y) / 2 - (b.p.x - a.p.x) * 0.12)
+                path.addQuadCurve(to: b.p, control: mid)
+                let color = cross ? Theme.accent : (colors[ta.projectID ?? UUID()] ?? .gray)
+                ctx.stroke(path, with: .color(color.opacity((faint ? 0.12 : 0.8) * depth)),
+                           style: StrokeStyle(lineWidth: (cross ? 1.6 : 1.3) * min(1.3, b.f), lineCap: .round, dash: cross ? [5, 4] : []))
+                if !faint { ctx.fill(EdgeLayer.arrowHead(at: b.p, from: mid), with: .color(color.opacity(0.85 * depth))) }
             }
         }
 
-        // Nodes
-        for t in tasks {
-            guard let w = positions[t.id] else { continue }
-            let p = screen(w)
+        // Nodes as shaded spheres, back to front.
+        let order = tasks.compactMap { t in proj[t.id].map { (t, $0) } }.sorted { $0.1.z > $1.1.z }
+        for (t, pr) in order {
+            let p = pr.p
             guard p.x > -40, p.y > -40, p.x < sz.width + 40, p.y < sz.height + 40 else { continue }
             let kids = planner.kids(t.id).count
-            let base: CGFloat = t.parentID == nil ? 7 + min(CGFloat(kids), 6) * 0.9 : 4.5
-            let r = base * max(0.7, min(zoom, 1.6))
+            let base: CGFloat = t.parentID == nil ? 7.5 + min(CGFloat(kids), 6) * 0.9 : 4.8
+            let r = base * max(0.6, min(cam.zoom, 1.6)) * pr.f
             let color = colors[t.projectID ?? UUID()] ?? .gray
             var layer = ctx
-            if dimmed(t.id) { layer.opacity = 0.18 }
+            layer.opacity = (dimmed(t.id) ? 0.16 : 1) * fog(pr.z)
             let rect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
             if t.isDone {
                 layer.fill(Path(ellipseIn: rect), with: .color(Theme.cardColor))
-                layer.stroke(Path(ellipseIn: rect), with: .color(color.opacity(0.6)), lineWidth: 1.5)
+                layer.stroke(Path(ellipseIn: rect), with: .color(color.opacity(0.7)), lineWidth: 1.5)
             } else {
-                layer.fill(Path(ellipseIn: rect), with: .color(color))
+                // Sphere shading: light from the top left.
+                layer.fill(Path(ellipseIn: rect), with: .radialGradient(
+                    Gradient(colors: [Color.white.opacity(0.85), color, color.opacity(0.75)]),
+                    center: CGPoint(x: p.x - r * 0.35, y: p.y - r * 0.4), startRadius: 0, endRadius: r * 1.5))
+                layer.fill(Path(ellipseIn: rect), with: .color(color.opacity(0.35)))
             }
             if running.contains(t.id) && !dimmed(t.id) {
-                layer.stroke(Path(ellipseIn: rect.insetBy(dx: -4, dy: -4)), with: .color(Theme.green.opacity(0.8)), lineWidth: 1.5)
+                layer.stroke(Path(ellipseIn: rect.insetBy(dx: -4, dy: -4)), with: .color(Theme.green.opacity(0.85)), lineWidth: 1.5)
             }
             if t.id == hover {
                 layer.stroke(Path(ellipseIn: rect.insetBy(dx: -3, dy: -3)), with: .color(Theme.foreground), lineWidth: 2)
             }
             if !planner.conflicts(of: t.id).isEmpty {
-                layer.fill(Path(ellipseIn: CGRect(x: rect.maxX - 3, y: rect.minY - 3, width: 6, height: 6)), with: .color(Theme.accent))
+                layer.fill(Path(ellipseIn: CGRect(x: rect.maxX - 3, y: rect.minY - 3, width: 6, height: 6)), with: .color(Theme.conflict))
             }
-            let showLabel = (t.parentID == nil && zoom > 0.55) || zoom > 1.3 || neighbours.contains(t.id)
+            let near = pr.z < 0
+            let showLabel = (t.parentID == nil && cam.zoom > 0.5 && (near || cam.zoom > 0.9)) || cam.zoom * pr.f > 1.4 || neighbours.contains(t.id)
             if showLabel && !t.title.isEmpty {
                 layer.draw(Text(t.title).font(.ui(t.parentID == nil ? 12 : 11, t.parentID == nil ? .medium : .regular))
                     .foregroundStyle(t.parentID == nil ? Theme.foreground.opacity(0.85) : Theme.mutedText),
@@ -315,12 +407,16 @@ struct ClusterView: View {
         return s
     }
 
+    /// Nearest node under the pointer; nodes in front win.
     private func nearest(to p: CGPoint) -> UUID? {
-        var best: (UUID, CGFloat)?
+        let cam = camera()
+        var best: (UUID, Double)?
         for (id, w) in positions {
-            let s = screen(w)
+            let (s, _, z) = cam.project(w)
             let d = hypot(s.x - p.x, s.y - p.y)
-            if d < 16, d < (best?.1 ?? .infinity) { best = (id, d) }
+            guard d < 16 else { continue }
+            let score = Double(d) + z * 0.01
+            if score < (best?.1 ?? .infinity) { best = (id, score) }
         }
         return best?.0
     }
@@ -331,13 +427,6 @@ struct ClusterView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
         }
-    }
-
-    private func zoom(to z: CGFloat, around p: CGPoint) {
-        let nz = max(0.25, min(3, z))
-        let w = CGPoint(x: (p.x - offset.width) / zoom, y: (p.y - offset.height) / zoom)
-        zoom = nz
-        offset = CGSize(width: p.x - w.x * nz, height: p.y - w.y * nz)
     }
 
     private func relayout(projectIndex: [UUID: Int]) async {
@@ -352,30 +441,35 @@ struct ClusterView: View {
         }.value
         guard !Task.isCancelled else { return }
         let firstLayout = positions.isEmpty
-        withAnimation(.spring(duration: 0.6, bounce: 0.1)) {
-            positions = result.mapValues { CGPoint(x: $0.x, y: $0.y) }
-        }
+        positions = result
         computing = false
         if firstLayout { fit(animated: false) }
     }
 
     private func fit(animated: Bool) {
         guard !positions.isEmpty, size.width > 0 else { return }
-        let f = Self.fitting(positions, in: size)
-        let apply = {
-            zoom = f.zoom
-            offset = f.offset
-        }
+        let z = Self.fittingZoom(positions, in: size)
+        let apply = { zoom = z; pan = .zero }
         if animated { withAnimation(.spring(duration: 0.45)) { apply() } } else { apply() }
     }
 
     private var controls: some View {
         HStack(spacing: 2) {
-            Button { zoom(to: zoom / 1.25, around: CGPoint(x: size.width / 2, y: size.height / 2)) } label: { Image(systemName: "minus") }
-            Text("\(Int(zoom * 100)) %").monospacedDigit().frame(width: 48)
-            Button { zoom(to: zoom * 1.25, around: CGPoint(x: size.width / 2, y: size.height / 2)) } label: { Image(systemName: "plus") }
+            Button { withAnimation(Theme.snappy) { freeze(); spin.toggle() } } label: {
+                Image(systemName: spin ? "pause.fill" : "rotate.3d")
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .help(spin ? "Drehung anhalten" : "Langsam drehen")
             Rectangle().fill(Theme.border).frame(width: 1, height: 14)
-            Button { fit(animated: true) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.help("Alles zeigen")
+            Button { zoom = max(0.25, zoom / 1.25) } label: { Image(systemName: "minus") }
+            Text("\(Int(zoom * 100)) %").monospacedDigit().frame(width: 48)
+            Button { zoom = min(3, zoom * 1.25) } label: { Image(systemName: "plus") }
+            Rectangle().fill(Theme.border).frame(width: 1, height: 14)
+            Button {
+                freeze()
+                withAnimation(.spring(duration: 0.5)) { yaw = -0.6; pitch = 0.42 }
+                fit(animated: true)
+            } label: { Image(systemName: "scope") }.help("Ansicht zurücksetzen")
         }
         .buttonStyle(GhostButtonStyle(padding: 8))
         .font(.ui(13, .medium))
@@ -393,6 +487,7 @@ struct ClusterView: View {
                     .stroke(Theme.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).frame(width: 16, height: 1.5)
             }
             legendItem("läuft heute") { Circle().strokeBorder(Theme.green, lineWidth: 1.5).frame(width: 12, height: 12) }
+            Text("Ziehen dreht · ⌥ verschiebt").foregroundStyle(Theme.mutedText.opacity(0.8))
         }
         .font(.ui(12))
         .foregroundStyle(Theme.mutedText)

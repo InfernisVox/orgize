@@ -63,5 +63,8 @@ import Testing
         let b = ClusterLayout.layout(nodes: nodes, edges: edges, groups: 2)
         #expect(a.count == 20)
         #expect(a[ids[3]] == b[ids[3]])
+        // Really 3D: depth varies, and the whole thing is centred.
+        #expect(Set(a.values.map { Int($0.z / 10) }).count > 2)
+        #expect(abs(a.values.map(\.x).reduce(0, +)) < 1)
     }
 }

@@ -1,90 +1,384 @@
 import SwiftUI
+import AppKit
 import OrgizeCore
 
-struct SettingsView: View {
+/// "Einstellungen" as a page in the app (⌘,): Google Kalender, Island/Siri/Spotlight/Widgets,
+/// general options, people, privacy and shortcuts. The side panel picks the tab.
+struct SettingsPage: View {
+    @Environment(AppStore.self) private var store
+    var scrolls = true
+
     var body: some View {
-        TabView {
-            CalendarSettingsView()
-                .tabItem { Label("Google Kalender", systemImage: "calendar") }
-            PeopleSettingsView()
-                .tabItem { Label("Personen", systemImage: "person.2") }
-            GeneralSettingsView()
-                .tabItem { Label("Allgemein", systemImage: "gearshape") }
+        MaybeScroll(scrolls: scrolls) {
+            VStack(alignment: .leading, spacing: Theme.xl) {
+                PageHeader(title: store.settingsTab.label, subtitle: subtitle)
+                Group {
+                    switch store.settingsTab {
+                    case .calendar: GoogleCalendarSettings()
+                    case .everywhere: EverywhereSettings()
+                    case .general: GeneralSettings()
+                    case .people: PeopleSettings()
+                    case .privacy: PrivacySettings()
+                    case .shortcuts: ShortcutSettings()
+                    }
+                }
+                .id(store.settingsTab)
+                .transition(.opacity.combined(with: .offset(y: 6)))
+            }
+            .padding(Theme.page)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 560, height: 520)
+        .animation(Theme.snappy, value: store.settingsTab)
+    }
+
+    private var subtitle: String {
+        switch store.settingsTab {
+        case .calendar: "Termine sehen, als Aufgaben übernehmen und Aufgaben in deinen Kalender schreiben."
+        case .everywhere: "Orgize außerhalb des Fensters: Notch, Siri, Spotlight und Schreibtisch."
+        case .general: "Menüleiste, Apple Intelligence und Daten."
+        case .people: "Personen, die du Aufgaben zuweist."
+        case .privacy: "Was Orgize speichert und wohin es sich verbindet."
+        case .shortcuts: "Tastenkürzel für alles Wichtige."
+        }
     }
 }
 
-struct GeneralSettingsView: View {
+struct SettingsPanel: View {
     @Environment(AppStore.self) private var store
     var body: some View {
-        Form {
-            Toggle("Fokus-Aufgabe in der Menüleiste anzeigen", isOn: Binding(
-                get: { store.data.showFocusInMenuBar }, set: { store.setShowFocusInMenuBar($0) }))
-            Toggle("Island an der Notch", isOn: Binding(
-                get: { store.data.islandEnabled }, set: { store.setIslandEnabled($0) }))
-            VStack(alignment: .leading, spacing: 3) {
-                Toggle("Notizen mit Apple Intelligence verfeinern", isOn: Binding(
-                    get: { store.data.useAppleIntelligence }, set: { store.setUseAppleIntelligence($0) }))
-                    .disabled(!NoteAI.isAvailable)
-                Text(NoteAI.isAvailable
-                     ? "Läuft auf dem Gerät, ohne Internet. Kostet etwas Rechenleistung, darum standardmäßig aus."
-                     : NoteAI.unavailableReason)
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            LabeledContent("Daten") {
-                Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([DataFile.url]) }
-            }
-            Text("Alle Daten liegen lokal in \(DataFile.url.path). Orgize stellt keine Internetverbindung her – außer zu Google, wenn du den Kalender verbindest.")
-                .font(.caption).foregroundStyle(.secondary)
-            Section("Tastenkürzel") {
-                shortcut("Neue Aufgabe", "⌘N  oder Doppelklick aufs Board")
-                shortcut("Subtask der Auswahl", "⇧⌘N")
-                shortcut("Schnell hinzufügen", "⌥ Leertaste")
-                shortcut("Neue Notiz", "⌥⌘N")
-                shortcut("Start / Board / Zeitplan / Notizen / Einkauf", "⌘1 … ⌘5")
-                shortcut("In Orgize notieren (systemweit)", "⌘ Leertaste → „Zu Orgize hinzufügen“")
-                shortcut("Erledigt umschalten", "⌘↩")
-                shortcut("Board / Zeitplan", "⌘1 / ⌘2")
-                shortcut("Subtree verschieben", "⌥ + Knoten ziehen")
-                Text("⌘ Leertaste ist systemweit für Spotlight reserviert, deshalb ⌥ Leertaste.")
-                    .font(.caption).foregroundStyle(.secondary)
+        PanelHeader(title: "Einstellungen") { EmptyView() }
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(SettingsTab.allCases) { tab in
+                PanelRow(title: tab.label, selected: store.settingsTab == tab) {
+                    Image(systemName: tab.symbol).font(.system(size: 13)).foregroundStyle(Theme.mutedText)
+                } action: { withAnimation(Theme.snappy) { store.settingsTab = tab } }
             }
         }
-        .formStyle(.grouped)
-    }
-
-    private func shortcut(_ name: String, _ keys: String) -> some View {
-        LabeledContent(name) { Text(keys).foregroundStyle(.secondary).monospaced() }
+        .padding(.horizontal, Theme.m)
+        .padding(.top, Theme.m)
     }
 }
 
-struct PeopleSettingsView: View {
+// MARK: - Google Kalender
+
+private struct GoogleCalendarSettings: View {
+    @Environment(AppStore.self) private var store
+    @Environment(CalendarSync.self) private var sync
+    @ViewState private var clientID = ""
+    @ViewState private var clientSecret = ""
+    @ViewState private var showSetup = false
+
+    var body: some View {
+        let s = store.data.calendar
+        VStack(alignment: .leading, spacing: Theme.gutter) {
+            if case .error(let msg) = sync.status {
+                Label(msg, systemImage: "exclamationmark.triangle.fill")
+                    .font(.ui(13)).foregroundStyle(Theme.red)
+                    .padding(Theme.m).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.red.opacity(0.08)))
+            }
+            if s.isConnected { connected(s) } else { signIn(s) }
+            SettingsCard(title: "Projekte und Kalenderfarben",
+                         subtitle: "Ordne jedem Projekt eine Google-Farbe zu. Termine in dieser Farbe erscheinen im Zeitplan des Projekts, exportierte Aufgaben bekommen sie, und das Projekt übernimmt sie im Board, im Zeitplan und im Cluster.") {
+                ForEach(store.data.projects) { p in
+                    SettingRow(title: p.name, detail: p.googleColorID.map { "Google: \(GoogleEventColor.byID($0).name)" } ?? "Keine Google-Farbe") {
+                        ColorDots(selected: p.googleColorID) { store.setProjectGoogleColor(p.id, $0) }
+                    }
+                }
+            }
+        }
+        .onAppear { clientID = s.clientID; showSetup = s.clientID.isEmpty }
+    }
+
+    @ViewBuilder
+    private func signIn(_ s: OrgizeCore.CalendarSettings) -> some View {
+        let ready = !clientID.trimmingCharacters(in: .whitespaces).isEmpty
+            && (!clientSecret.isEmpty || sync.auth.clientSecret != nil)
+        SettingsCard(title: "Mit Google anmelden",
+                     subtitle: "Die Anmeldung läuft in deinem Browser direkt bei Google. Orgize sieht dein Passwort nie und bekommt nur das Recht, Kalender aufzulisten und Termine zu lesen und zu schreiben.") {
+            HStack(spacing: Theme.m) {
+                if sync.status == .connecting {
+                    ProgressView().controlSize(.small)
+                    Text("Warte auf die Anmeldung im Browser …").font(.ui(13)).foregroundStyle(Theme.mutedText)
+                    Spacer()
+                    Button("Abbrechen") { sync.cancelConnect() }.buttonStyle(OutlineButtonStyle())
+                } else {
+                    Button {
+                        Task { await sync.connect(clientID: clientID, clientSecret: clientSecret); clientSecret = "" }
+                    } label: { Label("Mit Google anmelden", systemImage: "person.crop.circle.badge.checkmark") }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(!ready)
+                    if !ready {
+                        Text("Zuerst unten den Google-Zugang einrichten.").font(.ui(13)).foregroundStyle(Theme.mutedText)
+                    }
+                    Spacer()
+                }
+            }
+            .padding(.vertical, Theme.m)
+        }
+        SettingsCard(title: "Google-Zugang einrichten (einmalig, ca. 5 Minuten)",
+                     subtitle: "Google lässt private Apps nur mit einem eigenen, kostenlosen Zugang zu. Er gehört dir, keine Daten laufen über fremde Server.") {
+            VStack(alignment: .leading, spacing: Theme.m) {
+                Button { withAnimation(Theme.snappy) { showSetup.toggle() } } label: {
+                    HStack {
+                        Text(showSetup ? "Anleitung ausblenden" : "Anleitung zeigen").font(.ui(13, .medium))
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                            .rotationEffect(.degrees(showSetup ? 180 : 0))
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if showSetup {
+                    VStack(alignment: .leading, spacing: 8) {
+                        step(1, "In der Google Cloud Console ein Projekt anlegen und „Google Calendar API“ aktivieren.")
+                        step(2, "„OAuth-Zustimmungsbildschirm“: Typ Extern, dich selbst als Testnutzer eintragen.")
+                        step(3, "„Anmeldedaten“ → „OAuth-Client-ID erstellen“ → Anwendungstyp „Desktop-App“.")
+                        step(4, "Client-ID und Client-Secret hier einfügen, dann oben „Mit Google anmelden“.")
+                        Button {
+                            NSWorkspace.shared.open(URL(string: "https://console.cloud.google.com/apis/credentials")!)
+                        } label: { Label("Google Cloud Console öffnen", systemImage: "arrow.up.right") }
+                            .buttonStyle(OutlineButtonStyle())
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+                TextField("Client-ID (….apps.googleusercontent.com)", text: $clientID).fieldBox()
+                SecureField(sync.auth.clientSecret == nil ? "Client-Secret" : "Client-Secret (im Schlüsselbund gespeichert)",
+                            text: $clientSecret).fieldBox()
+                Text("Das Secret liegt nur im macOS-Schlüsselbund dieses Macs, nie in der Datendatei.")
+                    .font(.ui(12)).foregroundStyle(Theme.mutedText)
+            }
+            .padding(.vertical, Theme.m)
+        }
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.s) {
+            Text("\(n)").font(.ui(12, .semibold)).monospacedDigit()
+                .frame(width: 20, height: 20).background(Circle().fill(Theme.muted))
+            Text(text).font(.ui(13)).foregroundStyle(Theme.foreground.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private func connected(_ s: OrgizeCore.CalendarSettings) -> some View {
+        SettingsCard(title: "Konto") {
+            SettingRow(title: "Verbunden", detail: s.accountHint.isEmpty ? "Google" : s.accountHint) {
+                Badge(text: "Aktiv", style: .soft(Theme.green))
+            }
+            SettingRow(title: "Letzte Synchronisierung",
+                       detail: s.lastSync.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "noch nie") {
+                HStack(spacing: Theme.s) {
+                    if sync.isBusy { ProgressView().controlSize(.small) }
+                    Button("Jetzt synchronisieren") { Task { await sync.sync() } }
+                        .buttonStyle(OutlineButtonStyle()).disabled(sync.isBusy)
+                }
+            }
+            SettingRow(title: "Abmelden", detail: "Widerruft den Zugang bei Google und löscht das Token aus dem Schlüsselbund.") {
+                Button("Trennen") { Task { await sync.disconnect() } }.buttonStyle(OutlineButtonStyle())
+                    .foregroundStyle(Theme.red)
+            }
+        }
+        SettingsCard(title: "Kalender anzeigen", subtitle: "Diese Kalender erscheinen unter „Kalender“, im Zeitplan und auf der Startseite.") {
+            ForEach(s.calendars) { c in
+                Toggle(isOn: Binding(
+                    get: { s.readCalendarIDs.contains(c.id) },
+                    set: { on in
+                        store.updateCalendar { st in
+                            st.readCalendarIDs.removeAll { $0 == c.id }
+                            if on { st.readCalendarIDs.append(c.id) }
+                        }
+                        Task { await sync.sync() }
+                    })) {
+                    HStack(spacing: Theme.s) {
+                        Circle().fill(Color(hex: c.colorHex ?? "#888888")).frame(width: 10, height: 10)
+                        Text(c.name).font(.ui(14))
+                    }
+                }
+                .toggleStyle(ShadSwitch())
+                .padding(.vertical, Theme.m)
+            }
+        }
+        SettingsCard(title: "Aufgaben in Google eintragen",
+                     subtitle: "Aufgaben mit „In Google Kalender eintragen“ werden als ganztägige Termine angelegt und bei Änderungen aktualisiert.") {
+            SettingRow(title: "Kalender") {
+                Picker("", selection: Binding(get: { s.exportCalendarID }, set: { v in store.updateCalendar { $0.exportCalendarID = v } })) {
+                    ForEach(s.calendars.filter(\.canWrite)) { Text($0.name).tag($0.id) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            SettingRow(title: "Standardfarbe", detail: "Für Projekte ohne eigene Google-Farbe.") {
+                ColorDots(selected: s.exportColorID, allowNone: false) { id in
+                    store.updateCalendar { $0.exportColorID = id ?? "5" }
+                    sync.scheduleExport()
+                }
+            }
+            Toggle(isOn: Binding(get: { s.autoExport }, set: { v in store.updateCalendar { $0.autoExport = v } })) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Änderungen automatisch übertragen").font(.ui(14, .medium))
+                    Text("Sonst nur beim Synchronisieren.").font(.ui(13)).foregroundStyle(Theme.mutedText)
+                }
+            }
+            .toggleStyle(ShadSwitch()).padding(.vertical, Theme.m)
+            SettingRow(title: "Alles mit Zeitraum exportieren") {
+                Button("Exportieren") { Task { await sync.exportAllTimeboxed() } }.buttonStyle(OutlineButtonStyle())
+            }
+        }
+    }
+}
+
+/// Eleven Google event colours as small dots (+ "none").
+struct ColorDots: View {
+    let selected: String?
+    var allowNone = true
+    let pick: (String?) -> Void
+    var body: some View {
+        HStack(spacing: 5) {
+            if allowNone {
+                Button { pick(nil) } label: {
+                    Image(systemName: "nosign").font(.system(size: 11)).foregroundStyle(Theme.mutedText)
+                        .frame(width: 18, height: 18)
+                        .overlay(Circle().strokeBorder(Theme.foreground, lineWidth: selected == nil ? 1.5 : 0).padding(-3))
+                }
+                .buttonStyle(.plain).help("Keine")
+            }
+            ForEach(GoogleEventColor.all) { c in
+                Button { pick(c.id) } label: {
+                    Circle().fill(Color(hex: c.hex)).frame(width: 16, height: 16)
+                        .overlay(Circle().strokeBorder(Theme.foreground, lineWidth: selected == c.id ? 1.5 : 0).padding(-3))
+                        .scaleEffect(selected == c.id ? 1.1 : 1)
+                }
+                .buttonStyle(.plain).help(c.name)
+            }
+        }
+        .animation(Theme.quick, value: selected)
+    }
+}
+
+// MARK: - Island, Siri, Spotlight, Widgets
+
+private struct EverywhereSettings: View {
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.gutter) {
+            SettingsCard(title: "Island an der Notch") {
+                Toggle(isOn: Binding(get: { store.data.islandEnabled }, set: { store.setIslandEnabled($0) })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Island anzeigen").font(.ui(14, .medium))
+                        Text("Beim Überfahren der Notch: nächste Aufgaben zum Abhaken und vier Schnellnotizen.")
+                            .font(.ui(13)).foregroundStyle(Theme.mutedText)
+                    }
+                }
+                .toggleStyle(ShadSwitch()).padding(.vertical, Theme.m)
+            }
+            SettingsCard(title: "Siri und Kurzbefehle") {
+                SettingRow(title: "„Hey Siri, neue Aufgabe in Orgize“",
+                           detail: "Frei sprechen, auch länger. Orgize nimmt Titel, Termin, Priorität, Personen, Projekt und Teilschritte heraus.") {
+                    Image(systemName: "waveform").foregroundStyle(Theme.mutedText)
+                }
+                SettingRow(title: "Kurzbefehle-App öffnen", detail: "Dort findest du „Aufgabe anlegen“ und „Zu Orgize hinzufügen“.") {
+                    Button("Öffnen") { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app")) }
+                        .buttonStyle(OutlineButtonStyle())
+                }
+            }
+            SettingsCard(title: "Spotlight") {
+                SettingRow(title: "⌘ Leertaste → „Zu Orgize hinzufügen“",
+                           detail: "Text eingeben: Er landet in der Notiz „Eingang“, Aufgaben darin werden als Knoten vorgeschlagen.") {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.mutedText)
+                }
+            }
+            SettingsCard(title: "Widgets", subtitle: "Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „Orgize“ suchen und ziehen.") {
+                VStack(alignment: .leading, spacing: Theme.m) {
+                    HStack(alignment: .top, spacing: 10) {
+                        WidgetThumb { FocusWidgetContent(family: .small, date: Date(), data: store.data) }
+                        WidgetThumb { WeekWidgetContent(family: .small, date: Date(), data: store.data) }
+                        WidgetThumb { ShoppingWidgetContent(family: .small, data: store.data) }
+                    }
+                    HStack {
+                        Button("Schreibtisch zeigen") { NSApp.hide(nil); NSWorkspace.shared.hideOtherApplications() }
+                            .buttonStyle(PrimaryButtonStyle())
+                        Button("Widget-Einstellungen") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!)
+                        }
+                        .buttonStyle(OutlineButtonStyle())
+                    }
+                }
+                .padding(.vertical, Theme.m)
+            }
+        }
+    }
+}
+
+private struct WidgetThumb<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        content()
+            .padding(Theme.m)
+            .frame(width: 152, height: 152, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.background))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.border))
+            .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Allgemein
+
+private struct GeneralSettings: View {
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        SettingsCard(title: "Allgemein") {
+            Toggle(isOn: Binding(get: { store.data.showFocusInMenuBar }, set: { store.setShowFocusInMenuBar($0) })) {
+                Text("Fokus-Aufgabe in der Menüleiste anzeigen").font(.ui(14, .medium))
+            }
+            .toggleStyle(ShadSwitch()).padding(.vertical, Theme.m)
+            Toggle(isOn: Binding(get: { store.data.useAppleIntelligence }, set: { store.setUseAppleIntelligence($0) })) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Apple Intelligence verwenden").font(.ui(14, .medium))
+                    Text(NoteAI.isAvailable
+                         ? "Fasst Siri-Diktate zusammen, verfeinert Notiz-Vorschläge und kürzt Rezeptschritte. Läuft auf dem Mac, ohne Internet."
+                         : NoteAI.unavailableReason)
+                        .font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(ShadSwitch()).padding(.vertical, Theme.m)
+            .disabled(!NoteAI.isAvailable)
+            SettingRow(title: "Daten", detail: DataFile.url.path) {
+                Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([DataFile.url]) }
+                    .buttonStyle(OutlineButtonStyle())
+            }
+        }
+    }
+}
+
+// MARK: - Personen
+
+private struct PeopleSettings: View {
     @Environment(AppStore.self) private var store
     @ViewState private var newName = ""
     var body: some View {
-        Form {
-            Section("Kolleg:innen & Beteiligte") {
-                ForEach(store.data.people) { p in
-                    HStack {
-                        Button { store.recolorPerson(p.id) } label: { MonogramAvatar(p, size: 26) }
-                            .buttonStyle(.plain).help("Farbe wechseln")
-                        TextField("Name", text: Binding(get: { p.name }, set: { store.renamePerson(p.id, to: $0) }))
-                            .textFieldStyle(.plain)
-                        Spacer()
-                        let count = store.data.tasks.filter { $0.people.contains(p.id) }.count
-                        Text("\(count) Aufgaben").foregroundStyle(.secondary).font(.caption)
-                        Button(role: .destructive) { store.removePerson(p.id) } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless)
-                    }
+        SettingsCard(title: "Personen") {
+            ForEach(store.data.people) { p in
+                HStack(spacing: Theme.m) {
+                    Button { store.recolorPerson(p.id) } label: { MonogramAvatar(p, size: 28) }
+                        .buttonStyle(.plain).help("Farbe wechseln")
+                    TextField("Name", text: Binding(get: { p.name }, set: { store.renamePerson(p.id, to: $0) }))
+                        .textFieldStyle(.plain).font(.ui(14))
+                    Spacer()
+                    let count = store.data.tasks.filter { $0.people.contains(p.id) }.count
+                    Text("\(count) Aufgaben").font(.ui(12)).foregroundStyle(Theme.mutedText)
+                    Button { store.removePerson(p.id) } label: { Image(systemName: "trash") }
+                        .buttonStyle(GhostButtonStyle(padding: 6)).foregroundStyle(Theme.mutedText)
                 }
-                HStack {
-                    TextField("Neue Person", text: $newName).onSubmit(add)
-                    Button("Hinzufügen", action: add).disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
+                .padding(.vertical, Theme.s)
             }
+            HStack(spacing: Theme.s) {
+                TextField("Neue Person", text: $newName).fieldBox().onSubmit(add)
+                Button("Hinzufügen", action: add).buttonStyle(OutlineButtonStyle())
+                    .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .padding(.vertical, Theme.m)
         }
-        .formStyle(.grouped)
     }
     private func add() {
         guard !newName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
@@ -93,104 +387,79 @@ struct PeopleSettingsView: View {
     }
 }
 
-struct CalendarSettingsView: View {
-    @Environment(AppStore.self) private var store
-    @Environment(CalendarSync.self) private var sync
-    @ViewState private var clientID = ""
-    @ViewState private var clientSecret = ""
+// MARK: - Datenschutz
 
+private struct PrivacySettings: View {
     var body: some View {
-        let s = store.data.calendar
-        Form {
-            if !s.isConnected {
-                Section {
-                    Text("Orgize spricht direkt mit der Google Calendar API. Dafür brauchst du einen eigenen OAuth-Client (einmalig, kostenlos):")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("1. console.cloud.google.com → neues Projekt → „Google Calendar API“ aktivieren")
-                        Text("2. OAuth-Zustimmungsbildschirm: Extern, dich selbst als Testnutzer eintragen")
-                        Text("3. Anmeldedaten → OAuth-Client-ID → Anwendungstyp „Desktop-App“")
-                        Text("4. Client-ID und Client-Secret hier eintragen und verbinden")
-                    }
-                    .font(.callout).foregroundStyle(.secondary)
-                    TextField("Client-ID", text: $clientID)
-                    SecureField("Client-Secret", text: $clientSecret)
-                    HStack {
-                        if sync.status == .connecting {
-                            ProgressView().controlSize(.small)
-                            Text("Warte auf Anmeldung im Browser …").foregroundStyle(.secondary)
-                            Spacer()
-                            Button("Abbrechen") { sync.cancelConnect() }
-                        } else {
-                            Spacer()
-                            Button("Mit Google verbinden") {
-                                Task { await sync.connect(clientID: clientID, clientSecret: clientSecret) }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(clientID.isEmpty || (clientSecret.isEmpty && sync.auth.clientSecret == nil))
-                        }
-                    }
-                } header: { Text("Verbinden") }
-            } else {
-                Section("Konto") {
-                    LabeledContent("Verbunden", value: s.accountHint.isEmpty ? "Google" : s.accountHint)
-                    LabeledContent("Letzte Synchronisierung") {
-                        Text(s.lastSync.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "–")
-                    }
-                    HStack {
-                        Button("Jetzt synchronisieren") { Task { await sync.sync() } }.disabled(sync.isBusy)
-                        if sync.isBusy { ProgressView().controlSize(.small) }
-                        Spacer()
-                        Button("Trennen", role: .destructive) { Task { await sync.disconnect() } }
-                    }
-                }
-                Section("Lesen") {
-                    ForEach(s.calendars) { c in
-                        Toggle(isOn: Binding(
-                            get: { s.readCalendarIDs.contains(c.id) },
-                            set: { on in
-                                store.updateCalendar { st in
-                                    st.readCalendarIDs.removeAll { $0 == c.id }
-                                    if on { st.readCalendarIDs.append(c.id) }
-                                }
-                                Task { await sync.sync() }
-                            })) {
-                            HStack {
-                                Circle().fill(Color(hex: c.colorHex ?? "#888888")).frame(width: 10, height: 10)
-                                Text(c.name)
-                            }
-                        }
-                    }
-                }
-                Section("Exportieren") {
-                    Picker("Kalender", selection: Binding(
-                        get: { s.exportCalendarID }, set: { v in store.updateCalendar { $0.exportCalendarID = v } })) {
-                        ForEach(s.calendars.filter(\.canWrite)) { Text($0.name).tag($0.id) }
-                    }
-                    LabeledContent("Farbe") {
-                        HStack(spacing: 6) {
-                            ForEach(GoogleEventColor.all) { c in
-                                Button { store.updateCalendar { $0.exportColorID = c.id }; sync.scheduleExport() } label: {
-                                    Circle().fill(Color(hex: c.hex))
-                                        .frame(width: 18, height: 18)
-                                        .overlay(Circle().strokeBorder(.primary, lineWidth: s.exportColorID == c.id ? 2 : 0).padding(-3))
-                                }
-                                .buttonStyle(.plain)
-                                .help(c.name)
-                            }
-                        }
-                    }
-                    Toggle("Änderungen automatisch übertragen", isOn: Binding(
-                        get: { s.autoExport }, set: { v in store.updateCalendar { $0.autoExport = v } }))
-                    Text("Aufgaben mit „In Google Kalender eintragen“ werden als ganztägige Termine in \(GoogleEventColor.byID(s.exportColorID).name) angelegt und bei Änderungen aktualisiert.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("Alle Aufgaben mit Zeitraum exportieren") { Task { await sync.exportAllTimeboxed() } }
-                }
+        VStack(alignment: .leading, spacing: Theme.gutter) {
+            SettingsCard(title: "Wohin sich Orgize verbindet") {
+                point("network", "Nur zu Google, wenn der Kalender verbunden ist",
+                      "oauth2.googleapis.com und www.googleapis.com. Jede Anfrage wird gegen diese Liste geprüft, andere Ziele sind gesperrt.")
+                point("link", "Rezept-Links nur auf deinen Klick",
+                      "Die eingefügte Seite und ihr Foto, sonst nichts. Adressen im lokalen Netz werden nicht geladen.")
+                point("waveform", "Siri und Apple Intelligence bleiben auf dem Mac",
+                      "Die Zusammenfassung läuft mit dem On-Device-Modell, nicht in der Cloud.")
             }
-            if case .error(let msg) = sync.status {
-                Section { Label(msg, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+            SettingsCard(title: "Wie die Verbindungen geschützt sind") {
+                point("lock", "Nur HTTPS mit TLS 1.2 oder neuer",
+                      "Zertifikate werden von macOS geprüft. Unverschlüsselte Verbindungen und Weiterleitungen zu anderen Servern werden abgelehnt.")
+                point("key", "Google-Anmeldung mit PKCE",
+                      "Anmeldung im Browser direkt bei Google, Rückleitung nur an 127.0.0.1 auf diesem Mac, mit Einmal-Code und Zufallsprüfung gegen Abfangen.")
+                point("person.badge.key", "Minimale Rechte",
+                      "Kalenderliste lesen, Termine lesen und schreiben. Kein Zugriff auf Gmail, Drive, Kontakte oder Kalender-Freigaben.")
+                point("lock.shield", "Token im Schlüsselbund",
+                      "Nur auf diesem Mac und nur lesbar, wenn er entsperrt ist. Kein Abgleich über iCloud. „Trennen“ widerruft den Zugang bei Google.")
+                point("eye.slash", "Keine Cookies, kein Cache, keine Tracker",
+                      "Jede Verbindung ist flüchtig und hinterlässt nichts auf der Platte.")
+            }
+            SettingsCard(title: "Wo deine Daten liegen") {
+                point("internaldrive", "Lokal in einer Datei",
+                      "\(DataFile.url.path), nur für deinen Benutzer lesbar. Beim Start wird daneben eine Sicherung angelegt.")
+                point("photo", "Rezeptfotos werden neu kodiert",
+                      "Verkleinert als JPEG gespeichert. Metadaten des Originals bleiben nicht erhalten.")
             }
         }
-        .formStyle(.grouped)
-        .onAppear { clientID = store.data.calendar.clientID }
+    }
+
+    private func point(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: Theme.m) {
+            Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(Theme.accent).frame(width: 22)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.ui(14, .medium))
+                Text(text).font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, Theme.m)
+    }
+}
+
+// MARK: - Tastenkürzel
+
+private struct ShortcutSettings: View {
+    var body: some View {
+        SettingsCard(title: "Tastenkürzel") {
+            row("Start · Projekte · Kalender · Notizen · Rezepte · Einkauf", "⌘1 … ⌘6")
+            row("Einstellungen", "⌘,")
+            row("Neue Aufgabe", "⌘N  oder Doppelklick aufs Board")
+            row("Subtask der Auswahl", "⇧⌘N")
+            row("Schnell hinzufügen", "⌥ Leertaste")
+            row("Neue Notiz", "⌥⌘N")
+            row("Erledigt umschalten", "⌘↩")
+            row("Termin kopieren / im Board als Aufgabe einfügen", "⌘C / ⌘V")
+            row("Zeitplan ein-/ausblenden", "⌘J")
+            row("Seitenleiste", "⌃⌘S")
+            row("Subtree verschieben", "⌥ + Knoten ziehen")
+            row("Cluster verschieben", "⌥ + ziehen")
+        }
+    }
+    private func row(_ name: String, _ keys: String) -> some View {
+        HStack {
+            Text(name).font(.ui(14))
+            Spacer()
+            Text(keys).font(.ui(13, .medium)).monospaced().foregroundStyle(Theme.mutedText)
+                .padding(.horizontal, 8).frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.muted))
+        }
+        .padding(.vertical, Theme.s)
     }
 }

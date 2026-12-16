@@ -4,24 +4,40 @@ import Foundation
 import Network
 import Security
 
-/// The only network access Orgize performs. Every request is checked against this list.
+/// The only network access Orgize performs on its own. Every request is checked against this list.
+/// Hardening: HTTPS only, TLS 1.2+, system certificate validation (App Transport Security), no redirects,
+/// no cookies, no cache, no credentials stored by URLSession, responses capped in size.
 enum GoogleHTTP {
     static let allowedHosts: Set<String> = ["oauth2.googleapis.com", "www.googleapis.com"]
+    static let maxResponseBytes = 8 * 1024 * 1024
 
     static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 20
+        c.timeoutIntervalForResource = 60
         c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.urlCredentialStorage = nil
         c.urlCache = nil
-        return URLSession(configuration: c)
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.tlsMinimumSupportedProtocolVersion = .TLSv12
+        c.waitsForConnectivity = false
+        return URLSession(configuration: c, delegate: NoRedirects.shared, delegateQueue: nil)
     }()
 
+    static func isAllowed(_ url: URL?) -> Bool {
+        guard let url, url.scheme == "https", let host = url.host, allowedHosts.contains(host),
+              url.user == nil, url.password == nil, url.port == nil || url.port == 443 else { return false }
+        return true
+    }
+
     static func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        guard let host = request.url?.host, allowedHosts.contains(host), request.url?.scheme == "https" else {
-            throw GoogleError.blockedHost(request.url?.host ?? "?")
-        }
+        guard isAllowed(request.url) else { throw GoogleError.blockedHost(request.url?.host ?? "?") }
+        var request = request
+        request.httpShouldHandleCookies = false
         let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw GoogleError.badResponse }
+        guard let http = response as? HTTPURLResponse, isAllowed(http.url) else { throw GoogleError.badResponse }
+        guard data.count <= maxResponseBytes else { throw GoogleError.badResponse }
         return (data, http)
     }
 
@@ -30,6 +46,13 @@ enum GoogleHTTP {
         c.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
         return Data((c.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
     }
+}
+
+/// Refuses every HTTP redirect, so a request can never end up at another host.
+final class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let shared = NoRedirects()
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? { nil }
 }
 
 enum GoogleError: LocalizedError {
@@ -67,7 +90,8 @@ enum Keychain {
         guard let value else { return }
         var add = base
         add[kSecValueData as String] = Data(value.utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        // Only on this Mac (never synced or restored to another device), only readable while unlocked.
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         SecItemAdd(add as CFDictionary, nil)
     }
 
@@ -87,8 +111,9 @@ enum Keychain {
 
 @MainActor
 final class GoogleAuth {
+    /// Least privilege: read the calendar list, read/write events. No access to settings, sharing or other Google data.
     static let scopes = [
-        "https://www.googleapis.com/auth/calendar.readonly",
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
         "https://www.googleapis.com/auth/calendar.events",
     ]
 
@@ -293,7 +318,9 @@ final class LoopbackServer: @unchecked Sendable {
     }
 
     private func respond(_ conn: NWConnection, status: String, body: String) {
-        let response = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        let response = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\n"
+            + "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n"
+            + "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n\(body)"
         conn.send(content: Data(response.utf8), completion: .contentProcessed { _ in conn.cancel() })
     }
 }

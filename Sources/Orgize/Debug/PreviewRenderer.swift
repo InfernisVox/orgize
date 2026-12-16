@@ -11,6 +11,19 @@ enum PreviewRenderer {
         let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
+        if ProcessInfo.processInfo.environment["ORGIZE_REAL_RECIPE"] != nil, let real = DataFile.load() {
+            let st = AppStore(sample: true)
+            for r in real.recipes.reversed() { st.addRecipe(r) }
+            for r in real.recipes {
+                st.openRecipeID = r.id
+                render(RecipesView(scrolls: false).environment(st), size: CGSize(width: 1200, height: 900),
+                       scheme: .dark, to: dir.appendingPathComponent("real-\(r.id.uuidString.prefix(4)).png"))
+            }
+            st.openRecipeID = nil
+            render(RecipesView(scrolls: false).environment(st), size: CGSize(width: 1100, height: 720),
+                   scheme: .dark, to: dir.appendingPathComponent("real-grid.png"))
+            exit(0)
+        }
         let store = AppStore(sample: true)
         store.selection = store.data.tasks.first { $0.title == "UI Design" }?.id
         let sync = CalendarSync(store: store)
@@ -22,6 +35,27 @@ enum PreviewRenderer {
             store.update(wcag.id) { $0.end = Cal.add(days: 3, to: end) } // demo conflict
         }
         let web = store.data.projects.first?.id
+        // Sample Google events for the calendar page (preview only, nothing is saved).
+        let week = Cal.week(containing: Date()).start
+        func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { Cal.shared.date(byAdding: .minute, value: h * 60 + m, to: Cal.add(days: d, to: week))! }
+        if let web { store.setProjectGoogleColor(web, "9") }
+        store.setEvents([
+            CalendarEvent(id: "g1", calendarID: "primary", title: "Sprint Review", start: at(1, 10), end: at(1, 11, 30),
+                          isAllDay: false, colorHex: GoogleEventColor.byID("9").hex, isFromOrgize: false, colorID: "9",
+                          location: "Raum 2.14", details: "Demo der neuen Startseite"),
+            CalendarEvent(id: "g2", calendarID: "primary", title: "Zahnarzt", start: at(2, 8, 30), end: at(2, 9, 15),
+                          isAllDay: false, colorHex: GoogleEventColor.byID("11").hex, isFromOrgize: false, colorID: "11"),
+            CalendarEvent(id: "g3", calendarID: "primary", title: "Design-Sync mit Anna", start: at(2, 14), end: at(2, 15),
+                          isAllDay: false, colorHex: GoogleEventColor.byID("9").hex, isFromOrgize: false, colorID: "9"),
+            CalendarEvent(id: "g4", calendarID: "primary", title: "Kundentermin", start: at(2, 14, 30), end: at(2, 16),
+                          isAllDay: false, colorHex: "#039BE5", isFromOrgize: false),
+            CalendarEvent(id: "g5", calendarID: "primary", title: "Konferenz Berlin", start: at(3, 0), end: at(5, 0),
+                          isAllDay: true, colorHex: GoogleEventColor.byID("5").hex, isFromOrgize: false, colorID: "5"),
+            CalendarEvent(id: "g6", calendarID: "primary", title: "Laufen", start: at(4, 18), end: at(4, 19),
+                          isAllDay: false, colorHex: GoogleEventColor.byID("2").hex, isFromOrgize: false, colorID: "2"),
+        ])
+        store.calendarWeek = week
+        store.selectedEventIDs = ["g1"]
         let island = IslandModel()
         island.expanded = true
         island.notchSize = CGSize(width: 200, height: 32)
@@ -53,6 +87,18 @@ enum PreviewRenderer {
                    scheme: scheme, to: dir.appendingPathComponent("menubar-\(suffix).png"))
             render(HomeView(scrolls: false).environment(store).environment(sync), size: CGSize(width: 1000, height: 980),
                    scheme: scheme, to: dir.appendingPathComponent("home-\(suffix).png"))
+            render(CalendarPage(scrolls: false).environment(store).environment(sync), size: CGSize(width: 1100, height: 760),
+                   scheme: scheme, to: dir.appendingPathComponent("calendar-\(suffix).png"))
+            render(HStack(spacing: 0) { VStack(spacing: 0) { CalendarPanel() }.frame(width: 232) }
+                .environment(store).environment(sync), size: CGSize(width: 232, height: 760),
+                   scheme: scheme, to: dir.appendingPathComponent("calendar-panel-\(suffix).png"))
+            for tab in [SettingsTab.calendar, .everywhere, .privacy] {
+                store.settingsTab = tab
+                render(SettingsPage(scrolls: false).environment(store).environment(sync), size: CGSize(width: 900, height: 1100),
+                       scheme: scheme, to: dir.appendingPathComponent("settings-\(tab.rawValue)-\(suffix).png"))
+            }
+            render(RecipesPanelPreview().environment(store), size: CGSize(width: 232, height: 760),
+                   scheme: scheme, to: dir.appendingPathComponent("recipes-panel-\(suffix).png"))
             render(ShoppingView(scrolls: false).environment(store), size: CGSize(width: 900, height: 560),
                    scheme: scheme, to: dir.appendingPathComponent("shopping-\(suffix).png"))
             if let note = store.data.notes.first {
@@ -115,6 +161,7 @@ private struct BoardPreview: View {
                     .offset(x: t.position.x + offset.width, y: t.position.y + offset.height)
                     .zIndex(store.selection == t.id ? 1 : 0)
             }
+            EdgeLayer(planner: planner, frameOf: frames, link: nil, labelsOnly: true).zIndex(2)
         }
     }
 }
@@ -157,7 +204,11 @@ private struct ClusterPreview: View {
         let idx = Dictionary(uniqueKeysWithValues: store.data.projects.enumerated().map { ($1.id, $0) })
         let nodes = store.data.tasks.map { ClusterLayout.Node(id: $0.id, group: idx[$0.projectID ?? UUID()] ?? 0) }
         let edges = store.data.tasks.compactMap { t in t.parentID.map { ($0, t.id) } } + store.data.dependencies.map { ($0.from, $0.to) }
-        let pos = ClusterLayout.layout(nodes: nodes, edges: edges, groups: idx.count).mapValues { CGPoint(x: $0.x, y: $0.y) }
+        let pos = ClusterLayout.layout(nodes: nodes, edges: edges, groups: idx.count)
         ClusterView(todayOnly: false, preset: pos, presetSize: CGSize(width: 1100, height: 620))
     }
+}
+
+private struct RecipesPanelPreview: View {
+    var body: some View { VStack(spacing: 0) { RecipesPanel() }.frame(width: 232).background(Theme.sidebar) }
 }

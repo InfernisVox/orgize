@@ -5,12 +5,16 @@ import OrgizeCore
 /// Single source of truth for the app. All mutations go through here so that
 /// saving, undo, widget refresh and calendar export stay consistent.
 enum AppSection: String, CaseIterable, Identifiable {
-    case home, projects, notes, recipes, shopping
+    case home, projects, calendar, notes, recipes, shopping, settings
     var id: String { rawValue }
+    /// Sections in the icon rail (settings sits at the bottom of the rail).
+    static let rail: [AppSection] = [.home, .projects, .calendar, .notes, .recipes, .shopping]
     var label: String {
         switch self {
         case .home: "Start"
         case .projects: "Projekte"
+        case .calendar: "Kalender"
+        case .settings: "Einstellungen"
         case .notes: "Notizen"
         case .recipes: "Rezepte"
         case .shopping: "Einkaufsliste"
@@ -20,6 +24,8 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .home: "house"
         case .projects: "square.stack.3d.up"
+        case .calendar: "calendar"
+        case .settings: "gearshape"
         case .notes: "note.text"
         case .recipes: "fork.knife"
         case .shopping: "cart"
@@ -28,8 +34,33 @@ enum AppSection: String, CaseIterable, Identifiable {
     var selectedSymbol: String { symbol }
 }
 
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case calendar, everywhere, general, people, privacy, shortcuts
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .calendar: "Google Kalender"
+        case .everywhere: "Island, Siri & Widgets"
+        case .general: "Allgemein"
+        case .people: "Personen"
+        case .privacy: "Datenschutz"
+        case .shortcuts: "Tastenkürzel"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .calendar: "calendar"
+        case .everywhere: "capsule"
+        case .general: "slider.horizontal.3"
+        case .people: "person.2"
+        case .privacy: "lock.shield"
+        case .shortcuts: "command"
+        }
+    }
+}
+
 enum RecipeFilter: Hashable {
-    case all, favorites, quick, source(String)
+    case all, favorites, quick, source(String), category(RecipeCategory)
 }
 
 @MainActor
@@ -48,6 +79,12 @@ final class AppStore {
     var notesSearch = ""
     var recipeSearch = ""
     var recipeFilter: RecipeFilter = .all
+    /// Ingredient names the recipe grid is filtered by (all must be in a recipe).
+    var recipeIngredients: Set<String> = []
+    var settingsTab: SettingsTab = .calendar
+    /// First day of the week shown in "Kalender".
+    var calendarWeek: Date = Cal.week(containing: Date()).start
+    var selectedEventIDs: Set<String> = []
 
     @ObservationIgnored weak var undoManager: UndoManager?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -71,6 +108,13 @@ final class AppStore {
             try? DataFile.save(data) // so the widget has something to show right away
         }
         if data.notes.isEmpty { data.notes = [AppStore.welcomeNote()] }
+        // One-time: recipes saved before categories existed get a guessed category.
+        if !UserDefaults.standard.bool(forKey: "recipes.categorized.v1") {
+            for i in data.recipes.indices where data.recipes[i].category == nil {
+                data.recipes[i].category = RecipeCategory.guess(title: data.recipes[i].title)
+            }
+            UserDefaults.standard.set(true, forKey: "recipes.categorized.v1")
+        }
     }
 
     var planner: Planner { Planner(data) }
@@ -267,9 +311,21 @@ final class AppStore {
         changed(tasks: false)
     }
 
+    /// Ties a project to a Google Calendar event colour (nil = none). The project takes on that colour.
+    func setProjectGoogleColor(_ id: UUID, _ colorID: String?) {
+        guard let i = data.projects.firstIndex(where: { $0.id == id }) else { return }
+        // One colour belongs to one project.
+        if let colorID {
+            for j in data.projects.indices where data.projects[j].googleColorID == colorID { data.projects[j].googleColorID = nil }
+        }
+        data.projects[i].googleColorID = colorID
+        changed()
+    }
+
     func recolorProject(_ id: UUID, _ index: Int) {
         guard let i = data.projects.firstIndex(where: { $0.id == id }) else { return }
         data.projects[i].colorIndex = index
+        data.projects[i].googleColorID = nil
         changed(tasks: false)
     }
 
@@ -471,7 +527,65 @@ final class AppStore {
 
     func setEvents(_ events: [CalendarEvent]) {
         data.events = events
-        changed(tasks: false)
+        // Tasks pasted from events follow them (date moved in Google → task and Gantt bar move too).
+        let moved = data.followLinkedEvents()
+        changed(tasks: moved)
+    }
+
+    // MARK: - Calendar ↔ board
+
+    /// Event → task in a project (or the project of the event's colour). Returns the task id.
+    @discardableResult
+    func addTask(fromEvent e: CalendarEvent, projectID: UUID?, at position: Point? = nil) -> UUID {
+        checkpoint("Termin übernehmen")
+        let pid = data.project(forEvent: e)?.id ?? projectID ?? activeProjectID
+        let pos = position ?? {
+            let inProject = data.tasks.filter { $0.projectID == pid }
+            return Point(x: inProject.map(\.position.x).min() ?? 80, y: (inProject.map(\.position.y).max() ?? -200) + 320)
+        }()
+        let id = data.addTask(from: e, projectID: pid, at: pos)
+        selection = id
+        changed()
+        return id
+    }
+
+    /// Copies events for pasting onto the board (Orgize type) and anywhere else (plain text).
+    func copyEvents(_ ids: Set<String>) {
+        let events = data.events.filter { ids.contains($0.id) }.sorted { $0.start < $1.start }
+        guard !events.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        if let d = EventClip(events: events).encoded() {
+            pb.setData(d, forType: NSPasteboard.PasteboardType(EventClip.pasteboardType))
+        }
+        pb.setString(events.map(\.clipboardText).joined(separator: "\n\n"), forType: .string)
+    }
+
+    /// ⌘V on the board: copied events become tasks; plain text becomes a task via the quick-add syntax.
+    /// Returns the new task ids.
+    @discardableResult
+    func pasteOnBoard(at position: Point) -> [UUID] {
+        let pb = NSPasteboard.general
+        if let d = pb.data(forType: NSPasteboard.PasteboardType(EventClip.pasteboardType)), let clip = EventClip.decode(d) {
+            var ids: [UUID] = []
+            for (i, e) in clip.events.enumerated() {
+                ids.append(addTask(fromEvent: e, projectID: activeProjectID,
+                                   at: Point(x: position.x + Double(i) * 300, y: position.y)))
+            }
+            return ids
+        }
+        guard let text = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return [] }
+        let firstLine = String(text.split(separator: "\n").first ?? "")
+        let q = QuickAdd.parse(String(firstLine.prefix(200)))
+        let id = addTask(at: position, editTitle: false)
+        update(id) { t in
+            t.title = q.title.isEmpty ? String(firstLine.prefix(120)) : q.title
+            if let p = q.priority { t.priority = p }
+            if let k = q.kind { t.kind = k }
+            let rest = text.dropFirst(firstLine.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rest.isEmpty { t.notes = String(rest.prefix(2000)) }
+        }
+        return [id]
     }
 
     func setViewport(_ v: BoardViewport) {

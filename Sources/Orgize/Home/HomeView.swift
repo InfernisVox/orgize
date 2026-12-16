@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import OrgizeCore
 
-/// Start screen: what matters today, conflicts, notes, shopping and quick setup.
+/// Start screen: what matters today, conflicts, notes, shopping. Setup lives in Einstellungen.
 struct HomeView: View {
     @Environment(AppStore.self) private var store
     var scrolls = true
@@ -14,7 +14,8 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: Theme.xl) {
                 header(planner)
                 statRow(planner, conflicts: conflicts.count)
-                HStack(alignment: .top, spacing: Theme.gutter) {
+                // Same 4-column gutter grid as the tiles above: each column spans two tiles.
+                ColumnGrid(columns: 2, spacing: Theme.gutter) {
                     VStack(spacing: Theme.gutter) {
                         if let focus = planner.focus {
                             card("Fokus", symbol: "star.fill") {
@@ -31,7 +32,7 @@ struct HomeView: View {
                             }
                         }
                         if !conflicts.isEmpty {
-                            card("Terminkonflikte", symbol: "exclamationmark.triangle.fill", tint: .orange) {
+                            card("Terminkonflikte", symbol: "exclamationmark.triangle.fill", tint: Theme.conflict) {
                                 ConflictList(conflicts: Array(conflicts.prefix(4)))
                                 if conflicts.count > 4 {
                                     Text("+ \(conflicts.count - 4) weitere auf dem Board").font(.ui(12)).foregroundStyle(.secondary)
@@ -39,7 +40,6 @@ struct HomeView: View {
                             }
                         }
                     }
-                    .frame(maxWidth: .infinity)
 
                     VStack(spacing: Theme.gutter) {
                         todayCard(planner)
@@ -48,9 +48,7 @@ struct HomeView: View {
                         notesCard
                         shoppingCard
                     }
-                    .frame(maxWidth: .infinity)
                 }
-                SetupCards()
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, Theme.s)
@@ -83,12 +81,12 @@ struct HomeView: View {
     private func statRow(_ planner: Planner, conflicts: Int) -> some View {
         let open = store.data.tasks.filter { !$0.isDone }.count
         let doneWeek = store.data.tasks.filter { $0.completedAt.map { Cal.days(from: $0, to: Date()) < 7 } == true }.count
-        return HStack(spacing: Theme.gutter) {
+        return ColumnGrid(columns: 4, spacing: Theme.gutter) {
             StatTile(title: "Offen", value: "\(open)", note: "in \(store.data.projects.count) Projekten", symbol: "circle.dashed")
             StatTile(title: "Läuft heute", value: "\(planner.runningToday.count)", note: "parallel", symbol: "play.circle")
             StatTile(title: "Erledigt (7 Tage)", value: "\(doneWeek)", note: "Aufgaben", symbol: "checkmark.circle")
             StatTile(title: "Konflikte", value: "\(conflicts)", note: conflicts == 0 ? "alles im Plan" : "Termine prüfen",
-                     symbol: "exclamationmark.triangle", tint: conflicts > 0 ? Theme.accent : nil)
+                     symbol: "exclamationmark.triangle", tint: conflicts > 0 ? Theme.conflict : nil)
         }
     }
 
@@ -226,65 +224,40 @@ func card<Content: View>(_ title: String, symbol: String, tint: Color = .seconda
     .pageCard()
 }
 
-// MARK: - Setup: widgets, island, Spotlight
+/// Equal-width columns with a fixed gutter (children fill one column each, top-aligned).
+/// Home uses it for both the tile row and the card columns, so all edges line up.
+struct ColumnGrid: Layout {
+    var columns: Int
+    var spacing: CGFloat
 
-struct SetupCards: View {
-    @Environment(AppStore.self) private var store
+    private func width(_ total: CGFloat) -> CGFloat {
+        max(0, (total - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.m) {
-            Text("Überall dabei").font(Typo.title)
-            HStack(alignment: .top, spacing: Theme.gutter) {
-                card("Widgets", symbol: "square.grid.2x2") {
-                    HStack(alignment: .top, spacing: 10) {
-                        WidgetThumb { FocusWidgetContent(family: .small, date: Date(), data: store.data) }
-                        WidgetThumb { WeekWidgetContent(family: .small, date: Date(), data: store.data) }
-                        WidgetThumb { ShoppingWidgetContent(family: .small, data: store.data) }
-                    }
-                    Text("Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „Orgize“ suchen und ziehen.")
-                        .font(.ui(13)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        Button("Schreibtisch zeigen") { showDesktop() }.buttonStyle(PrimaryButtonStyle())
-                        Button("Widget-Einstellungen") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!)
-                        }
-                        .buttonStyle(OutlineButtonStyle())
-                    }
-                }
-                VStack(spacing: Theme.gutter) {
-                    card("Island an der Notch", symbol: "capsule.fill") {
-                        Toggle(isOn: Binding(get: { store.data.islandEnabled }, set: { store.setIslandEnabled($0) })) {
-                            Text("Beim Überfahren der Notch: nächste Aufgaben und 4 Schnellnotizen.")
-                                .font(.ui(13)).foregroundStyle(.secondary)
-                        }
-                        .toggleStyle(.switch).controlSize(.small)
-                    }
-                    card("Spotlight", symbol: "magnifyingglass") {
-                        Text("⌘ Leertaste, „Zu Orgize hinzufügen“ tippen, Text eingeben. Er landet in der Notiz „Eingang“, Aufgaben darin werden als Knoten vorgeschlagen.")
-                            .font(.ui(13)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let total = proposal.width ?? 900
+        let w = width(total)
+        var rowHeights: [CGFloat] = []
+        for (i, v) in subviews.enumerated() {
+            let h = v.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+            if i % columns == 0 { rowHeights.append(h) } else { rowHeights[rowHeights.count - 1] = max(rowHeights.last!, h) }
         }
+        let height = rowHeights.reduce(0, +) + spacing * CGFloat(max(0, rowHeights.count - 1))
+        return CGSize(width: total, height: height)
     }
 
-    /// Hides all windows so the desktop (and its "Edit Widgets" menu) is reachable.
-    private func showDesktop() {
-        NSApp.hide(nil)
-        NSWorkspace.shared.hideOtherApplications()
-    }
-}
-
-private struct WidgetThumb<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    var body: some View {
-        content()
-            .padding(Theme.m)
-            .frame(width: 152, height: 152, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.background))
-            .allowsHitTesting(false)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = width(bounds.width)
+        var y = bounds.minY
+        var rowH: CGFloat = 0
+        for (i, v) in subviews.enumerated() {
+            let col = i % columns
+            if col == 0 && i > 0 { y += rowH + spacing; rowH = 0 }
+            let h = v.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+            rowH = max(rowH, h)
+            v.place(at: CGPoint(x: bounds.minX + CGFloat(col) * (w + spacing), y: y), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: w, height: h))
+        }
     }
 }
 

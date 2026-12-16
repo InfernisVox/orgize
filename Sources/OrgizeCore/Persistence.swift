@@ -46,9 +46,19 @@ public enum DataFile {
     }
 
     public static func save(_ appData: AppData, to url: URL = DataFile.url) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let dir = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
         let data = try encode(appData)
         try data.write(to: url, options: [.atomic])
+        protect(url)
+    }
+
+    /// Only the user can read the data (folder 700, files 600).
+    public static func protect(_ file: URL) {
+        let fm = FileManager.default
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.deletingLastPathComponent().path)
     }
 
     /// Keeps one copy of the file as it was when the app started.
@@ -57,5 +67,7 @@ public enum DataFile {
         guard fm.fileExists(atPath: url.path) else { return }
         try? fm.removeItem(at: backupURL)
         try? fm.copyItem(at: url, to: backupURL)
+        protect(url)
+        protect(backupURL)
     }
 }

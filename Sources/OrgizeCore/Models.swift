@@ -128,6 +128,8 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     public var noteID: UUID?
     /// Project the task belongs to (subtasks follow their parent).
     public var projectID: UUID? = nil
+    /// Google event this task was pasted from; its dates follow the event on every sync.
+    public var sourceEventID: String? = nil
 
     public init(
         id: UUID = UUID(),
@@ -212,9 +214,17 @@ public struct CalendarEvent: Codable, Identifiable, Hashable, Sendable {
     public var colorHex: String?
     /// True for events Orgize itself exported (they are not shown twice).
     public var isFromOrgize: Bool
+    /// Google event colour id ("1"…"11"), nil = calendar colour. Links events to projects.
+    public var colorID: String? = nil
+    public var location: String? = nil
+    public var details: String? = nil
 
     public init(id: String, calendarID: String, title: String, start: Date, end: Date,
-                isAllDay: Bool, colorHex: String?, isFromOrgize: Bool) {
+                isAllDay: Bool, colorHex: String?, isFromOrgize: Bool,
+                colorID: String? = nil, location: String? = nil, details: String? = nil) {
+        self.colorID = colorID
+        self.location = location
+        self.details = details
         self.id = id
         self.calendarID = calendarID
         self.title = title
@@ -451,17 +461,86 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     public var name: String
     public var colorIndex: Int
     public var createdAt: Date
+    /// Matching Google Calendar event colour ("1"…"11"). Events in this colour belong to the project,
+    /// exported tasks get it, and the project takes on that colour everywhere (board, Gantt, cluster).
+    public var googleColorID: String? = nil
 
-    public init(id: UUID = UUID(), name: String, colorIndex: Int, createdAt: Date = Date()) {
+    public init(id: UUID = UUID(), name: String, colorIndex: Int, createdAt: Date = Date(), googleColorID: String? = nil) {
         self.id = id; self.name = name; self.colorIndex = colorIndex; self.createdAt = createdAt
+        self.googleColorID = googleColorID
     }
 
     /// Distinct, calm project colours (Tailwind 500 tones).
     public static let palette = ["#3B82F6", "#22C55E", "#F59E0B", "#EC4899", "#8B5CF6", "#14B8A6", "#EF4444", "#64748B"]
-    public var colorHex: String { Project.palette[colorIndex % Project.palette.count] }
+    public var colorHex: String {
+        if let g = googleColorID, let c = GoogleEventColor.all.first(where: { $0.id == g }) { return c.hex }
+        return Project.palette[colorIndex % Project.palette.count]
+    }
 }
 
 // MARK: - Recipes
+
+public enum RecipeCategory: String, Codable, CaseIterable, Identifiable, Sendable {
+    case main, starter, soup, side, dessert, baking, breakfast, snack, drink, preserves, sauce
+
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .main: "Hauptgericht"
+        case .starter: "Vorspeise & Salat"
+        case .soup: "Suppe"
+        case .side: "Beilage"
+        case .dessert: "Dessert"
+        case .baking: "Backen"
+        case .breakfast: "Frühstück"
+        case .snack: "Snack"
+        case .drink: "Getränk"
+        case .preserves: "Eingemachtes"
+        case .sauce: "Saucen & Dips"
+        }
+    }
+    public var emoji: String {
+        switch self {
+        case .main: "🍝"
+        case .starter: "🥗"
+        case .soup: "🍲"
+        case .side: "🥔"
+        case .dessert: "🍮"
+        case .baking: "🥐"
+        case .breakfast: "🥣"
+        case .snack: "🥨"
+        case .drink: "🍹"
+        case .preserves: "🫙"
+        case .sauce: "🥫"
+        }
+    }
+
+    /// Keywords for guessing: title and the site's own category ("recipeCategory") are checked.
+    static let keywords: [(RecipeCategory, [String])] = [
+        (.preserves, ["einmach", "eingemacht", "einkoch", "eingekocht", "marmelade", "konfitüre", "gelee", "chutney",
+                      "eingelegt", "einlegen", "pickles", "relish", "kompott", "preserve", "fermentiert", "kimchi", "sauerkraut"]),
+        (.drink, ["likör", "cocktail", "smoothie", "limonade", "punsch", "glühwein", "sirup", "eistee", "drink", "getränk", "shake", "bowle", "schnaps"]),
+        (.dessert, ["dessert", "nachtisch", "pudding", "mousse", "tiramisu", "panna cotta", "eis ", "eiscreme", "sorbet", "creme brulee", "crème", "parfait", "tarte tatin"]),
+        (.baking, ["kuchen", "torte", "brot", "brötchen", "muffin", "cookie", "keks", "plätzchen", "gebäck", "backen", "waffel", "zopf", "hefe", "brownie", "cheesecake", "stollen", "baking"]),
+        (.soup, ["suppe", "eintopf", "brühe", "soup", "chili con", "gulaschsuppe", "ramen", "minestrone"]),
+        (.sauce, ["sauce", "soße", "dip", "pesto", "dressing", "aioli", "hummus", "guacamole", "salsa", "mayonnaise"]),
+        (.breakfast, ["frühstück", "porridge", "müsli", "granola", "pancake", "pfannkuchen", "omelett", "rührei", "overnight", "breakfast"]),
+        (.starter, ["salat", "vorspeise", "bruschetta", "carpaccio", "antipasti", "starter", "appetizer"]),
+        (.side, ["beilage", "kartoffelpüree", "püree", "pommes", "reis ", "knödel", "spätzle", "ofengemüse", "side dish"]),
+        (.snack, ["snack", "fingerfood", "häppchen", "chips", "cracker", "energy ball", "riegel"]),
+        (.main, ["hauptgericht", "hauptspeise", "main", "pasta", "spaghetti", "lasagne", "risotto", "curry", "auflauf", "gratin",
+                 "braten", "schnitzel", "steak", "burger", "pizza", "bowl", "pfanne", "gulasch", "carbonara", "filet", "hähnchen", "lachs"]),
+    ]
+
+    /// Best guess from the title and the site's category text; nil when nothing fits.
+    public static func guess(title: String, siteCategory: String? = nil) -> RecipeCategory? {
+        let site = (siteCategory ?? "").lowercased()
+        let t = " " + title.lowercased() + " "
+        for (c, words) in keywords where words.contains(where: { site.contains($0.trimmingCharacters(in: .whitespaces)) }) { return c }
+        for (c, words) in keywords where words.contains(where: { t.contains($0) }) { return c }
+        return nil
+    }
+}
 
 public struct RecipeIngredient: Codable, Hashable, Sendable, Identifiable {
     public var id: UUID
@@ -511,6 +590,8 @@ public struct Recipe: Codable, Hashable, Sendable, Identifiable {
     public var macros: Macros?
     public var createdAt: Date
     public var isFavorite: Bool
+    /// Hauptgericht, Dessert, Eingemachtes … (guessed on import, editable).
+    public var category: RecipeCategory? = nil
 
     public init(id: UUID = UUID(), title: String, sourceURL: String? = nil, imageFile: String? = nil, servings: Int = 2,
                 prepMinutes: Int? = nil, cookMinutes: Int? = nil, totalMinutes: Int? = nil,

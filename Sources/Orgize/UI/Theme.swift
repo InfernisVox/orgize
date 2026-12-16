@@ -29,6 +29,8 @@ enum Theme {
     static let accentSoft = dynamic(light: "#FFF1E6", dark: "#2A1A0E")
     static let green = dynamic(light: "#16A34A", dark: "#22C55E")
     static let red = dynamic(light: "#DC2626", dark: "#EF4444")
+    /// Time clashes (subtask outside its parent, task before its prerequisite).
+    static let conflict = red
     static let border = dynamic(light: "#E4E4E7", dark: "#27272A")         // zinc-200 / zinc-800
     static let borderStrong = dynamic(light: "#D4D4D8", dark: "#3F3F46")   // zinc-300 / zinc-700
     static let muted = dynamic(light: "#F4F4F5", dark: "#18181B")          // zinc-100 / zinc-900
@@ -511,5 +513,72 @@ struct MaybeScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         if scrolls { ScrollView { content() }.scrollIndicators(.never) } else { content() }
+    }
+}
+
+// MARK: - Settings building blocks
+
+/// shadcn "Switch": pill track, white thumb, orange when on.
+struct ShadSwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { withAnimation(Theme.snappy) { configuration.isOn.toggle() } } label: {
+            HStack(spacing: Theme.m) {
+                configuration.label
+                Spacer(minLength: Theme.m)
+                Capsule()
+                    .fill(configuration.isOn ? Theme.accent : Theme.borderStrong)
+                    .frame(width: 36, height: 20)
+                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                        Circle().fill(.white).frame(width: 16, height: 16).padding(2)
+                            .shadow(color: .black.opacity(0.15), radius: 1, y: 1)
+                    }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// One row on a settings card: title + muted description on the left, control on the right.
+struct SettingRow<Control: View>: View {
+    let title: String
+    var detail: String? = nil
+    @ViewBuilder var control: () -> Control
+    var body: some View {
+        HStack(alignment: .center, spacing: Theme.l) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.ui(14, .medium))
+                if let detail {
+                    Text(detail).font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: Theme.l)
+            control()
+        }
+        .padding(.vertical, Theme.m)
+    }
+}
+
+/// Titled card for a group of settings rows, separated by hairlines.
+struct SettingsCard<Content: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(Typo.headline)
+                if let subtitle { Text(subtitle).font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true) }
+            }
+            .padding(.bottom, Theme.s)
+            Divider().overlay(Theme.border)
+            Group(subviews: content()) { subs in
+                ForEach(subs.indices, id: \.self) { i in
+                    subs[i]
+                    if i < subs.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) }
+                }
+            }
+        }
+        .pageCard()
     }
 }

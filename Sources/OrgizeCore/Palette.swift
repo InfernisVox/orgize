@@ -27,8 +27,11 @@ public enum Palette {
     public static let review = Color(hex: "#FFA629")     // Review (orange)
     public static let deadline = Color(hex: "#F24822")   // Abgabe / Meilenstein (red)
     public static let presentation = Color(hex: "#0D99FF")
-    public static let weekend = Color.primary.opacity(0.045)
-    public static let holiday = Color(hex: "#FFC7C2").opacity(0.55)
+    /// Saturday/Sunday columns: a light wash that stays visible in light and dark mode.
+    public static let weekend = Color.primary.opacity(0.085)
+    /// Weekend cell in the day header (a touch stronger than the column).
+    public static let weekendHeader = Color.primary.opacity(0.13)
+    public static let holiday = Color(hex: "#F24822").opacity(0.13) // BW holidays: soft red in light and dark
     public static let phase = Color(hex: "#DCCCFF").opacity(0.55)
     public static let today = Color(hex: "#F24822")
 

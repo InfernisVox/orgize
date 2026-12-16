@@ -4,6 +4,8 @@ Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Boa
 
 ![Projekte](docs/shell.png)
 ![Start](docs/home.png)
+![Kalender](docs/calendar.png)
+![Einstellungen](docs/settings.png)
 ![Cluster aller Projekte](docs/cluster.png)
 ![Board](docs/board.png)
 ![Zeitplan](docs/gantt.png)
@@ -12,15 +14,20 @@ Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Boa
 
 ## Funktionen
 
-**Bedienung:** Aufgebaut wie ein shadcn/ui-Dashboard: links eine schmale Icon-Leiste (Start, Projekte, Notizen, Rezepte, Einkaufsliste), daneben ein Seitenpanel mit Suche und Baum, oben eine Kopfzeile mit Brotkrumen und Aktionen. Neutrale Zinc-Töne, 1‑pt-Rahmen, kleine Radien, Orange als Primärfarbe und die Schrift Geist (falls installiert, sonst SF). Kurze Mikroanimationen bei Hover, Abhaken, Ein-/Ausklappen und Zahlenwechseln. `⌃⌘S` blendet das Seitenpanel aus.
+**Bedienung:** Aufgebaut wie ein shadcn/ui-Dashboard: links eine schmale Icon-Leiste (Start, Projekte, Kalender, Notizen, Rezepte, Einkaufsliste, unten Einstellungen), daneben ein Seitenpanel mit Suche und Baum, oben eine Kopfzeile mit Brotkrumen und Aktionen. Neutrale Zinc-Töne, 1‑pt-Rahmen, kleine Radien, Orange als Primärfarbe und die Schrift Geist (falls installiert, sonst SF). Kurze Mikroanimationen bei Hover, Abhaken, Ein-/Ausklappen und Zahlenwechseln. `⌃⌘S` blendet das Seitenpanel aus.
 
-**Projekte:** Aufgaben gehören zu Projekten. Das Seitenpanel zeigt alle Projekte mit offenen Aufgaben und klappt jedes zu einem Aufgabenbaum auf (Doppelklick benennt um, Rechtsklick ändert Farbe oder löscht). Ein Projekt öffnet sein Board. Die „Übersicht“ zeigt alle Projekte als Karten und darunter einen großen Cluster: jede Aufgabe ist ein Punkt in Projektfarbe, graue Linien sind Subtasks, farbige Abhängigkeiten, orange gestrichelte Abhängigkeiten über Projektgrenzen. Grün umrandet ist, was heute läuft; „Läuft heute“ blendet alles andere aus. Überfahren zeigt eine Aufgabe mit ihren Nachbarn, Klick öffnet sie im Board. Aufgaben wechseln per Rechtsklick → „In Projekt verschieben“ das Projekt.
+**Projekte:** Aufgaben gehören zu Projekten. Das Seitenpanel zeigt alle Projekte mit offenen Aufgaben und klappt jedes zu einem Aufgabenbaum auf (Doppelklick benennt um, Rechtsklick ändert Farbe, ordnet eine Google-Kalenderfarbe zu oder löscht). Ein Projekt öffnet sein Board. Die „Übersicht“ zeigt alle Projekte als kompakte Karten und darunter einen 3D-Cluster, der sich langsam dreht (Ziehen dreht, `⌥`-Ziehen verschiebt, Pinch zoomt, Knopf hält die Drehung an): jede Aufgabe ist eine Kugel in Projektfarbe, graue Linien sind Subtasks, farbige Abhängigkeiten, orange gestrichelte Abhängigkeiten über Projektgrenzen. Grün umrandet ist, was heute läuft; „Läuft heute“ blendet alles andere aus. Überfahren zeigt eine Aufgabe mit ihren Nachbarn, Klick öffnet sie im Board. Aufgaben wechseln per Rechtsklick → „In Projekt verschieben“ das Projekt.
 
 **Zeitplan-Leiste:** Unter dem Board (und unter der Übersicht) liegt der Zeitplan als Leiste wie in Lightroom. Den Griff ziehst du nach oben oder unten; ganz nach unten gezogen, per Doppelklick, Pfeil oder `⌘J` verschwindet sie. Dann bleibt unten ein kleiner Griff „Zeitplan“, den du hochziehst oder anklickst. In der Übersicht sind die Balken nach Projekt gruppiert und eingefärbt, so dass man sieht, was gleichzeitig läuft.
 
 **Rezepte:** Karten mit Bild, Dauer, Kalorien, Portionen und den ersten Zutaten; „Zutaten & Makros“ klappt Mengen und eine grobe Makro-Rechnung (Eiweiß, Kohlenhydrate, Fett pro Portion) auf. „Rezept“ oben rechts nimmt einen Link (z. B. Chefkoch) oder eingefügten Text an. Orgize liest Zutaten, Zeiten, Nährwerte und Schritte aus den Rezeptdaten der Seite (schema.org) und kürzt die Schritte auf einen Satz pro Schritt, Füllwörter und „Guten Appetit“ fallen weg. Mit eingeschaltetem Apple Intelligence formuliert das On-Device-Modell die Schritte zusätzlich kürzer. In der Kochansicht stehen links Bild, Zutaten mit Portionsrechner und „Auf Einkaufsliste“, rechts die Schritte groß zum Abhaken; der aktuelle Schritt ist hervorgehoben. Fehlen Nährwerte auf der Seite, schätzt Orgize sie aus einer kleinen Nährwerttabelle („grob geschätzt“).
+Jedes Rezept hat eine Kategorie (Hauptgericht, Vorspeise, Suppe, Beilage, Dessert, Backen, Frühstück, Snack, Getränk, Eingemachtes, Soße & Dip). Sie kommt aus den Rezeptdaten der Seite oder wird aus dem Titel geraten und lässt sich auf der Karte (⋯) oder in der Kochansicht ändern. Im Seitenpanel filterst du nach Kategorie und nach Zutaten: Die Zutaten-Chips zeigen nur Rezepte, die alle gewählten Zutaten enthalten.
 
-**Start:** Kennzahlen (offen, läuft heute, erledigt, Konflikte), Fokus, die nächsten Aufgaben, Projekte mit Fortschritt, das letzte Rezept, Terminkonflikte mit Ein-Klick-Lösung, heutige Termine, letzte Notizen und die Einkaufsliste. Darunter lassen sich Widgets, Island und Spotlight einrichten. `⌘1` … `⌘5` wechseln zwischen Start, Projekte, Notizen, Rezepte und Einkaufsliste.
+**Start:** Kennzahlen (offen, läuft heute, erledigt, Konflikte), Fokus, die nächsten Aufgaben, Projekte mit Fortschritt, das letzte Rezept, Terminkonflikte mit Ein-Klick-Lösung, heutige Termine, letzte Notizen und die Einkaufsliste. Kennzahlen und Karten liegen auf einem gemeinsamen Raster. `⌘1` … `⌘6` wechseln zwischen Start, Projekte, Kalender, Notizen, Rezepte und Einkaufsliste, `⌘,` öffnet die Einstellungen.
+
+**Kalender:** Deine Google-Kalenderwoche mit ganztägigen Terminen oben, überlappende Termine nebeneinander und eine Linie für jetzt. Klick wählt einen Termin, `⌘`-Klick mehrere. `⌘C` kopiert sie, `⌘V` im Board eines Projekts legt daraus Aufgaben an (Art „Termin“, mit Datum, Uhrzeit, Ort und Beschreibung in den Notizen). Alternativ „Als Aufgabe in …“ in der Leiste unten oder per Rechtsklick. Solche Aufgaben bleiben mit dem Termin verknüpft: Verschiebst du ihn in Google, wandert die Aufgabe beim nächsten Abgleich mit, und der Termin erscheint im Zeitplan nicht doppelt. Jedem Projekt kannst du eine Google-Farbe zuordnen (Seitenpanel des Kalenders, Einstellungen oder Rechtsklick aufs Projekt): Termine in dieser Farbe landen im Zeitplan des Projekts und beim Einfügen im Projekt, das Projekt übernimmt die Farbe in Board, Zeitplan und Cluster.
+
+**Einstellungen:** Google Kalender (Anmeldung, Einrichtung, Kalender, Export, Farben je Projekt), Island, Siri, Spotlight & Widgets, Allgemein, Personen, Datenschutz und Tastenkürzel.
 
 **Board**
 - Klick wählt einen Knoten. Darüber erscheint eine kleine Leiste für Art, Dringlichkeit, Zeitraum, Personen, Fokus, Details und Löschen. Datum, Dringlichkeit und Avatare auf dem Knoten sind selbst anklickbar. Doppelklick auf den Knoten benennt ihn um.
@@ -37,7 +44,7 @@ Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Boa
 
 **Details:** Öffnen sich nur auf Wunsch (Symbol in der Knotenleiste oder der Symbolleiste) und enthalten Status, Notizen, Aufwand und den Kalender-Export. Verbindungen siehst und bearbeitest du direkt über die Kanten auf dem Board.
 
-**Terminkonflikte:** Endet ein Subtask nach seiner Überaufgabe, beginnt er vor ihr oder startet eine Aufgabe, bevor ihre Voraussetzung fertig ist, werden Knoten, Kante und Zeitplan-Balken orange markiert. Ein Klick auf den Hinweis bietet die passende Korrektur an (z. B. „Überaufgabe verlängern“ oder „Subtask vorziehen“).
+**Terminkonflikte:** Endet ein Subtask nach seiner Überaufgabe, beginnt er vor ihr oder startet eine Aufgabe, bevor ihre Voraussetzung fertig ist, werden Knoten, Kante und Zeitplan-Balken rot markiert. Auf der Kante steht ein kleines Etikett mit der Abweichung, z. B. „Zeitlicher Konflikt · −1 Tag“. Ein Klick auf den Hinweis bietet die passende Korrektur an (z. B. „Überaufgabe verlängern“ oder „Subtask vorziehen“).
 
 **Notizen:** Funktionieren wie Apple Notizen (erste Zeile ist der Titel, anheften, suchen). Beim Schreiben erkennt Orgize Aufgaben („Folien vorbereiten bis Freitag !“, „- [ ] Mama anrufen“, Datumsangaben wie „morgen“, „am 3.1.“, „in 2 Wochen“) und Produkte („Milch und Schrauben kaufen“). Die Vorschläge stehen in einer einklappbaren Leiste rechts: Aufgaben werden per Klick zum Knoten (mit Rücklink zur Notiz), Produkte landen mit einer von ein bis zwei vorgeschlagenen Kategorien auf der Einkaufsliste. Die Erkennung läuft regelbasiert und lokal. Optional verfeinert das On-Device-Modell von Apple Intelligence die Vorschläge (Einstellungen → Allgemein, standardmäßig aus).
 
@@ -47,26 +54,30 @@ Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Boa
 
 **Spotlight:** `⌘ Leertaste`, „Zu Orgize hinzufügen“ eintippen, Text eingeben. Der Text landet in der angehefteten Notiz „Eingang“, erkannte Aufgaben erscheinen dort als Vorschläge. Alternativ `orgize://capture?text=…`.
 
-**Island:** Beim Überfahren der Notch (ohne Notch: oben mittig in der Menüleiste) klappt eine schwarze Island auf. Zugeklappt zeigt sie links nur die Zahl der offenen Aufgaben dieser Woche. Sie wächst aus der Notch nach unten auf und zieht sich beim Verlassen wieder hinein. Aufgeklappt zeigt sie die nächsten Aufgaben zum Abhaken, Subtasks eingerückt unter ihrer Aufgabe, und vier Schnellnotizen, die du über Dreieck, Kreis, Raute und Rechteck wechselst. Der orange Senden-Knopf unten rechts im Feld macht daraus eine vollständige Notiz mit Stichpunkten. Ein Klick auf eine Aufgabe öffnet sie in Orgize. Abschaltbar auf der Startseite.
+**Island:** Beim Überfahren der Notch (ohne Notch: oben mittig in der Menüleiste) klappt eine schwarze Island auf. Zugeklappt zeigt sie links nur die Zahl der offenen Aufgaben dieser Woche. Sie wächst aus der Notch nach unten auf und zieht sich beim Verlassen wieder hinein. Aufgeklappt zeigt sie die nächsten Aufgaben zum Abhaken, Subtasks eingerückt unter ihrer Aufgabe, und vier Schnellnotizen, die du über Dreieck, Kreis, Raute und Rechteck wechselst. Der orange Senden-Knopf unten rechts im Feld macht daraus eine vollständige Notiz mit Stichpunkten. Ein Klick auf eine Aufgabe öffnet sie in Orgize. Abschaltbar in den Einstellungen.
 
-**Zeitplan:** Gestaltet nach der Figma-Vorlage. Gesamtaufgaben sind lila, Subtasks gelb bzw. hellgelb, Reviews orange, Abgaben rot, Termine grün. Meilensteine erscheinen als rote Raute, Präsentationen als blaue. Wochenenden, Feiertage in Baden-Württemberg und Phasen sind hinterlegt. Einen Balken verschiebst du durch Ziehen, die rechte Kante ändert die Dauer. Ziehen in einer leeren Zeile setzt einen Zeitraum.
+**Zeitplan:** Gestaltet nach der Figma-Vorlage. Gesamtaufgaben sind lila, Subtasks gelb bzw. hellgelb, Reviews orange, Abgaben rot, Termine grün. Meilensteine erscheinen als rote Raute, Präsentationen als blaue. Die Kopfzeile zeigt nur die Tageszahlen; Wochenenden sind etwas heller hinterlegt, Feiertage in Baden-Württemberg zartrot, Phasen lila. Einen Balken verschiebst du durch Ziehen, die rechte Kante ändert die Dauer. Ziehen in einer leeren Zeile setzt einen Zeitraum.
 
 **Menüleiste:** Zeigt die Fokus-Aufgabe (oder automatisch die wichtigste), die Aufgaben dieser Woche mit ihren Subtasks (eingerückt), die heutigen Kalendertermine und eine Schnelleingabe. Alles lässt sich direkt abhaken.
 
-**Widgets:** „Aktuelle Aufgabe“, „Diese Woche“ und „Einkaufsliste“, jeweils in klein, mittel und groß. Ein Klick öffnet die Aufgabe in der App. Hinzufügen: Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „Orgize“. Die Startseite zeigt eine Vorschau und den Weg dorthin.
+**Widgets:** „Aktuelle Aufgabe“, „Diese Woche“ und „Einkaufsliste“, jeweils in klein, mittel und groß. Ein Klick öffnet die Aufgabe in der App. Hinzufügen: Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „Orgize“. Die Einstellungen zeigen eine Vorschau und den Weg dorthin.
 
 **Google Kalender:** Orgize liest Termine aus den gewählten Kalendern und schreibt Aufgaben mit „In Google Kalender eintragen“ als ganztägige Termine in einer Farbe deiner Wahl. Ändert sich die Aufgabe, wird der Termin aktualisiert; wird sie gelöscht, verschwindet er auch im Kalender.
 
 ## Datenschutz und Netzwerk
 
-Alle Daten liegen in `~/Library/Application Support/Orgize/data.json`. Beim Start legt Orgize daneben eine Sicherungskopie `data.backup.json` an. Die App baut von sich aus nur Verbindungen zu `oauth2.googleapis.com` und `www.googleapis.com` auf und auch das nur, wenn der Kalender verbunden ist. Jede Anfrage wird gegen diese Liste geprüft (`GoogleHTTP`). Einzige Ausnahme: Fügst du bei den Rezepten einen Link ein, lädt Orgize genau diese Seite und ihr Foto (ohne Cookies, ohne Cache). Rezeptfotos liegen verkleinert unter `images/` neben der Datendatei. Das Google-Token liegt im macOS-Schlüsselbund.
+Alle Daten liegen in `~/Library/Application Support/Orgize/data.json` (Ordner `0700`, Datei `0600`, also nur für deinen Benutzer lesbar). Beim Start legt Orgize daneben eine Sicherungskopie `data.backup.json` an. Die App baut von sich aus nur Verbindungen zu `oauth2.googleapis.com` und `www.googleapis.com` auf und auch das nur, wenn der Kalender verbunden ist. Einzige Ausnahme: Fügst du bei den Rezepten einen Link ein, lädt Orgize genau diese Seite und ihr Foto.
+
+- **Nur HTTPS, TLS 1.2+.** Zertifikate prüft macOS. `http://` wird auf `https://` gehoben.
+- **Google (`GoogleHTTP`):** jede Anfrage gegen die Host-Liste geprüft, keine Weiterleitungen, flüchtige Sitzung ohne Cookies, Cache und gespeicherte Zugangsdaten, Antworten höchstens 8 MB. Anmeldung mit PKCE und `state`, Rückleitung nur an `127.0.0.1`. Rechte: Kalenderliste lesen, Termine lesen/schreiben, sonst nichts. Token und Client-Secret liegen im Schlüsselbund (`WhenUnlockedThisDeviceOnly`, kein iCloud-Abgleich). „Trennen“ widerruft den Zugang bei Google.
+- **Rezept-Links:** keine Adressen im lokalen Netz (localhost, 10.x, 192.168.x, `.local` …), Weiterleitungen nur zu anderen öffentlichen HTTPS-Adressen, Seite höchstens 5 MB, Bild 12 MB, Inhaltstyp wird geprüft, keine Cookies. Fotos werden verkleinert neu kodiert unter `images/` gespeichert, Metadaten des Originals fallen weg.
 
 ## Google Kalender einrichten (einmalig)
 
 1. In der [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen und die **Google Calendar API** aktivieren.
 2. Den OAuth-Zustimmungsbildschirm auf „Extern“ stellen und dich selbst als Testnutzer eintragen.
 3. Unter *Anmeldedaten* eine **OAuth-Client-ID** vom Typ **Desktop-App** erstellen.
-4. In Orgize unter *Einstellungen → Google Kalender* Client-ID und Client-Secret eintragen und „Mit Google verbinden“ klicken. Die Anmeldung läuft im Browser, die Antwort kommt über `127.0.0.1` zurück.
+4. In Orgize unter *Einstellungen → Google Kalender* Client-ID und Client-Secret eintragen und „Mit Google anmelden“ klicken. Die Anmeldung läuft im Browser, die Antwort kommt über `127.0.0.1` zurück.
 
 ## Bauen
 

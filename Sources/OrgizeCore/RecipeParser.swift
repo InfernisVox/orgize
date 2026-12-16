@@ -71,6 +71,12 @@ public enum RecipeParser {
                             totalMinutes: minutes(r["totalTime"] as? String),
                             ingredients: ingredients, steps: steps.map { RecipeStep(text: $0) }, macros: macros)
         if recipe.macros == nil { recipe.macros = estimateMacros(ingredients, servings: servings) }
+        let site = [r["recipeCategory"], r["recipeCuisine"], r["keywords"]].compactMap { v -> String? in
+            if let s = v as? String { return s }
+            if let a = v as? [String] { return a.joined(separator: ", ") }
+            return nil
+        }.joined(separator: ", ")
+        recipe.category = RecipeCategory.guess(title: title, siteCategory: site.isEmpty ? nil : site)
         return Page(recipe: recipe, imageURL: imageURL(r["image"], base: url))
     }
 
@@ -158,6 +164,7 @@ public enum RecipeParser {
         }
         var r = Recipe(title: title, ingredients: ingredients, steps: simplify(steps).map { RecipeStep(text: $0) })
         r.macros = estimateMacros(ingredients, servings: r.servings)
+        r.category = RecipeCategory.guess(title: title)
         return r
     }
 

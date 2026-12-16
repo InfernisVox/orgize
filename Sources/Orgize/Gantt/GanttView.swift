@@ -158,19 +158,30 @@ struct GanttView: View {
             rows.append(.task(t, depth: depth, hasChildren: !kids.isEmpty))
             if !collapsed.contains(t.id) { kids.forEach { walk($0, depth: depth + 1) } }
         }
+        // Google events: those already turned into tasks show as the task; the rest go to the
+        // project whose Google colour they carry, or to "Google Kalender".
+        let linked = Set(planner.data.tasks.compactMap(\.sourceEventID))
+        let events = planner.data.events.filter { !$0.isFromOrgize && !linked.contains($0.id) }.sorted { $0.start < $1.start }
+        let byProject = Dictionary(grouping: events) { planner.data.project(forEvent: $0)?.id }
         if let projectID {
             planner.roots.filter { $0.projectID == projectID }.forEach { walk($0, depth: 0) }
+            if let own = byProject[projectID], !own.isEmpty {
+                rows.append(.section("Termine aus Google"))
+                rows += own.map(Row.event)
+            }
             return rows
         }
-        let events = planner.data.events.filter { !$0.isFromOrgize }.sorted { $0.start < $1.start }
-        if !events.isEmpty {
+        if let loose = byProject[nil], !loose.isEmpty {
             rows.append(.section("Google Kalender"))
-            rows += events.map(Row.event)
+            rows += loose.map(Row.event)
         }
         for p in store.data.projects {
             let roots = planner.roots.filter { $0.projectID == p.id }
             rows.append(.project(p, open: store.data.tasks.filter { $0.projectID == p.id && !$0.isDone }.count))
-            if !collapsed.contains(p.id) { roots.forEach { walk($0, depth: 0) } }
+            if !collapsed.contains(p.id) {
+                roots.forEach { walk($0, depth: 0) }
+                rows += (byProject[p.id] ?? []).map(Row.event)
+            }
         }
         return rows
     }
@@ -395,13 +406,12 @@ struct GanttHeader: View {
                 let x = CGFloat(i) * dayW
                 if Cal.isWeekend(d) || Holidays.name(for: d) != nil {
                     ctx.fill(Path(CGRect(x: x, y: 22, width: dayW, height: size.height - 22)),
-                             with: .color(Holidays.name(for: d) != nil ? Palette.holiday : Palette.weekend))
+                             with: .color(Holidays.name(for: d) != nil ? Palette.holiday : Palette.weekendHeader))
                 }
                 if dayW >= 18 {
                     let isToday = i == todayIndex
-                    let label = dayW >= 30
-                        ? "\(weekdayLetter(d)) \(cal.component(.day, from: d))"
-                        : "\(cal.component(.day, from: d))"
+                    // Only the number; Saturday/Sunday are recognisable by their lighter column.
+                    let label = "\(cal.component(.day, from: d))"
                     if isToday {
                         ctx.fill(Path(roundedRect: CGRect(x: x + 2, y: 26, width: dayW - 4, height: 16), cornerRadius: 4),
                                  with: .color(Palette.today))
@@ -432,9 +442,6 @@ struct GanttHeader: View {
                  at: CGPoint(x: max(x + 8, scrollX + 8), y: 11), anchor: .leading)
     }
 
-    private func weekdayLetter(_ d: Date) -> String {
-        ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][Cal.shared.component(.weekday, from: d) - 1]
-    }
 }
 
 // MARK: - Body canvas
@@ -558,8 +565,8 @@ struct GanttCanvas: View {
                         if h < 14 { label(layer, t.title, at: CGPoint(x: rr.maxX + 6, y: midY)) }
                         if !planner.conflicts(of: t.id).isEmpty {
                             ctx.stroke(Path(roundedRect: rr.insetBy(dx: -2, dy: -2), cornerRadius: 6),
-                                       with: .color(.orange), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
-                            ctx.draw(Text(Image(systemName: "exclamationmark.triangle.fill")).font(.ui(11)).foregroundStyle(.orange),
+                                       with: .color(Theme.conflict), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+                            ctx.draw(Text(Image(systemName: "exclamationmark.triangle.fill")).font(.ui(11)).foregroundStyle(Theme.conflict),
                                      at: CGPoint(x: rr.minX - 9, y: midY))
                         }
                         if t.isDone {

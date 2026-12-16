@@ -12,12 +12,13 @@ struct ContentView: View {
 
     private var hasPanel: Bool { store.section != .home && store.section != .shopping }
 
+
     var body: some View {
         HStack(spacing: 0) {
             IconRail()
             if showPanel && hasPanel {
                 SidePanel()
-                    .frame(width: 272)
+                    .frame(width: 232)
                     .background(Theme.sidebar)
                     .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
                     .transition(.move(edge: .leading).combined(with: .opacity))
@@ -78,6 +79,8 @@ struct ContentView: View {
         case .notes: NotesView()
         case .recipes: RecipesView()
         case .shopping: ShoppingView()
+        case .calendar: CalendarPage()
+        case .settings: SettingsPage()
         }
     }
 
@@ -107,6 +110,8 @@ struct ContentView: View {
         case "notes": store.section = .notes
         case "shopping": store.section = .shopping
         case "recipes": store.section = .recipes
+        case "calendar": store.section = .calendar
+        case "settings": store.section = .settings
         case "board", "timeline", "projects": store.section = .projects
         default: store.section = .home
         }
@@ -128,16 +133,14 @@ struct IconRail: View {
     var body: some View {
         VStack(spacing: Theme.xs) {
             Logo().padding(.top, 40).padding(.bottom, Theme.l)
-            ForEach(AppSection.allCases) { s in
+            ForEach(AppSection.rail) { s in
                 item(s)
             }
             Spacer()
             Button { store.showQuickAdd.toggle() } label: { Image(systemName: "plus") }
                 .buttonStyle(IconButtonStyle(tint: Theme.accent, size: 36))
                 .help("Schnell hinzufügen (⌥ Leertaste)")
-            SettingsLink { Image(systemName: "gearshape").font(.system(size: 15)).frame(width: 40, height: 40) }
-                .buttonStyle(GhostButtonStyle(padding: 0))
-                .foregroundStyle(Theme.mutedText)
+            item(.settings)
                 .help("Einstellungen (⌘,)")
                 .padding(.bottom, Theme.m)
         }
@@ -176,7 +179,7 @@ struct IconRail: View {
                 .modifier(HoverHighlight(enabled: !on))
         }
         .buttonStyle(.plain)
-        .help("\(s.label) (⌘\((AppSection.allCases.firstIndex(of: s) ?? 0) + 1))")
+        .help(AppSection.rail.firstIndex(of: s).map { "\(s.label) (⌘\($0 + 1))" } ?? s.label)
     }
 
     @ViewBuilder
@@ -192,7 +195,7 @@ struct IconRail: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 4)
                 .frame(minWidth: 16, minHeight: 16)
-                .background(Capsule().fill(s == .projects ? Theme.accent : Theme.red))
+                .background(Capsule().fill(s == .projects ? Theme.conflict : Theme.accent))
                 .offset(x: 2, y: -2)
                 .transition(.scale.combined(with: .opacity))
                 .help(s == .projects ? "\(n) Terminkonflikte" : "\(n) offen")
@@ -271,6 +274,12 @@ struct TopBar: View {
             .menuStyle(.button)
             .buttonStyle(GhostButtonStyle(padding: 6))
             .fixedSize()
+        case .calendar:
+            let end = Cal.add(days: 6, to: store.calendarWeek)
+            Text("\(store.calendarWeek.formatted(.dateTime.day().month(.abbreviated))) – \(end.formatted(.dateTime.day().month(.abbreviated).year()))")
+                .font(.ui(15, .medium)).monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(Theme.snappy, value: store.calendarWeek)
         case .recipes:
             HStack(spacing: 6) {
                 Button("Rezepte") { withAnimation(Theme.snappy) { store.openRecipeID = nil } }
@@ -331,10 +340,36 @@ struct TopBar: View {
                 Label("Rezept", systemImage: "plus")
             }
             .buttonStyle(PrimaryButtonStyle(height: 32))
+        case .calendar:
+            HStack(spacing: Theme.s) {
+                if store.data.calendar.isConnected {
+                    Button { Task { await sync.sync() } } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .rotationEffect(.degrees(sync.isBusy ? 360 : 0))
+                            .animation(sync.isBusy ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: sync.isBusy)
+                    }
+                    .buttonStyle(IconButtonStyle()).disabled(sync.isBusy).help(syncHelp)
+                }
+                HStack(spacing: 0) {
+                    Button { shiftWeek(-1) } label: { Image(systemName: "chevron.left") }
+                        .buttonStyle(GhostButtonStyle(padding: 7)).help("Vorige Woche")
+                    Button("Heute") { store.calendarWeek = Cal.week(containing: Date()).start }
+                        .buttonStyle(GhostButtonStyle(padding: 7)).font(.ui(13, .medium))
+                    Button { shiftWeek(1) } label: { Image(systemName: "chevron.right") }
+                        .buttonStyle(GhostButtonStyle(padding: 7)).help("Nächste Woche")
+                }
+                .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.border))
+            }
+        case .settings:
+            EmptyView()
         default:
             Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
                 .font(.ui(13)).foregroundStyle(Theme.mutedText)
         }
+    }
+
+    private func shiftWeek(_ n: Int) {
+        store.calendarWeek = Cal.add(days: 7 * n, to: store.calendarWeek)
     }
 
     private var syncHelp: String {

@@ -30,8 +30,13 @@ struct RecipesView: View {
             case .favorites: r.isFavorite
             case .quick: (r.minutes ?? 999) <= 30
             case .source(let h): r.sourceHost == h
+            case .category(let c): r.category == c
             }
             guard f else { return false }
+            if !store.recipeIngredients.isEmpty {
+                let have = Set(r.ingredients.map { RecipesPanel.key($0.name) })
+                guard store.recipeIngredients.isSubset(of: have) else { return false }
+            }
             return q.isEmpty || r.title.lowercased().contains(q) || r.ingredients.contains { $0.name.lowercased().contains(q) }
         }
     }
@@ -66,12 +71,17 @@ struct RecipesView: View {
         case .favorites: "Favoriten"
         case .quick: "Schnelle Rezepte"
         case .source(let h): h
+        case .category(let c): c.label
         }
     }
 
     private var subtitle: String {
         let n = filtered.count
-        return n == 1 ? "1 Rezept" : "\(n) Rezepte · Link einfügen, Orgize macht ein kurzes Rezept daraus"
+        let base = n == 1 ? "1 Rezept" : "\(n) Rezepte"
+        if !store.recipeIngredients.isEmpty {
+            return base + " mit " + store.recipeIngredients.sorted().joined(separator: ", ")
+        }
+        return n == 1 ? base : base + " · Link einfügen, Orgize macht ein kurzes Rezept daraus"
     }
 }
 
@@ -84,22 +94,34 @@ struct RecipeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            RecipeImage(recipe: recipe, height: 156, corner: 0)
+            Button { open() } label: { RecipeImage(recipe: recipe, height: 156, corner: 0) }
+                .buttonStyle(.plain)
                 .overlay(alignment: .topTrailing) { favoriteButton.padding(Theme.s) }
+                .overlay(alignment: .topLeading) {
+                    if let c = recipe.category {
+                        Text("\(c.emoji) \(c.label)").font(.ui(11, .medium)).foregroundStyle(.white)
+                            .padding(.horizontal, 7).frame(height: 22)
+                            .background(Capsule().fill(.black.opacity(0.5)))
+                            .padding(Theme.s)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .overlay(alignment: .bottomLeading) {
                     if let host = recipe.sourceHost {
                         Text(host).font(.ui(11, .medium)).foregroundStyle(.white)
                             .padding(.horizontal, 6).frame(height: 20)
                             .background(RoundedRectangle(cornerRadius: 5).fill(.black.opacity(0.45)))
                             .padding(Theme.s)
+                            .allowsHitTesting(false)
                     }
                 }
-                .onTapGesture { open() }
             VStack(alignment: .leading, spacing: Theme.m) {
-                Text(recipe.title).font(.ui(16, .semibold)).lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { open() }
+                Button { open() } label: {
+                    Text(recipe.title).font(.ui(16, .semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 RecipeMeta(recipe: recipe, compact: true)
                 Text(preview).font(.ui(13)).foregroundStyle(Theme.mutedText).lineLimit(2)
                 if expanded {
@@ -125,6 +147,7 @@ struct RecipeCard: View {
                     Menu {
                         if let s = recipe.sourceURL, let u = URL(string: s) { Button("Quelle öffnen") { NSWorkspace.shared.open(u) } }
                         Button("Zutaten auf Einkaufsliste") { store.addIngredientsToShopping(recipe, servings: recipe.servings) }
+                        CategoryMenu(recipe: recipe)
                         Divider()
                         Button("Löschen", role: .destructive) { store.deleteRecipe(recipe.id) }
                     } label: { Image(systemName: "ellipsis") }
@@ -140,6 +163,7 @@ struct RecipeCard: View {
         .contextMenu {
             Button("Öffnen") { open() }
             Button(recipe.isFavorite ? "Aus Favoriten entfernen" : "Zu Favoriten") { toggleFavorite() }
+            CategoryMenu(recipe: recipe)
             Divider()
             Button("Löschen", role: .destructive) { store.deleteRecipe(recipe.id) }
         }
@@ -175,6 +199,16 @@ struct RecipeImage: View {
     var corner: CGFloat = Theme.cardRadius
 
     var body: some View {
+        // Fixed-size box: the photo fills it but never grows the layout or the click area beyond it.
+        Color.clear
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .overlay { photo.allowsHitTesting(false) }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+    }
+
+    @ViewBuilder private var photo: some View {
         ZStack {
             if let img = RecipeImages.image(recipe.imageFile) {
                 Image(nsImage: img).resizable().scaledToFill()
@@ -185,10 +219,6 @@ struct RecipeImage: View {
                 Image(systemName: "fork.knife").font(.system(size: 28, weight: .light)).foregroundStyle(c)
             }
         }
-        .frame(height: height)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
     }
 }
 
@@ -306,6 +336,22 @@ struct RecipeDetail: View {
                     RecipeImage(recipe: r, height: 210)
                     Text(r.title).font(.ui(24, .semibold)).tracking(-0.3).fixedSize(horizontal: false, vertical: true)
                     RecipeMeta(recipe: r, servings: servings)
+                    Menu {
+                        ForEach(RecipeCategory.allCases) { c in
+                            Button("\(c.emoji) \(c.label)") { store.updateRecipe(r.id) { $0.category = c } }
+                        }
+                        Divider()
+                        Button("Ohne Kategorie") { store.updateRecipe(r.id) { $0.category = nil } }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(r.category.map { "\($0.emoji) \($0.label)" } ?? "Kategorie wählen")
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                        }
+                        .font(.ui(13, .medium))
+                    }
+                    .menuStyle(.button).menuIndicator(.hidden)
+                    .buttonStyle(OutlineButtonStyle(height: 30))
+                    .fixedSize()
                     VStack(alignment: .leading, spacing: Theme.s) {
                         HStack {
                             Text("Zutaten").font(Typo.headline)
@@ -569,6 +615,23 @@ struct ImportForm: View {
                 busy = false
                 self.error = (error as? LocalizedError)?.errorDescription ?? "Laden fehlgeschlagen: \(error.localizedDescription)"
             }
+        }
+    }
+}
+
+/// "Kategorie ›" menu for a recipe.
+struct CategoryMenu: View {
+    @Environment(AppStore.self) private var store
+    let recipe: Recipe
+    var body: some View {
+        Menu("Kategorie") {
+            ForEach(RecipeCategory.allCases) { c in
+                Button { store.updateRecipe(recipe.id) { $0.category = c } } label: {
+                    if recipe.category == c { Label("\(c.emoji) \(c.label)", systemImage: "checkmark") } else { Text("\(c.emoji) \(c.label)") }
+                }
+            }
+            Divider()
+            Button("Ohne Kategorie") { store.updateRecipe(recipe.id) { $0.category = nil } }
         }
     }
 }

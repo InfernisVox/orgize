@@ -331,6 +331,13 @@ public struct Conflict: Identifiable, Hashable, Sendable {
     public let taskID: UUID
     public let otherID: UUID
     public let message: String
+    /// How many days the two time spans clash (≥ 1).
+    public var days: Int = 1
+
+    /// Short label for edges: "Zeitlicher Konflikt · −2 Tage".
+    public var shortLabel: String {
+        "Zeitlicher Konflikt · −\(days) \(days == 1 ? "Tag" : "Tage")"
+    }
 }
 
 public extension Planner {
@@ -341,24 +348,28 @@ public extension Planner {
             let pname = p.title.isEmpty ? "Überaufgabe" : "„\(p.title)“"
             if i.end > pi.end {
                 out.append(Conflict(kind: .endsAfterParent, taskID: id, otherID: pid,
-                                    message: "Endet \(Fmt.dayMonth.string(from: i.end)), nach \(pname) (\(Fmt.dayMonth.string(from: pi.end)))"))
+                                    message: "Endet \(Fmt.dayMonth.string(from: i.end)), nach \(pname) (\(Fmt.dayMonth.string(from: pi.end)))",
+                                    days: max(1, Cal.days(from: pi.end, to: i.end))))
             }
             if i.start < pi.start {
                 out.append(Conflict(kind: .startsBeforeParent, taskID: id, otherID: pid,
-                                    message: "Beginnt vor \(pname) (\(Fmt.dayMonth.string(from: pi.start)))"))
+                                    message: "Beginnt vor \(pname) (\(Fmt.dayMonth.string(from: pi.start)))",
+                                    days: max(1, Cal.days(from: i.start, to: pi.start))))
             }
         }
         for b in blockers[id] ?? [] {
             guard let bt = byID[b], let bi = bt.interval else { continue }
             if i.start <= bi.end && !bt.isDone {
                 out.append(Conflict(kind: .startsBeforeDependency, taskID: id, otherID: b,
-                                    message: "Beginnt, bevor „\(bt.title)“ fertig ist (\(Fmt.dayMonth.string(from: bi.end)))"))
+                                    message: "Beginnt, bevor „\(bt.title)“ fertig ist (\(Fmt.dayMonth.string(from: bi.end)))",
+                                    days: max(1, Cal.days(from: i.start, to: bi.end) + 1)))
             }
         }
         for c in kids(id) where !c.isDone {
             if let ci = c.interval, ci.end > i.end {
                 out.append(Conflict(kind: .childEndsLater, taskID: id, otherID: c.id,
-                                    message: "Subtask „\(c.title)“ endet später (\(Fmt.dayMonth.string(from: ci.end)))"))
+                                    message: "Subtask „\(c.title)“ endet später (\(Fmt.dayMonth.string(from: ci.end)))",
+                                    days: max(1, Cal.days(from: i.end, to: ci.end))))
             }
         }
         return out

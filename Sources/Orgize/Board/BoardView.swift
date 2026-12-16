@@ -38,6 +38,8 @@ struct BoardView: View {
                     EdgeLayer(planner: planner, frameOf: screenFrame, link: link)
                         .allowsHitTesting(false)
                     nodes(planner)
+                    EdgeLayer(planner: planner, frameOf: screenFrame, link: nil, labelsOnly: true)
+                        .allowsHitTesting(false)
                     edgeRemoveButtons(planner)
                 }
                 .frame(width: boardSize.width, height: boardSize.height, alignment: .topLeading)
@@ -81,6 +83,8 @@ struct BoardView: View {
             let asSubtask = (note.object as? Bool) ?? false
             addNodeFromCommand(asSubtask: asSubtask)
         }
+        // ⌘V (see ClipboardKeys): a copied calendar event becomes a task with dates, time, place and notes.
+        .onReceive(NotificationCenter.default.publisher(for: .orgizePasteOnBoard)) { _ in pasteHere() }
         .onReceive(NotificationCenter.default.publisher(for: .orgizeRevealTask)) { note in
             if let id = note.object as? UUID { reveal(id) }
         }
@@ -342,12 +346,32 @@ struct BoardView: View {
 
     /// Free spot near the viewport center (avoids stacking new nodes exactly on top of each other).
     private func freeSpot(near w: CGPoint) -> Point {
-        var p = CGPoint(x: w.x - Self.nodeWidth / 2, y: w.y - 50)
-        var tries = 0
-        while tries < 20, store.data.tasks.contains(where: { abs($0.position.x - p.x) < 30 && abs($0.position.y - p.y) < 30 }) {
-            p.x += 28; p.y += 28; tries += 1
+        let size = CGSize(width: Self.nodeWidth + 32, height: 270) // tall enough for nodes with a conflict note
+        let base = CGPoint(x: w.x - Self.nodeWidth / 2, y: w.y - 50)
+        let others = store.data.tasks.filter(inProject).map {
+            CGRect(origin: CGPoint(x: $0.position.x, y: $0.position.y), size: size)
         }
-        return Point(x: p.x, y: p.y)
+        func free(_ p: CGPoint) -> Bool { !others.contains { $0.intersects(CGRect(origin: p, size: size)) } }
+        if free(base) { return Point(x: base.x, y: base.y) }
+        // Rings around the center: the first spot that touches no node.
+        for ring in 1...12 {
+            let r = CGFloat(ring)
+            for step in 0..<(ring * 8) {
+                let a = Double(step) / Double(ring * 8) * 2 * .pi
+                let p = CGPoint(x: base.x + cos(a) * r * size.width * 0.75, y: base.y + sin(a) * r * size.height * 0.75)
+                if free(p) { return Point(x: p.x, y: p.y) }
+            }
+        }
+        return Point(x: base.x + 28, y: base.y + 28)
+    }
+
+    private func pasteHere() {
+        guard store.editingTitleID == nil else { return }
+        let ids = store.pasteOnBoard(at: freeSpot(near: toWorld(center)))
+        if let last = ids.last {
+            store.selection = last
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { reveal(last) }
+        }
     }
 
     private func addNodeFromCommand(asSubtask: Bool) {

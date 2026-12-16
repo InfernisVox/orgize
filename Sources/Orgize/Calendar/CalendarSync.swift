@@ -139,11 +139,15 @@ final class CalendarSync {
         if !pending.isEmpty { store.updateCalendar { $0.pendingDeletes.removeAll { pending.contains($0) } } }
 
         for t in store.data.tasks {
-            let wanted = t.exportToCalendar && t.interval != nil
+            // Tasks that came from a Google event are never written back (that would duplicate the event).
+            let wanted = t.exportToCalendar && t.interval != nil && t.sourceEventID == nil
+            // A project tied to a Google colour exports its tasks in that colour.
+            let rootProject = store.data.projects.first { $0.id == t.projectID }
+            let taskColor = rootProject?.googleColorID ?? color
             if wanted {
-                let fp = t.exportFingerprint + "|" + color + "|" + cal
+                let fp = t.exportFingerprint + "|" + taskColor + "|" + cal
                 guard t.googleEventID == nil || t.exportedFingerprint != fp else { continue }
-                let id = try await api.upsert(task: t, calendarID: cal, colorID: color)
+                let id = try await api.upsert(task: t, calendarID: cal, colorID: taskColor)
                 store.markExported(t.id, eventID: id, fingerprint: fp)
             } else if let ev = t.googleEventID {
                 try? await api.deleteEvent(calendarID: cal, eventID: ev)
@@ -234,7 +238,10 @@ struct GoogleCalendarAPI {
                 out.append(CalendarEvent(id: id, calendarID: calendarID, title: i["summary"] as? String ?? "(Ohne Titel)",
                                          start: start, end: end, isAllDay: allDay,
                                          colorHex: colorID.map { GoogleEventColor.byID($0).hex } ?? calendarColor,
-                                         isFromOrgize: props?["orgizeID"] != nil))
+                                         isFromOrgize: props?["orgizeID"] != nil,
+                                         colorID: colorID,
+                                         location: (i["location"] as? String).map { String($0.prefix(300)) },
+                                         details: (i["description"] as? String).map { String($0.prefix(2000)) }))
             }
             pageToken = obj?["nextPageToken"] as? String
         } while pageToken != nil

@@ -54,7 +54,7 @@ struct NodeView: View {
         .overlay {
             if !conflicts.isEmpty && !selected {
                 RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
-                    .strokeBorder(Color.orange.opacity(0.7), lineWidth: 1.5)
+                    .strokeBorder(Theme.conflict.opacity(0.8), lineWidth: 1.5)
             }
         }
         .opacity(task.isDone ? 0.62 : 1)
@@ -167,10 +167,10 @@ struct NodeView: View {
                     .multilineTextAlignment(.leading)
             }
             .font(.ui(12, .medium))
-            .foregroundStyle(.orange)
+            .foregroundStyle(Theme.conflict)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.s)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.1)))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.conflict.opacity(0.1)))
         }
         .buttonStyle(.plain)
         .popover(isPresented: $showConflicts, arrowEdge: .bottom) {
@@ -415,7 +415,7 @@ struct ConflictList: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(c.message, systemImage: "exclamationmark.triangle.fill")
                         .font(.ui(13))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.conflict)
                     HStack(spacing: 6) {
                         switch c.kind {
                         case .endsAfterParent:

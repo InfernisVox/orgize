@@ -34,16 +34,14 @@ struct OrgizeApp: App {
             MenuBarLabel().environment(store)
         }
         .menuBarExtraStyle(.window)
-
-        Settings {
-            SettingsView()
-                .environment(store)
-                .environment(calendar)
-        }
     }
 
     @CommandsBuilder
     private var commands: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Einstellungen …") { openSettings(.general) }
+                .keyboardShortcut(",")
+        }
         CommandGroup(replacing: .newItem) {
             Button("Neue Aufgabe") { post(.orgizeNewNode, false) }
                 .keyboardShortcut("n")
@@ -72,7 +70,7 @@ struct OrgizeApp: App {
                 .disabled(store.selection == nil)
         }
         CommandGroup(after: .toolbar) {
-            ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { i, s in
+            ForEach(Array(AppSection.rail.enumerated()), id: \.element) { i, s in
                 Button(s.label) { store.section = s }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
             }
             Divider()
@@ -82,6 +80,13 @@ struct OrgizeApp: App {
                 .keyboardShortcut("s", modifiers: [.command, .control])
             Divider()
         }
+    }
+
+    private func openSettings(_ tab: SettingsTab?) {
+        if store.section != .settings, let tab { store.settingsTab = tab }
+        store.section = .settings
+        NSApp.activate()
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true || $0.title == "Orgize" }?.makeKeyAndOrderFront(nil)
     }
 
     private func post(_ name: Notification.Name, _ object: Any) {
@@ -94,7 +99,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
-            if let store = AppDelegate.store { IslandController.shared.start(store: store) }
+            if let store = AppDelegate.store {
+                if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT"] != nil {
+                    WindowSnapshot.runIfRequested(store: store)
+                } else {
+                    IslandController.shared.start(store: store)
+                }
+                ClipboardKeys.install(store: store)
+            }
         }
     }
 

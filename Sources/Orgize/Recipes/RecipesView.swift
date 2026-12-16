@@ -19,6 +19,9 @@ struct RecipesView: View {
         }
         .animation(Theme.snappy, value: store.openRecipeID)
         .onReceive(NotificationCenter.default.publisher(for: .orgizeAddRecipe)) { _ in showImport = true }
+        .onAppear { store.structureRecipes() }
+        .onChange(of: store.data.recipes.count) { store.structureRecipes() }
+        .autoTranslateRecipes()
         .sheet(isPresented: $showImport) { ImportRecipeSheet { showImport = false } }
     }
 
@@ -33,9 +36,15 @@ struct RecipesView: View {
             case .category(let c): r.category == c
             }
             guard f else { return false }
+            if !store.recipeIngredients.isEmpty {
+                let have = Set(r.ingredients.map { RecipesPanel.key($0.name) })
+                guard store.recipeIngredients.isSubset(of: have) else { return false }
+            }
             if let k = store.recipeMaxKcal { guard let m = r.displayMacros, m.kcal <= Double(k) else { return false } }
             if let t = store.recipeMaxMinutes { guard let m = r.minutes, m <= t else { return false } }
-            return q.isEmpty || r.title.lowercased().contains(q) || r.ingredients.contains { $0.name.lowercased().contains(q) }
+            // Several words or a comma list ("butter, zucker") must all appear: in the title or the ingredients.
+            let terms = q.split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init).filter { $0.count > 1 }
+            return terms.allSatisfy { t in r.title.lowercased().contains(t) || r.ingredients.contains { $0.name.lowercased().contains(t) } }
         }
     }
 
@@ -268,9 +277,15 @@ struct IngredientList: View {
                         .foregroundStyle(Theme.foreground)
                         .frame(width: compact ? 64 : 84, alignment: .trailing)
                         .contentTransition(.numericText())
-                    Text(ing.name).font(.ui(compact ? 13 : 15)).foregroundStyle(Theme.foreground.opacity(0.9))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(ing.name).font(.ui(compact ? 13 : 15)).foregroundStyle(Theme.foreground.opacity(0.9))
+                        if !compact, let n = ing.note, !n.isEmpty {
+                            Text(n).font(.ui(12.5)).foregroundStyle(Theme.mutedText)
+                        }
+                    }
                     Spacer(minLength: 0)
                 }
+                .background(RoundedRectangle(cornerRadius: 5).fill(ing.edited == true ? Theme.accent.opacity(0.07) : .clear).padding(-3))
                 .padding(.vertical, compact ? 0 : 9)
                 .overlay(alignment: .bottom) {
                     if !compact && i < recipe.ingredients.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) }
@@ -329,6 +344,8 @@ struct RecipeDetail: View {
     @AppStorage("recipe.cardRight") private var cardRight = false
     @AppStorage("recipe.cardMinimized") private var cardMinimized = false
     @ViewState private var cardDrag: CGFloat = 0
+    @ViewState private var editing = false
+    @ViewState private var showTimeline = false
 
     var body: some View {
         let r = store.recipe(recipeID) ?? Recipe(title: "")
@@ -443,7 +460,20 @@ struct RecipeDetail: View {
                 VStack(alignment: .leading, spacing: Theme.l) {
                     participants(r)
                     RecipeImage(recipe: r, height: 210)
-                    Text(r.title).font(.ui(24, .semibold)).tracking(-0.3).fixedSize(horizontal: false, vertical: true)
+                    if editing {
+                        TextField("Titel", text: Binding(get: { r.title }, set: { v in store.updateRecipe(r.id) { $0.title = v; $0.titleEdited = true } }),
+                                  axis: .vertical)
+                            .textFieldStyle(.plain).font(.ui(24, .semibold))
+                            .padding(6).background(RoundedRectangle(cornerRadius: 8).fill(Theme.accent.opacity(0.06)))
+                    } else {
+                        Text(r.title).font(.ui(24, .semibold)).tracking(-0.3).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, r.titleEdited == true ? 4 : 0)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(r.titleEdited == true ? Theme.accent.opacity(0.06) : .clear))
+                    }
+                    if let lang = r.translatedFrom {
+                        Label("Automatisch übersetzt aus \(Locale.current.localizedString(forLanguageCode: lang) ?? lang)", systemImage: "character.book.closed")
+                            .font(.ui(12)).foregroundStyle(Theme.mutedText)
+                    }
                     RecipeMeta(recipe: r, servings: servings)
                     Menu {
                         ForEach(RecipeCategory.allCases) { c in
@@ -467,7 +497,7 @@ struct RecipeDetail: View {
                             Spacer()
                             stepper(servings)
                         }
-                        IngredientList(recipe: r, servings: servings)
+                        if editing { IngredientEditor(recipe: r) } else { IngredientList(recipe: r, servings: servings) }
                     }
                     .pageCard(padding: Theme.l)
                     if let m = r.displayMacros { MacroBars(macros: m).pageCard(padding: Theme.l) }
@@ -495,7 +525,21 @@ struct RecipeDetail: View {
                                 .contentTransition(.numericText())
                         }
                         Spacer()
-                        if done > 0 {
+                        if editing {
+                            Button { withAnimation(Theme.snappy) { editing = false } } label: { Label("Fertig", systemImage: "checkmark") }
+                                .buttonStyle(PrimaryButtonStyle())
+                        } else {
+                            Button { withAnimation(Theme.snappy) { editing = true } } label: { Label("Bearbeiten", systemImage: "pencil") }
+                                .buttonStyle(OutlineButtonStyle())
+                        }
+                        Menu {
+                            Button { withAnimation(Theme.snappy) { showTimeline.toggle() } } label: {
+                                Label(showTimeline ? "Zeitstrahl ausblenden" : "Als Zeitstrahl zeigen", systemImage: "chart.bar.xaxis")
+                            }
+                            Button { RecipePDF.save(r, servings: servings) } label: { Label("Als PDF sichern …", systemImage: "doc.richtext") }
+                        } label: { Image(systemName: "ellipsis") }
+                            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(GhostButtonStyle()).fixedSize()
+                        if done > 0 && !editing {
                             Button {
                                 if share.isSharing(r.id) {
                                     for (i, s) in r.steps.enumerated() where s.done { share.sendStep(index: i, done: false) }
@@ -510,15 +554,30 @@ struct RecipeDetail: View {
                     }
                     ProgressLine(done: done, total: r.steps.count)
                     CookTogetherBar(recipe: r, servings: servings)
+                    if showTimeline && !editing {
+                        RecipeTimelineView(recipe: r).pageCard(padding: Theme.l)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                    if editing { StepsEditor(recipe: r) } else {
                     VStack(spacing: Theme.s) {
                         let current = r.steps.firstIndex { !$0.done }
                         ForEach(Array(r.steps.enumerated()), id: \.element.id) { i, step in
-                            StepRow(index: i + 1, step: step, current: i == current) {
+                            StepRow(index: i + 1, step: step, current: i == current, recipe: r,
+                                    factor: Double(servings) / Double(max(r.servings, 1))) {
                                 withAnimation(Theme.snappy) { store.toggleStep(r.id, step.id) }
                                 if share.isSharing(r.id) { share.sendStep(index: i, done: !step.done) }
                             }
                             .appear(i)
                         }
+                    }
+                    }
+                    if !showTimeline && !editing && r.steps.count > 1 {
+                        Button { withAnimation(Theme.snappy) { showTimeline = true } } label: {
+                            Label("Ablauf als Zeitstrahl", systemImage: "chart.bar.xaxis")
+                                .font(.ui(13)).foregroundStyle(Theme.mutedText)
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
                     }
                     if done == r.steps.count && done > 0 {
                         HStack(spacing: Theme.m) {
@@ -530,7 +589,7 @@ struct RecipeDetail: View {
                         .transition(.scale(scale: 0.95).combined(with: .opacity))
                     }
                 }
-                .frame(maxWidth: 720, alignment: .leading)
+                .frame(maxWidth: 900, alignment: .leading)
                 .padding(Theme.page)
                 .frame(maxWidth: .infinity, alignment: cardMinimized ? .center : .leading)
             }
@@ -550,37 +609,76 @@ struct RecipeDetail: View {
     }
 }
 
+/// One step in three columns: number (tick), the ingredients it needs with their state, what to do.
 struct StepRow: View {
     let index: Int
     let step: RecipeStep
     let current: Bool
+    var recipe: Recipe? = nil
+    var factor: Double = 1
     let toggle: () -> Void
     @ViewState private var hover = false
 
     var body: some View {
+        let ings = (step.ingredientIDs ?? []).compactMap { id in recipe?.ingredients.first { $0.id == id } }
         Button(action: toggle) {
             HStack(alignment: .top, spacing: Theme.l) {
                 ZStack {
-                    Text("\(index)").font(.ui(13, .semibold)).monospacedDigit()
+                    Text("\(index)").font(.ui(15, .semibold)).monospacedDigit()
                         .foregroundStyle(current ? .white : Theme.mutedText)
                         .opacity(step.done ? 0 : 1)
-                    CheckCircle(done: step.done, size: 28, ring: .clear).opacity(step.done ? 1 : 0)
+                    CheckCircle(done: step.done, size: 32, ring: .clear).opacity(step.done ? 1 : 0)
                 }
-                .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(step.done ? .clear : current ? Theme.accent : Theme.fill))
-                Text(step.text)
-                    .font(.ui(current ? 17 : 16, current ? .medium : .regular))
-                    .lineSpacing(3)
-                    .foregroundStyle(step.done ? Theme.mutedText : Theme.foreground)
+                if recipe != nil {
+                    VStack(alignment: .leading, spacing: 7) {
+                        if ings.isEmpty {
+                            Text("–").font(.ui(14)).foregroundStyle(Theme.mutedText.opacity(0.6))
+                        }
+                        ForEach(ings) { ing in
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                    if let a = ing.amount {
+                                        Text(RecipeFormat.amount(a * factor, unit: ing.unit)).font(.ui(14, .semibold)).monospacedDigit()
+                                    }
+                                    Text(ing.name).font(.ui(14))
+                                }
+                                if let n = ing.note, !n.isEmpty {
+                                    Text(n).font(.ui(12.5)).foregroundStyle(Theme.mutedText)
+                                }
+                            }
+                            .padding(.horizontal, ing.edited == true ? 5 : 0).padding(.vertical, ing.edited == true ? 2 : 0)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(ing.edited == true ? Theme.accent.opacity(0.07) : .clear))
+                        }
+                    }
+                    .frame(width: 210, alignment: .leading)
+                    .padding(.top, 5)
                     .strikethrough(step.done, color: Theme.mutedText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 3)
+                    Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 2)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(step.text)
+                        .font(.ui(current ? 16.5 : 15.5, current ? .medium : .regular))
+                        .lineSpacing(3)
+                        .foregroundStyle(step.done ? Theme.mutedText : Theme.foreground)
+                        .strikethrough(step.done, color: Theme.mutedText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if step.minutes != nil || step.passive == true {
+                        HStack(spacing: 6) {
+                            if let m = step.minutes { Badge(text: RecipeFormat.duration(m), systemImage: "timer") }
+                            if step.passive == true { Badge(text: "läuft nebenbei", systemImage: "hourglass") }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 5)
             }
+            .fixedSize(horizontal: false, vertical: true)
             .padding(Theme.l)
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                .fill(current ? Theme.accentSoft : hover ? Theme.muted : Theme.cardColor))
+                .fill(current ? Theme.accentSoft : hover ? Theme.muted : step.edited == true ? Theme.accent.opacity(0.04) : Theme.cardColor))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                 .strokeBorder(current ? Theme.accent.opacity(0.6) : Theme.border, lineWidth: current ? 1.5 : 1))
             .contentShape(Rectangle())

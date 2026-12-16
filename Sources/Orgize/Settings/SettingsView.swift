@@ -84,10 +84,24 @@ private struct GoogleCalendarSettings: View {
             }
             MacCalendarCard()
             if s.isConnected { connected(s) } else { signIn(s) }
+            SettingsCard(title: "Namen der Farben",
+                         subtitle: "Google gibt die Farbnamen, die du im Google Kalender vergeben hast, nicht an andere Apps heraus. Trag sie hier einmal genauso ein, dann zeigt Orgize sie überall in der Farbauswahl.") {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.l), GridItem(.flexible())], alignment: .leading, spacing: 8) {
+                    ForEach(GoogleEventColor.all) { c in
+                        HStack(spacing: 8) {
+                            Circle().fill(Color(hex: c.hex)).frame(width: 12, height: 12)
+                            TextField(c.name, text: Binding(get: { store.data.colorNames[c.id] ?? "" },
+                                                            set: { store.setColorName(c.id, $0) }))
+                                .textFieldStyle(.roundedBorder).font(.ui(13))
+                        }
+                    }
+                }
+                .padding(.vertical, Theme.m)
+            }
             SettingsCard(title: "Projekte und Kalenderfarben",
                          subtitle: "Ordne jedem Projekt eine Google-Farbe zu. Termine in dieser Farbe erscheinen im Zeitplan des Projekts, exportierte Aufgaben bekommen sie, und das Projekt übernimmt sie im Board, im Zeitplan und im Cluster.") {
                 ForEach(store.data.projects) { p in
-                    SettingRow(title: p.name, detail: p.googleColorID.map { "Google: \(GoogleEventColor.byID($0).name)" } ?? "Keine Google-Farbe") {
+                    SettingRow(title: p.name, detail: p.googleColorID.map { "Google: \(store.data.colorName($0))" } ?? "Keine Google-Farbe") {
                         ColorDots(selected: p.googleColorID) { store.setProjectGoogleColor(p.id, $0) }
                     }
                 }
@@ -235,6 +249,7 @@ private struct GoogleCalendarSettings: View {
 
 /// Eleven Google event colours as small dots (+ "none").
 struct ColorDots: View {
+    @Environment(AppStore.self) private var store
     let selected: String?
     var allowNone = true
     let pick: (String?) -> Void
@@ -254,7 +269,7 @@ struct ColorDots: View {
                         .overlay(Circle().strokeBorder(Theme.foreground, lineWidth: selected == c.id ? 1.5 : 0).padding(-3))
                         .scaleEffect(selected == c.id ? 1.1 : 1)
                 }
-                .buttonStyle(.plain).help(c.name)
+                .buttonStyle(.plain).help(store.data.colorName(c.id))
             }
         }
         .animation(Theme.quick, value: selected)
@@ -435,6 +450,11 @@ private struct GeneralSettings: View {
     @Environment(AppStore.self) private var store
     var body: some View {
         SettingsCard(title: "Allgemein") {
+            SettingRow(title: "Rezepte auf Deutsch übersetzen",
+                       detail: "Englische und andere Rezepte übersetzt macOS direkt auf diesem Mac. Beim ersten Mal lädt macOS die Sprache einmal herunter.") {
+                Toggle("", isOn: Binding(get: { store.data.translateRecipes }, set: { store.setTranslateRecipes($0) }))
+                    .toggleStyle(ShadSwitch()).labelsHidden()
+            }
             Toggle(isOn: Binding(get: { store.data.showFocusInMenuBar }, set: { store.setShowFocusInMenuBar($0) })) {
                 Text("Fokus-Aufgabe in der Menüleiste anzeigen").font(.ui(14, .medium))
             }

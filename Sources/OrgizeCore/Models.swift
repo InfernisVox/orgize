@@ -304,13 +304,17 @@ public struct AppData: Codable, Sendable {
     /// Calendar events the user chose to show in the Gantt chart (none by default).
     public var ganttEventIDs: [String] = []
     public var macCalendars = MacCalendarSettings()
+    /// Recipes in other languages are translated to German on this Mac.
+    public var translateRecipes: Bool = true
+    /// Own names for Google's eleven event colours (Google's API does not hand out the labels set there).
+    public var colorNames: [String: String] = [:]
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
         case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
-        case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars
+        case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars, translateRecipes, colorNames
     }
 
     // Tolerant decoding so new fields never break old data files.
@@ -338,6 +342,8 @@ public struct AppData: Codable, Sendable {
         island = (try? c.decodeIfPresent(IslandSettings.self, forKey: .island)) ?? IslandSettings()
         ganttEventIDs = (try? c.decodeIfPresent([String].self, forKey: .ganttEventIDs)) ?? []
         macCalendars = (try? c.decodeIfPresent(MacCalendarSettings.self, forKey: .macCalendars)) ?? MacCalendarSettings()
+        translateRecipes = (try? c.decodeIfPresent(Bool.self, forKey: .translateRecipes)) ?? true
+        colorNames = (try? c.decodeIfPresent([String: String].self, forKey: .colorNames)) ?? [:]
         migrateProjects()
     }
 
@@ -561,9 +567,15 @@ public struct RecipeIngredient: Codable, Hashable, Sendable, Identifiable {
     public var amount: Double?
     public var unit: String?
     public var name: String
+    /// State it should be in, e.g. "zimmerwarm", "fein gehackt" (shown dimmed under the name).
+    public var note: String?
+    /// Changed or added by the user (shown with a faint tint).
+    public var edited: Bool?
 
-    public init(id: UUID = UUID(), text: String, amount: Double? = nil, unit: String? = nil, name: String) {
+    public init(id: UUID = UUID(), text: String, amount: Double? = nil, unit: String? = nil, name: String,
+                note: String? = nil, edited: Bool? = nil) {
         self.id = id; self.text = text; self.amount = amount; self.unit = unit; self.name = name
+        self.note = note; self.edited = edited
     }
 }
 
@@ -571,6 +583,13 @@ public struct RecipeStep: Codable, Hashable, Sendable, Identifiable {
     public var id: UUID
     public var text: String
     public var done: Bool
+    /// Ingredients used in this step (ids of `Recipe.ingredients`).
+    public var ingredientIDs: [UUID]?
+    /// Rough duration in minutes, read from the text ("10 Minuten backen").
+    public var minutes: Int?
+    /// Runs by itself (baking, resting, chilling): the cook can do other steps meanwhile.
+    public var passive: Bool?
+    public var edited: Bool?
     public init(id: UUID = UUID(), text: String, done: Bool = false) { self.id = id; self.text = text; self.done = done }
 }
 
@@ -604,6 +623,12 @@ public struct Recipe: Codable, Hashable, Sendable, Identifiable {
     public var isFavorite: Bool
     /// Hauptgericht, Dessert, Eingemachtes … (guessed on import, editable).
     public var category: RecipeCategory? = nil
+    /// Language the recipe came in ("en" …) when Orgize translated it to German; nil = German from the start.
+    public var translatedFrom: String? = nil
+    /// Set once steps were linked to ingredients (RecipeStructure); re-run after edits.
+    public var structured: Bool? = nil
+    /// Title was changed by the user.
+    public var titleEdited: Bool? = nil
 
     public init(id: UUID = UUID(), title: String, sourceURL: String? = nil, imageFile: String? = nil, servings: Int = 2,
                 prepMinutes: Int? = nil, cookMinutes: Int? = nil, totalMinutes: Int? = nil,

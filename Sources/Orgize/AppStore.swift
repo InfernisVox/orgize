@@ -86,6 +86,7 @@ final class AppStore {
     /// Ingredient names the recipe grid is filtered by (all must be in a recipe).
     /// Recipe filters on the recipe page (nil = no limit).
     var recipeMaxKcal: Int?
+    var recipeIngredients: Set<String> = []
     var recipeMaxMinutes: Int?
     var settingsTab: SettingsTab = .calendar
     /// First day of the week shown in "Kalender".
@@ -433,6 +434,28 @@ final class AppStore {
         data.recipes.insert(r, at: 0)
         changed(tasks: false)
         saveNow()
+    }
+
+    func replaceRecipe(_ r: Recipe) {
+        guard let i = data.recipes.firstIndex(where: { $0.id == r.id }) else { return }
+        data.recipes[i] = r
+        changed(tasks: false)
+    }
+
+    /// Links steps to ingredients etc. for recipes imported before that existed (once).
+    func structureRecipes() {
+        var any = false
+        for i in data.recipes.indices where data.recipes[i].structured != true {
+            data.recipes[i] = RecipeStructure.apply(data.recipes[i]); any = true
+        }
+        if any { changed(tasks: false) }
+    }
+
+    func setTranslateRecipes(_ on: Bool) { data.translateRecipes = on; changed(tasks: false) }
+    func setColorName(_ id: String, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if n.isEmpty { data.colorNames.removeValue(forKey: id) } else { data.colorNames[id] = n }
+        changed(tasks: false)
     }
 
     func updateRecipe(_ id: UUID, _ mutate: (inout Recipe) -> Void) {

@@ -43,6 +43,7 @@ enum PreviewRenderer {
                               .map { RecipeIngredient(text: $0, name: $0) })
         long.category = .drink
         store.addRecipe(long)
+        store.structureRecipes()
         // Sample Google events for the calendar page (preview only, nothing is saved).
         let week = Cal.week(containing: Date()).start
         func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { Cal.shared.date(byAdding: .minute, value: h * 60 + m, to: Cal.add(days: d, to: week))! }
@@ -159,6 +160,10 @@ enum PreviewRenderer {
         islandShot("island-floating-collapsed", expanded: false, floating: true, atNotch: false) { $0.placement = .floating; $0.rightWing = .nextDue }
         islandShot("island-notes-only", expanded: true, atNotch: false) { $0.showTasks = false; $0.width = 460; $0.height = 200; $0.topOffset = 0.6 }
         store.updateIsland { $0 = IslandSettings() }
+        if let r = store.data.recipes.first(where: { $0.steps.count > 2 }) {
+            render(RecipeTimelineView(recipe: r).padding(20).environment(store), size: CGSize(width: 800, height: 230),
+                   scheme: .light, to: dir.appendingPathComponent("recipe-timeline.png"))
+        }
         exit(0)
     }
 

@@ -17,3 +17,11 @@ public struct MacCalendarSettings: Codable, Hashable, Sendable {
     /// Prefix of event ids that come from macOS calendars (Google events keep their own ids).
     public static let idPrefix = "ek:"
 }
+
+public extension AppData {
+    /// The user's own name for a Google event colour ("Uni", "Sport" …), else Google's standard name.
+    func colorName(_ id: String) -> String {
+        if let n = colorNames[id], !n.isEmpty { return n }
+        return GoogleEventColor.byID(id).name
+    }
+}

@@ -341,28 +341,59 @@ struct RecipesPanel: View {
                     filterRow("Bis 30 Minuten", "timer", all.filter { ($0.minutes ?? 999) <= 30 }.count, .quick)
                     let cats = RecipeCategory.allCases.filter { c in all.contains { $0.category == c } }
                     if !cats.isEmpty {
-                        SectionLabel("Kategorien").padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)
-                        ForEach(cats) { c in
-                            PanelRow(title: c.label, count: all.filter { $0.category == c }.count,
-                                     selected: store.recipeFilter == .category(c) && store.openRecipeID == nil) {
-                                Text(c.emoji).font(.system(size: 12))
-                            } action: {
-                                withAnimation(Theme.snappy) { store.recipeFilter = .category(c); store.openRecipeID = nil }
+                        PanelSection("Kategorien") {
+                            ForEach(cats) { c in
+                                PanelRow(title: c.label, count: all.filter { $0.category == c }.count,
+                                         selected: store.recipeFilter == .category(c) && store.openRecipeID == nil) {
+                                    Text(c.emoji).font(.system(size: 12))
+                                } action: {
+                                    withAnimation(Theme.snappy) { store.recipeFilter = .category(c); store.openRecipeID = nil }
+                                }
                             }
                         }
                     }
+                    let ingredients = RecipesPanel.commonIngredients(all)
+                    if !ingredients.isEmpty {
+                        PanelSection("Zutaten", open: false, badge: store.recipeIngredients.isEmpty ? nil : "\(store.recipeIngredients.count)") {
+                            if !store.recipeIngredients.isEmpty {
+                                Button("Auswahl zurücksetzen") { withAnimation(Theme.snappy) { store.recipeIngredients = [] } }
+                                    .buttonStyle(.plain).font(.ui(11)).foregroundStyle(Theme.mutedText).padding(.horizontal, 10)
+                            }
+                            FlowLayout(spacing: 5) {
+                                ForEach(ingredients, id: \.self) { name in
+                                    let on = store.recipeIngredients.contains(name)
+                                    Button {
+                                        withAnimation(Theme.snappy) {
+                                            if on { store.recipeIngredients.remove(name) } else { store.recipeIngredients.insert(name) }
+                                            store.openRecipeID = nil
+                                        }
+                                    } label: {
+                                        Text(name).font(.ui(12, on ? .medium : .regular))
+                                            .padding(.horizontal, 8).frame(height: 24)
+                                            .foregroundStyle(on ? Color.white : Theme.foreground.opacity(0.85))
+                                            .background(Capsule().fill(on ? Theme.accent : Theme.muted))
+                                            .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.border))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                        }
+                    }
                     if !sources.isEmpty {
-                        SectionLabel("Quellen").padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)
-                        ForEach(sources, id: \.key) { host, n in
-                            filterRow(host, "link", n, .source(host))
+                        PanelSection("Quellen") {
+                            ForEach(sources, id: \.key) { host, n in
+                                filterRow(host, "link", n, .source(host))
+                            }
                         }
                     }
                     if !all.isEmpty {
-                        SectionLabel("Zuletzt").padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)
-                        ForEach(all.prefix(6)) { r in
-                            PanelRow(title: r.title, selected: store.openRecipeID == r.id) {
-                                Image(systemName: "fork.knife").font(.system(size: 12)).foregroundStyle(Theme.mutedText)
-                            } action: { withAnimation(Theme.snappy) { store.openRecipeID = r.id } }
+                        PanelSection("Zuletzt") {
+                            ForEach(all.prefix(6)) { r in
+                                PanelRow(title: r.title, selected: store.openRecipeID == r.id) {
+                                    Image(systemName: "fork.knife").font(.system(size: 12)).foregroundStyle(Theme.mutedText)
+                                } action: { withAnimation(Theme.snappy) { store.openRecipeID = r.id } }
+                            }
                         }
                     }
                 }
@@ -423,6 +454,45 @@ struct GoogleColorMenu: View {
                     let title = owner.map { "\(c.name) (jetzt \($0.name))" } ?? c.name
                     if project.googleColorID == c.id { Label(title, systemImage: "checkmark") } else { Text(title) }
                 }
+            }
+        }
+    }
+}
+
+/// A side-panel section whose title folds it in and out (remembered per title).
+struct PanelSection<Content: View>: View {
+    let title: String
+    var badge: String? = nil
+    @ViewBuilder var content: () -> Content
+    @AppStorage private var open: Bool
+
+    init(_ title: String, open: Bool = true, badge: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.badge = badge
+        self.content = content
+        _open = AppStorage(wrappedValue: open, "panel.open." + title)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button { withAnimation(Theme.snappy) { open.toggle() } } label: {
+                HStack(spacing: 6) {
+                    SectionLabel(title)
+                    if let badge {
+                        Text(badge).font(.ui(10, .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 5).background(Capsule().fill(Theme.accent))
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(open ? 0 : -90)).foregroundStyle(Theme.mutedText)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)
+            if open {
+                VStack(alignment: .leading, spacing: 2) { content() }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }

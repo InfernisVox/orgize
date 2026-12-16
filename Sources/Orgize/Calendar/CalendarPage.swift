@@ -395,7 +395,7 @@ struct CalendarPanel: View {
                                 ProjectDot(color: Color(hex: p.colorHex))
                                 Text(p.name).font(.ui(13)).lineLimit(1)
                                 Spacer()
-                                Text(p.googleColorID.map { GoogleEventColor.byID($0).name } ?? "–")
+                                Text(p.googleColorID.map { store.data.colorName($0) } ?? "–")
                                     .font(.ui(12)).foregroundStyle(Theme.mutedText)
                             }
                             .padding(.horizontal, 10).frame(height: 30).contentShape(Rectangle())

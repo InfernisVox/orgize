@@ -12,7 +12,15 @@ BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 CONFIG="release"
 OUT="$ROOT/build"
 APP="$OUT/Orgize.app"
-SIGN_ID="${ORGIZE_SIGN_IDENTITY:--}"   # "-" = ad-hoc; set to a Developer ID to sign properly
+# Signing: ORGIZE_SIGN_IDENTITY wins; otherwise the first Apple Development / Developer ID certificate in the
+# keychain; otherwise ad-hoc ("-"). Spotlight and Siri actions (App Intents) only run with an Apple certificate:
+# macOS' linkd refuses apps without a team ID ("Kurzbefehle konnte keine Kommunikation mit der App herstellen").
+SIGN_ID="${ORGIZE_SIGN_IDENTITY:-}"
+if [[ -z "$SIGN_ID" ]]; then
+  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null \
+    | grep -E '"(Apple Development|Developer ID Application|Mac Developer)' | head -1 | awk '{print $2}')"
+fi
+[[ -z "$SIGN_ID" ]] && SIGN_ID="-"
 
 echo "› Compiling ($CONFIG)…"
 swift build --build-system native -c "$CONFIG" --product Orgize
@@ -45,6 +53,9 @@ echo "› Signing ($SIGN_ID)…"
 codesign --force --sign "$SIGN_ID" --entitlements Packaging/Widget.entitlements --timestamp=none "$APPEX"
 codesign --force --sign "$SIGN_ID" --entitlements Packaging/App.entitlements --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"
+if [[ "$SIGN_ID" == "-" ]]; then
+  echo "! Ad-hoc signiert: Spotlight- und Siri-Aktionen laufen damit nicht (macOS verlangt ein Apple-Zertifikat mit Team-ID)."
+fi
 
 echo "✓ Built $APP"
 

@@ -19,7 +19,9 @@ struct OrgizeApp: App {
         _calendar = State(initialValue: CalendarSync(store: store))
         let reminders = RemindersInbox(store: store)
         _reminders = State(initialValue: reminders)
-        _cookShare = State(initialValue: CookShareSession(store: store))
+        let cookShare = CookShareSession(store: store)
+        _cookShare = State(initialValue: cookShare)
+        AppDelegate.cookShare = cookShare
         AppDelegate.store = store
         AppDelegate.reminders = reminders
     }
@@ -108,6 +110,7 @@ struct OrgizeApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var store: AppStore?
     @MainActor static var reminders: RemindersInbox?
+    @MainActor static var cookShare: CookShareSession?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
@@ -126,6 +129,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { AppDelegate.store?.saveNow() }
+        let running = MainActor.assumeIsolated {
+            AppDelegate.store?.saveNow()
+            return AppDelegate.cookShare?.runningSession
+        }
+        if let running { CookShareSession.endOnQuit(server: running.server, id: running.id) }
     }
 }

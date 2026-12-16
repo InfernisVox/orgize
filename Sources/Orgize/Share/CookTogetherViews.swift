@@ -189,8 +189,7 @@ struct CookShareSettings: View {
                            detail: "In Vercel unter Settings → Environment Variables als ORGIZE_SHARE_SECRET eintragen. Damit kann nur dein Orgize Sitzungen starten und beenden. Liegt im Schlüsselbund.") {
                     HStack(spacing: Theme.s) {
                         Button(secretCopied ? "Kopiert" : "Kopieren") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(ShareHTTP.ownerSecret, forType: .string)
+                            SecretClipboard.copy(ShareHTTP.ownerSecret, clearAfter: 120)
                             secretCopied = true
                             Task { try? await Task.sleep(for: .seconds(3)); secretCopied = false }
                         }
@@ -236,7 +235,9 @@ struct CookShareSettings: View {
                 point("square.and.arrow.up", "Nur was zum Kochen nötig ist",
                       "Titel, Zutaten, Schritte, Portionen, Haken und der Name, den jemand selbst eingibt. Kein Foto, keine Quelle, keine anderen Daten aus Orgize.")
                 point("network", "Verbindung nur während einer Sitzung",
-                      "Orgize spricht nur mit der Adresse oben, nur per HTTPS, ohne Weiterleitungen, Cookies oder Cache.")
+                      "Orgize spricht nur mit der Adresse oben, nur per HTTPS, ohne Weiterleitungen, Cookies oder Cache. Beim Beenden von Orgize wird eine laufende Sitzung mit beendet.")
+                point("doc.on.clipboard", "Schlüssel und Passwort in der Zwischenablage",
+                      "Als vertraulich markiert, damit Verlaufs-Apps sie nicht speichern, und nach 2 Minuten wieder gelöscht.")
             }
         }
         .onAppear { address = s.serverURL; name = s.displayName }

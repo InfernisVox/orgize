@@ -1,23 +1,25 @@
 import SwiftUI
 import OrgizeCore
 
-/// All projects at once: project cards, then one big cluster of every task and how they connect.
+/// All projects at once: project cards on the left, a small 3D cluster of every task at the side.
 struct OverviewView: View {
     @Environment(AppStore.self) private var store
     @AppStorage("cluster.today") private var todayOnly = false
+    /// Previews only: a precomputed cluster layout.
+    var clusterPreset: [UUID: Point3]? = nil
+
+    static let clusterSize = CGSize(width: 300, height: 210)
 
     var body: some View {
         let planner = store.planner
         let running = planner.runningToday
-        VStack(spacing: 0) {
+        HStack(alignment: .top, spacing: Theme.xl) {
             VStack(alignment: .leading, spacing: Theme.l) {
                 PageHeader(title: "Übersicht",
-                           subtitle: "\(store.data.projects.count) Projekte · \(store.data.tasks.filter { !$0.isDone }.count) offen · \(running.count) laufen heute parallel") {
-                    SegmentedTabs(items: [(false, "Alle Aufgaben"), (true, "Läuft heute")], selection: $todayOnly, fill: false)
-                        .fixedSize()
-                }
-                ScrollView(.horizontal) {
-                    HStack(spacing: Theme.m) {
+                           subtitle: "\(store.data.projects.count) Projekte · \(store.data.tasks.filter { !$0.isDone }.count) offen · \(running.count) laufen heute parallel")
+                MaybeScroll(scrolls: clusterPreset == nil) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 188, maximum: 188), spacing: Theme.m, alignment: .topLeading)],
+                              alignment: .leading, spacing: Theme.m) {
                         ForEach(Array(store.data.projects.enumerated()), id: \.element.id) { i, p in
                             ProjectCard(project: p, planner: planner, running: running.filter { $0.projectID == p.id }.count)
                                 .appear(i)
@@ -38,16 +40,41 @@ struct OverviewView: View {
                     }
                     .padding(.vertical, 4)
                     .padding(.horizontal, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .scrollIndicators(.never)
             }
-            .padding(.horizontal, Theme.xl)
-            .padding(.top, Theme.xl)
-            .padding(.bottom, Theme.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            ClusterView(todayOnly: todayOnly)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
+            clusterCard
+                .zIndex(1)
         }
+        .padding(.horizontal, Theme.xl)
+        .padding(.top, Theme.xl)
+        .padding(.bottom, Theme.l)
+    }
+
+    /// The 3D cluster as a small card at the side: drag to rotate, scroll to zoom, hover for details.
+    private var clusterCard: some View {
+        VStack(alignment: .leading, spacing: Theme.s) {
+            HStack {
+                Text("Alle Aufgaben in 3D").font(.ui(13, .medium)).foregroundStyle(Theme.mutedText)
+                Spacer()
+                SegmentedTabs(items: [(false, "Alle"), (true, "Heute")], selection: $todayOnly, fill: false)
+                    .fixedSize()
+                    .scaleEffect(0.88, anchor: .trailing)
+            }
+            Group {
+                if let clusterPreset {
+                    ClusterView(todayOnly: todayOnly, compact: true, preset: clusterPreset, presetSize: Self.clusterSize)
+                } else {
+                    ClusterView(todayOnly: todayOnly, compact: true)
+                }
+            }
+            .frame(width: Self.clusterSize.width, height: Self.clusterSize.height)
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardColor))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.border))
+        }
+        .frame(width: Self.clusterSize.width)
     }
 }
 
@@ -124,8 +151,12 @@ struct ClusterView: View {
     /// Radians per second of the idle spin.
     private static let spinSpeed = 0.07
 
-    init(todayOnly: Bool, preset: [UUID: Point3]? = nil, presetSize: CGSize? = nil) {
+    /// Small card version: no legend, only spin and reset.
+    let compact: Bool
+
+    init(todayOnly: Bool, compact: Bool = false, preset: [UUID: Point3]? = nil, presetSize: CGSize? = nil) {
         self.todayOnly = todayOnly
+        self.compact = compact
         staticRender = preset != nil
         if let preset, let presetSize {
             _positions = State(initialValue: preset)
@@ -211,8 +242,8 @@ struct ClusterView: View {
                     .transition(.opacity)
             }
         }
-        .overlay(alignment: .bottomLeading) { legend.padding(Theme.l) }
-        .overlay(alignment: .bottomTrailing) { controls.padding(Theme.l) }
+        .overlay(alignment: .bottomLeading) { if !compact { legend.padding(Theme.l) } }
+        .overlay(alignment: .bottomTrailing) { (compact ? AnyView(compactControls) : AnyView(controls)).padding(compact ? Theme.s : Theme.l) }
         .overlay {
             if computing && positions.isEmpty { ProgressView().controlSize(.small) }
             if store.data.tasks.isEmpty {
@@ -475,6 +506,24 @@ struct ClusterView: View {
         .font(.ui(13, .medium))
         .padding(Theme.xs)
         .glassPanel(radius: 10)
+    }
+
+    private var compactControls: some View {
+        HStack(spacing: 0) {
+            Button { withAnimation(Theme.snappy) { freeze(); spin.toggle() } } label: {
+                Image(systemName: spin ? "pause.fill" : "rotate.3d").contentTransition(.symbolEffect(.replace))
+            }
+            .help(spin ? "Drehung anhalten" : "Langsam drehen")
+            Button {
+                freeze()
+                withAnimation(.spring(duration: 0.5)) { yaw = -0.6; pitch = 0.42 }
+                fit(animated: true)
+            } label: { Image(systemName: "scope") }.help("Ansicht zurücksetzen")
+        }
+        .buttonStyle(GhostButtonStyle(padding: 5))
+        .font(.ui(11, .medium))
+        .padding(2)
+        .glassPanel(radius: 8)
     }
 
     private var legend: some View {

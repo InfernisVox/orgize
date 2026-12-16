@@ -73,7 +73,7 @@ enum PreviewRenderer {
             store.currentProjectID = nil
             render(ContentView().environment(store).environment(share).environment(sync), size: CGSize(width: 1440, height: 900),
                    scheme: scheme, to: dir.appendingPathComponent("shell-\(suffix).png"))
-            render(ClusterPreview().environment(store).environment(share), size: CGSize(width: 1100, height: 620),
+            render(ClusterPreview().environment(store).environment(share), size: CGSize(width: 1300, height: 520),
                    scheme: scheme, to: dir.appendingPathComponent("cluster-\(suffix).png"))
             render(HStack(spacing: 12) {
                 ForEach(store.data.projects) { p in ProjectCard(project: p, planner: store.planner, running: 1) }
@@ -220,7 +220,7 @@ private struct ClusterPreview: View {
         let nodes = store.data.tasks.map { ClusterLayout.Node(id: $0.id, group: idx[$0.projectID ?? UUID()] ?? 0) }
         let edges = store.data.tasks.compactMap { t in t.parentID.map { ($0, t.id) } } + store.data.dependencies.map { ($0.from, $0.to) }
         let pos = ClusterLayout.layout(nodes: nodes, edges: edges, groups: idx.count)
-        ClusterView(todayOnly: false, preset: pos, presetSize: CGSize(width: 1100, height: 620))
+        OverviewView(clusterPreset: pos)
     }
 }
 

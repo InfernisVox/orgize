@@ -6,6 +6,26 @@ import OrgizeCore
 /// The second (and only other) network access Orgize makes: to the user's own relay for „Gemeinsam kochen“.
 /// Only while a session is running, only to the one configured address, HTTPS + TLS 1.2+, no redirects,
 /// no cookies, no cache. Everything sent is end-to-end encrypted except the session id and the owner secret.
+/// Copies secrets so clipboard managers skip them (nspasteboard.org markers) and clears them again
+/// after a while, unless something else was copied in the meantime.
+@MainActor
+enum SecretClipboard {
+    static func copy(_ text: String, clearAfter seconds: Double) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.declareTypes([.string, NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
+                         NSPasteboard.PasteboardType("org.nspasteboard.TransientType")], owner: nil)
+        pb.setString(text, forType: .string)
+        pb.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        pb.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+        let count = pb.changeCount
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            if pb.changeCount == count { pb.clearContents() }
+        }
+    }
+}
+
 enum ShareHTTP {
     static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -162,8 +182,23 @@ final class CookShareSession {
 
     func copyPIN() {
         guard let pin else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(pin, forType: .string)
+        SecretClipboard.copy(pin, clearAfter: 120)
+    }
+
+    /// Called when Orgize quits: ends a running session on the server, so the link stops working at once.
+    /// Waits at most 2 seconds.
+    nonisolated static func endOnQuit(server: URL, id: String) {
+        guard let r = try? ShareHTTP.request(server, "/api/session?id=\(id)", method: "DELETE", secret: ShareHTTP.ownerSecret),
+              ShareSettings.allows(r.url, server: server) else { return }
+        let done = DispatchSemaphore(value: 0)
+        ShareHTTP.session.dataTask(with: r) { _, _, _ in done.signal() }.resume()
+        _ = done.wait(timeout: .now() + 2)
+    }
+
+    /// Server and id of the running session, for `endOnQuit`.
+    var runningSession: (server: URL, id: String)? {
+        guard isRunning, let server, !id.isEmpty else { return nil }
+        return (server, id)
     }
 
     func copyLink() {
@@ -272,7 +307,7 @@ final class CookShareSession {
         if ownBlobs.remove(blob) != nil { return } // our own event coming back
         guard let key, let event = try? CookShareCrypto.open(blob, key: key) else { return }
         let by = event.by
-        if !by.isEmpty, !people.contains(by) { people.append(by) }
+        if !by.isEmpty, !people.contains(by), people.count < 20 { people.append(by) }
         guard let recipeID else { return }
         switch event {
         case .step(let i, let done, _):
@@ -280,8 +315,8 @@ final class CookShareSession {
         case .servings(let n, _) where (1...99).contains(n):
             remoteServings = n
             servingsVersion += 1
-        case .end:
-            reset(.ended)
+        // `.end` from the log is ignored on purpose: every participant has the key and could forge it.
+        // Only deleting the session on the server (Orgize's „Beenden“) ends it.
         default:
             break
         }

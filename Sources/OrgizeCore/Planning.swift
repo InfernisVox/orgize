@@ -312,3 +312,76 @@ public enum Fmt {
         }
     }
 }
+
+// MARK: - Schedule conflicts
+
+public struct Conflict: Identifiable, Hashable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        /// Subtask ends after its parent's deadline.
+        case endsAfterParent
+        /// Subtask starts before its parent starts.
+        case startsBeforeParent
+        /// Task starts before a task it depends on is finished.
+        case startsBeforeDependency
+        /// Seen from the parent: one of its subtasks ends later than the parent.
+        case childEndsLater
+    }
+    public var id: String { "\(kind)-\(taskID)-\(otherID)" }
+    public let kind: Kind
+    public let taskID: UUID
+    public let otherID: UUID
+    public let message: String
+}
+
+public extension Planner {
+    func conflicts(of id: UUID) -> [Conflict] {
+        guard let t = byID[id], !t.isDone, let i = t.interval else { return [] }
+        var out: [Conflict] = []
+        if let pid = t.parentID, let p = byID[pid], let pi = p.interval {
+            let pname = p.title.isEmpty ? "Überaufgabe" : "„\(p.title)“"
+            if i.end > pi.end {
+                out.append(Conflict(kind: .endsAfterParent, taskID: id, otherID: pid,
+                                    message: "Endet \(Fmt.dayMonth.string(from: i.end)), nach \(pname) (\(Fmt.dayMonth.string(from: pi.end)))"))
+            }
+            if i.start < pi.start {
+                out.append(Conflict(kind: .startsBeforeParent, taskID: id, otherID: pid,
+                                    message: "Beginnt vor \(pname) (\(Fmt.dayMonth.string(from: pi.start)))"))
+            }
+        }
+        for b in blockers[id] ?? [] {
+            guard let bt = byID[b], let bi = bt.interval else { continue }
+            if i.start <= bi.end && !bt.isDone {
+                out.append(Conflict(kind: .startsBeforeDependency, taskID: id, otherID: b,
+                                    message: "Beginnt, bevor „\(bt.title)“ fertig ist (\(Fmt.dayMonth.string(from: bi.end)))"))
+            }
+        }
+        for c in kids(id) where !c.isDone {
+            if let ci = c.interval, ci.end > i.end {
+                out.append(Conflict(kind: .childEndsLater, taskID: id, otherID: c.id,
+                                    message: "Subtask „\(c.title)“ endet später (\(Fmt.dayMonth.string(from: ci.end)))"))
+            }
+        }
+        return out
+    }
+
+    /// Every conflict, reported once (on the later/child side).
+    var allConflicts: [Conflict] {
+        data.tasks.flatMap { conflicts(of: $0.id) }.filter { $0.kind != .childEndsLater }
+    }
+
+    /// Open tasks coming up next (overdue first, then by start/due date). Used by the island.
+    func upcoming(limit: Int = 6) -> [TaskItem] {
+        let today = Cal.day(now)
+        return actionable
+            .filter { $0.interval != nil }
+            .sorted { a, b in
+                let ao = a.interval!.end < today, bo = b.interval!.end < today
+                if ao != bo { return ao }
+                let ad = max(a.interval!.start, today), bd = max(b.interval!.start, today)
+                if ad != bd { return ad < bd }
+                return score(a) > score(b)
+            }
+            .prefix(limit)
+            .map { $0 }
+    }
+}

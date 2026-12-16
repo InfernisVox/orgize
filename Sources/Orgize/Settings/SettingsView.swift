@@ -21,6 +21,17 @@ struct GeneralSettingsView: View {
         Form {
             Toggle("Fokus-Aufgabe in der Menüleiste anzeigen", isOn: Binding(
                 get: { store.data.showFocusInMenuBar }, set: { store.setShowFocusInMenuBar($0) }))
+            Toggle("Island an der Notch", isOn: Binding(
+                get: { store.data.islandEnabled }, set: { store.setIslandEnabled($0) }))
+            VStack(alignment: .leading, spacing: 3) {
+                Toggle("Notizen mit Apple Intelligence verfeinern", isOn: Binding(
+                    get: { store.data.useAppleIntelligence }, set: { store.setUseAppleIntelligence($0) }))
+                    .disabled(!NoteAI.isAvailable)
+                Text(NoteAI.isAvailable
+                     ? "Läuft auf dem Gerät, ohne Internet. Kostet etwas Rechenleistung, darum standardmäßig aus."
+                     : NoteAI.unavailableReason)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             LabeledContent("Daten") {
                 Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([DataFile.url]) }
             }
@@ -30,6 +41,9 @@ struct GeneralSettingsView: View {
                 shortcut("Neue Aufgabe", "⌘N  oder Doppelklick aufs Board")
                 shortcut("Subtask der Auswahl", "⇧⌘N")
                 shortcut("Schnell hinzufügen", "⌥ Leertaste")
+                shortcut("Neue Notiz", "⌥⌘N")
+                shortcut("Start / Board / Zeitplan / Notizen / Einkauf", "⌘1 … ⌘5")
+                shortcut("In Orgize notieren (systemweit)", "⌘ Leertaste → „Zu Orgize hinzufügen“")
                 shortcut("Erledigt umschalten", "⌘↩")
                 shortcut("Board / Zeitplan", "⌘1 / ⌘2")
                 shortcut("Subtree verschieben", "⌥ + Knoten ziehen")

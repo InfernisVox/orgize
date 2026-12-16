@@ -1,32 +1,29 @@
 import SwiftUI
 import OrgizeCore
 
-enum MainMode: String, CaseIterable, Identifiable {
-    case board, timeline
-    var id: String { rawValue }
-    var label: String { self == .board ? "Board" : "Zeitplan" }
-    var symbol: String { self == .board ? "point.3.connected.trianglepath.dotted" : "chart.bar.xaxis" }
-}
-
 struct ContentView: View {
     @Environment(AppStore.self) private var store
     @Environment(CalendarSync.self) private var sync
     @Environment(\.undoManager) private var undoManager
-    @AppStorage("mainMode") private var mode: MainMode = .board
-    @AppStorage("showInspector") private var showInspector = true
+    @ViewState private var showDetails = false
     @ViewState private var columnVisibility: NavigationSplitViewVisibility = .all
+
+    private var taskSection: Bool { store.section == .board || store.section == .timeline }
 
     var body: some View {
         @Bindable var store = store
         NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView()
-                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
         } detail: {
             ZStack(alignment: .top) {
                 Group {
-                    switch mode {
+                    switch store.section {
+                    case .home: HomeView()
                     case .board: BoardView()
                     case .timeline: GanttView()
+                    case .notes: NotesView()
+                    case .shopping: ShoppingView()
                     }
                 }
                 .transition(.opacity)
@@ -37,51 +34,70 @@ struct ContentView: View {
                 }
             }
             .animation(.spring(duration: 0.3), value: store.showQuickAdd)
-            .animation(.easeInOut(duration: 0.2), value: mode)
-            .inspector(isPresented: $showInspector) {
+            .animation(.easeInOut(duration: 0.18), value: store.section)
+            .inspector(isPresented: Binding(get: { showDetails && taskSection && store.selectedTask != nil },
+                                            set: { showDetails = $0 })) {
                 Group {
-                    if let t = store.selectedTask {
-                        InspectorView(task: t)
-                    } else {
-                        ContentUnavailableView("Nichts ausgewählt", systemImage: "cursorarrow.click",
-                                               description: Text("Wähle einen Knoten aus oder lege mit Doppelklick einen neuen an."))
-                    }
+                    if let t = store.selectedTask { InspectorView(task: t) }
                 }
-                .inspectorColumnWidth(min: 280, ideal: 310, max: 380)
+                .inspectorColumnWidth(min: 270, ideal: 300, max: 380)
             }
         }
         .toolbar { toolbar }
-        .navigationTitle("")
+        .navigationTitle(store.section.label)
         .onAppear { store.undoManager = undoManager }
         .onChange(of: undoManager) { _, m in store.undoManager = m }
-        .onChange(of: store.selection) { _, s in if s != nil && !showInspector { showInspector = true } }
-        .onOpenURL { url in
-            // orgize://task/<uuid>
-            if url.host == "task", let id = UUID(uuidString: url.lastPathComponent) {
+        .onReceive(NotificationCenter.default.publisher(for: .orgizeShowDetails)) { note in
+            if let id = note.object as? UUID {
                 store.selection = id
-                NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
+                showDetails = true
+            } else {
+                showDetails = false
             }
         }
+        .onOpenURL(perform: open)
         .onReceive(NotificationCenter.default.publisher(for: .orgizeSetMode)) { note in
-            if let m = note.object as? MainMode { mode = m }
+            if let m = note.object as? AppSection { store.section = m }
+        }
+    }
+
+    /// orgize://task/<uuid> · orgize://note/<uuid> · orgize://home · orgize://notes · orgize://shopping
+    /// orgize://capture?text=…
+    private func open(_ url: URL) {
+        switch url.host {
+        case "task":
+            guard let id = UUID(uuidString: url.lastPathComponent) else { return }
+            store.selection = id
+            if !taskSection { store.section = .board }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
+            }
+        case "note":
+            store.openNoteID = UUID(uuidString: url.lastPathComponent)
+            store.section = .notes
+        case "capture":
+            let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "text" }?.value ?? ""
+            store.capture(text)
+            store.openNoteID = store.data.inboxNoteID
+            store.section = .notes
+        case "notes": store.section = .notes
+        case "shopping": store.section = .shopping
+        case "board": store.section = .board
+        case "timeline": store.section = .timeline
+        default: store.section = .home
         }
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            Picker("Ansicht", selection: $mode) {
-                ForEach(MainMode.allCases) { m in Label(m.label, systemImage: m.symbol).tag(m) }
-            }
-            .pickerStyle(.segmented)
-            .labelStyle(.titleAndIcon)
-            .frame(width: 230)
-        }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { NotificationCenter.default.post(name: .orgizeNewNode, object: false) } label: {
-                Label("Neue Aufgabe", systemImage: "plus")
+            if taskSection {
+                Button { NotificationCenter.default.post(name: .orgizeNewNode, object: false) } label: {
+                    Label("Neue Aufgabe", systemImage: "plus")
+                }
+                .help("Neue Aufgabe (⌘N)")
             }
-            .help("Neue Aufgabe (⌘N)")
             Button { store.showQuickAdd.toggle() } label: { Label("Schnell hinzufügen", systemImage: "bolt") }
                 .help("Schnell hinzufügen (⌥ Leertaste)")
             if store.data.calendar.isConnected {
@@ -91,7 +107,13 @@ struct ContentView: View {
                 .help(syncHelp)
                 .disabled(sync.isBusy)
             }
-            Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
+            if taskSection {
+                Button {
+                    if store.selection == nil { showDetails = false } else { showDetails.toggle() }
+                } label: { Label("Details", systemImage: "sidebar.right") }
+                .help("Details zur Auswahl")
+                .disabled(store.selection == nil)
+            }
         }
     }
 
@@ -121,10 +143,26 @@ struct SidebarView: View {
 
     var body: some View {
         let planner = store.planner
-        List(selection: Binding(get: { store.selection }, set: { id in
-            store.selection = id
-            if let id { NotificationCenter.default.post(name: .orgizeRevealTask, object: id) }
-        })) {
+        List {
+            Section {
+                ForEach(AppSection.allCases) { s in
+                    Button { store.section = s } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: s.symbol)
+                                .frame(width: 18)
+                                .foregroundStyle(store.section == s ? Color.accentColor : .secondary)
+                            Text(s.label)
+                            Spacer()
+                            badge(for: s, planner)
+                        }
+                        .font(.system(size: 13, weight: store.section == s ? .semibold : .regular))
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(store.section == s ? RoundedRectangle(cornerRadius: 7).fill(Theme.muted).padding(.horizontal, 6) : nil)
+                }
+            }
             if let focus = planner.focus {
                 Section("Fokus") { row(focus, planner) }
             }
@@ -139,36 +177,55 @@ struct SidebarView: View {
                 }
                 ForEach(week) { row($0, planner) }
             }
-            Section("Alle Aufgaben") {
-                ForEach(planner.roots) { t in tree(t, planner) }
-            }
         }
         .listStyle(.sidebar)
     }
 
-    private func tree(_ t: TaskItem, _ planner: Planner) -> AnyView {
-        let kids = planner.kids(t.id)
-        if kids.isEmpty { return AnyView(row(t, planner)) }
-        return AnyView(DisclosureGroup {
-            ForEach(kids) { tree($0, planner) }
-        } label: { row(t, planner) })
+    @ViewBuilder
+    private func badge(for s: AppSection, _ planner: Planner) -> some View {
+        switch s {
+        case .board:
+            let n = planner.allConflicts.count
+            if n > 0 {
+                Label("\(n)", systemImage: "exclamationmark.triangle.fill")
+                    .labelStyle(.titleAndIcon).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.orange)
+                    .help("\(n) Terminkonflikte")
+            }
+        case .shopping:
+            let n = store.data.shopping.filter { !$0.done }.count
+            if n > 0 { Text("\(n)").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary) }
+        default: EmptyView()
+        }
     }
 
     private func row(_ t: TaskItem, _ planner: Planner) -> some View {
-        HStack(spacing: 8) {
-            KindGlyph(kind: t.kind, color: t.accent(in: planner), size: 8)
-            Text(t.title.isEmpty ? "Ohne Titel" : t.title)
-                .lineLimit(1)
-                .strikethrough(t.isDone, color: .secondary)
-                .foregroundStyle(t.isDone ? .secondary : .primary)
-            Spacer(minLength: 2)
-            if t.priority == .urgent { Image(systemName: "flame.fill").foregroundStyle(.red).font(.system(size: 9)) }
-            if let i = t.interval {
-                Text(Fmt.dayMonth.string(from: i.end)).font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
+        Button {
+            store.selection = t.id
+            if store.section != .board && store.section != .timeline { store.section = .board }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                NotificationCenter.default.post(name: .orgizeRevealTask, object: t.id)
             }
+        } label: {
+            HStack(spacing: 8) {
+                KindGlyph(kind: t.kind, color: t.accent(in: planner), size: 8)
+                Text(t.title.isEmpty ? "Ohne Titel" : t.title)
+                    .lineLimit(1)
+                    .strikethrough(t.isDone, color: .secondary)
+                    .foregroundStyle(t.isDone ? .secondary : .primary)
+                Spacer(minLength: 2)
+                if !planner.conflicts(of: t.id).isEmpty {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.system(size: 9))
+                }
+                if t.priority == .urgent { Image(systemName: "flame.fill").foregroundStyle(.red).font(.system(size: 9)) }
+                if let i = t.interval {
+                    Text(Fmt.dayMonth.string(from: i.end)).font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            .font(.system(size: 12.5))
+            .contentShape(Rectangle())
         }
-        .font(.system(size: 12.5))
-        .tag(t.id)
+        .buttonStyle(.plain)
+        .listRowBackground(store.selection == t.id ? RoundedRectangle(cornerRadius: 7).fill(Theme.muted).padding(.horizontal, 6) : nil)
     }
 }
 

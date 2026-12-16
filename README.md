@@ -1,13 +1,18 @@
 # Orgize
 
-Private Zeit- und Aufgabenorganisation für macOS: ein Node-Board für Aufgaben und ihre Abhängigkeiten, ein Gantt-Zeitplan, die aktuelle Aufgabe in der Menüleiste, Widgets für Schreibtisch und Mitteilungszentrale und eine optionale Anbindung an Google Kalender.
+Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Board für Aufgaben und ihre Abhängigkeiten, ein Gantt-Zeitplan, Notizen mit Aufgaben- und Produkterkennung, eine Einkaufsliste, eine Island an der Notch, die aktuelle Aufgabe in der Menüleiste, Widgets und eine optionale Anbindung an Google Kalender.
 
+![Start](docs/home.png)
 ![Board](docs/board.png)
 ![Zeitplan](docs/gantt.png)
+![Island](docs/island.png)
 
 ## Funktionen
 
+**Start:** Fokus, die nächsten Aufgaben, Terminkonflikte mit Ein-Klick-Lösung, heutige Termine, letzte Notizen und die Einkaufsliste. Darunter lassen sich Widgets, Island und Spotlight einrichten. `⌘1` … `⌘5` wechseln zwischen Start, Board, Zeitplan, Notizen und Einkaufsliste.
+
 **Board**
+- Klick wählt einen Knoten. Darüber erscheint eine kleine Leiste für Art, Dringlichkeit, Zeitraum, Personen, Fokus, Details und Löschen. Datum, Dringlichkeit und Avatare auf dem Knoten sind selbst anklickbar. Doppelklick auf den Knoten benennt ihn um.
 - Doppelklick auf eine freie Fläche oder `⌘N` legt eine Aufgabe an, `⇧⌘N` einen Subtask der Auswahl.
 - `⌥ Leertaste` öffnet die Schnelleingabe: `UI Design !! 2w @Anna #meilenstein`
   (`!` hoch, `!!` dringend, `3t`/`2w`/`1m` Zeitraum ab heute, `@Name` Person, `#meilenstein #termin #review #abgabe #phase`).
@@ -18,13 +23,23 @@ Private Zeit- und Aufgabenorganisation für macOS: ein Node-Board für Aufgaben 
 - `⌫` löscht, `⌘↩` hakt ab, `⌘Z` macht rückgängig.
 - Aufgaben, die auf andere warten, bekommen ein Schloss und werden nie als „wichtigste Aufgabe“ vorgeschlagen.
 
-**Inspector:** Art, Status, Dringlichkeit, Zeitraum mit Schnellwahl (1 T … 1 M), Aufwand in Stunden, beteiligte Personen mit Monogramm-Avatar, übergeordnete Aufgabe, Abhängigkeiten, Notizen, Fokus und Kalender-Export.
+**Details:** Öffnen sich nur auf Wunsch (Symbol in der Knotenleiste oder der Symbolleiste) und enthalten Status, Notizen, Aufwand und den Kalender-Export. Verbindungen siehst und bearbeitest du direkt über die Kanten auf dem Board.
+
+**Terminkonflikte:** Endet ein Subtask nach seiner Überaufgabe, beginnt er vor ihr oder startet eine Aufgabe, bevor ihre Voraussetzung fertig ist, werden Knoten, Kante und Zeitplan-Balken orange markiert. Ein Klick auf den Hinweis bietet die passende Korrektur an (z. B. „Überaufgabe verlängern“ oder „Subtask vorziehen“).
+
+**Notizen:** Funktionieren wie Apple Notizen (erste Zeile ist der Titel, anheften, suchen). Beim Schreiben erkennt Orgize Aufgaben („Folien vorbereiten bis Freitag !“, „- [ ] Mama anrufen“, Datumsangaben wie „morgen“, „am 3.1.“, „in 2 Wochen“) und Produkte („Milch und Schrauben kaufen“). Die Vorschläge stehen in einer einklappbaren Leiste rechts: Aufgaben werden per Klick zum Knoten (mit Rücklink zur Notiz), Produkte landen mit einer von ein bis zwei vorgeschlagenen Kategorien auf der Einkaufsliste. Die Erkennung läuft regelbasiert und lokal. Optional verfeinert das On-Device-Modell von Apple Intelligence die Vorschläge (Einstellungen → Allgemein, standardmäßig aus).
+
+**Einkaufsliste:** Kacheln wie bei Bring, gruppiert nach Lebensmitteln, Haushalt & Drogerie, DIY & Garten, Technik & Büro. Antippen hakt ab, „Zuletzt gekauft“ holt Artikel mit einem Klick zurück.
+
+**Spotlight:** `⌘ Leertaste`, „Zu Orgize hinzufügen“ eintippen, Text eingeben. Der Text landet in der angehefteten Notiz „Eingang“, erkannte Aufgaben erscheinen dort als Vorschläge. Alternativ `orgize://capture?text=…`.
+
+**Island:** Beim Überfahren der Notch (ohne Notch: oben mittig in der Menüleiste) klappt eine schwarze Island auf. Sie zeigt die nächsten Aufgaben und vier Schnellnotizen (Idee, To-do, Einkauf, Anruf), die du über eine kleine Icon-Leiste wechselst. „Als Notiz mit Stichpunkten“ macht aus einer Schnellnotiz eine vollständige Notiz. Ein Klick auf eine Aufgabe öffnet sie in Orgize. Abschaltbar auf der Startseite.
 
 **Zeitplan:** Gestaltet nach der Figma-Vorlage. Gesamtaufgaben sind lila, Subtasks gelb bzw. hellgelb, Reviews orange, Abgaben rot, Termine grün. Meilensteine erscheinen als rote Raute, Präsentationen als blaue. Wochenenden, Feiertage in Baden-Württemberg und Phasen sind hinterlegt. Einen Balken verschiebst du durch Ziehen, die rechte Kante ändert die Dauer. Ziehen in einer leeren Zeile setzt einen Zeitraum.
 
 **Menüleiste:** Zeigt die Fokus-Aufgabe (oder automatisch die wichtigste) mit abhakbaren Subtasks, die Aufgaben dieser Woche, die heutigen Kalendertermine und eine Schnelleingabe.
 
-**Widgets:** „Aktuelle Aufgabe“ und „Diese Woche“, jeweils in klein, mittel und groß. Ein Klick öffnet die Aufgabe in der App.
+**Widgets:** „Aktuelle Aufgabe“, „Diese Woche“ und „Einkaufsliste“, jeweils in klein, mittel und groß. Ein Klick öffnet die Aufgabe in der App. Hinzufügen: Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „Orgize“. Die Startseite zeigt eine Vorschau und den Weg dorthin.
 
 **Google Kalender:** Orgize liest Termine aus den gewählten Kalendern und schreibt Aufgaben mit „In Google Kalender eintragen“ als ganztägige Termine in einer Farbe deiner Wahl. Ändert sich die Aufgabe, wird der Termin aktualisiert; wird sie gelöscht, verschwindet er auch im Kalender.
 
@@ -63,14 +78,17 @@ Vorschaubilder der Views ohne Bildschirmaufnahme: `.build/debug/Orgize --render-
 - Im macOS-27-SDK ist `@State` ein Compiler-Makro, dessen Plugin nur mit Xcode ausgeliefert wird. Das Projekt nutzt deshalb `@ViewState`, einen Alias auf den klassischen Property-Wrapper (`UI/Theme.swift`).
 - `--build-system native` ist nötig, weil das neue SwiftPM-Buildsystem ohne Xcode nicht startet.
 - Die App ist ad hoc signiert. Nach einem neuen Build fragt macOS deshalb unter Umständen einmal nach, ob Orgize auf den Schlüsselbund-Eintrag zugreifen darf.
+- Die Metadaten für die Spotlight-Aktion erzeugt Xcode normalerweise mit `appintentsmetadataprocessor`, der in den Command Line Tools fehlt. `scripts/make-intents-metadata.py` schreibt sie stattdessen im selben Format.
 - Das Widget läuft in der Sandbox und liest die Datendatei über eine schreibgeschützte Ausnahme (`Packaging/Widget.entitlements`), daher ist keine App Group mit Developer-Account nötig. Mit `ORGIZE_SIGN_IDENTITY="Developer ID Application: …"` signiert das Skript mit deinem eigenen Zertifikat.
 
 ## Aufbau
 
 ```
-Sources/OrgizeCore     Modell, Speicher, Planung (Fokus, Woche, Blockaden, Feiertage), Quick-Add-Parser, Farben
-Sources/Orgize         App: Board/, Gantt/, Inspector/, MenuBar/, Calendar/ (OAuth + REST), Settings/
+Sources/OrgizeCore     Modell, Speicher, Planung (Fokus, Woche, Blockaden, Konflikte, Feiertage), Quick-Add-Parser,
+                       Notiz-Erkennung, Produktkatalog, Widget-Ansichten, Farben
+Sources/Orgize         App: Home/, Board/, Gantt/, Notes/, Shopping/, Island/, Intents/, Inspector/, MenuBar/,
+                       Calendar/ (OAuth + REST), Settings/
 Sources/OrgizeWidget   WidgetKit-Extension
 Packaging/             Info.plists und Entitlements
-scripts/               build.sh, make-icon.swift
+scripts/               build.sh, make-icon.swift, make-intents-metadata.py
 ```

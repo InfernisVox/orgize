@@ -121,6 +121,7 @@ struct BoardView: View {
             .onGeometryChange(for: CGSize.self) { $0.size } action: { sizes[task.id] = $0 }
             .scaleEffect(zoom, anchor: .topLeading)
             .offset(x: origin.x, y: origin.y)
+            .zIndex(store.selection == task.id ? 1 : 0) // keeps the floating toolbar above neighbours
             .gesture(nodeDrag(task))
             .onTapGesture(count: 2) { store.editingTitleID = task.id; store.selection = task.id }
             .simultaneousGesture(TapGesture().onEnded { store.selection = task.id; boardFocused = true })

@@ -124,6 +124,8 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     public var createdAt: Date
     public var completedAt: Date?
     public var sortIndex: Int
+    /// Note this task was created from (Notizen ↔ Board).
+    public var noteID: UUID?
 
     public init(
         id: UUID = UUID(),
@@ -273,11 +275,20 @@ public struct AppData: Codable, Sendable {
     public var calendar = CalendarSettings()
     public var viewport = BoardViewport()
     public var showFocusInMenuBar: Bool = true
+    public var notes: [Note] = []
+    public var shopping: [ShoppingItem] = []
+    public var quickNotes: [QuickNote] = QuickNote.defaults
+    /// Note that receives captures from Spotlight and the island.
+    public var inboxNoteID: UUID?
+    public var islandEnabled: Bool = true
+    /// Refine note suggestions with the on-device Apple Intelligence model (off by default: costs CPU/GPU).
+    public var useAppleIntelligence: Bool = false
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
+        case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
     }
 
     // Tolerant decoding so new fields never break old data files.
@@ -291,6 +302,13 @@ public struct AppData: Codable, Sendable {
         calendar = try c.decodeIfPresent(CalendarSettings.self, forKey: .calendar) ?? CalendarSettings()
         viewport = try c.decodeIfPresent(BoardViewport.self, forKey: .viewport) ?? BoardViewport()
         showFocusInMenuBar = try c.decodeIfPresent(Bool.self, forKey: .showFocusInMenuBar) ?? true
+        notes = try c.decodeIfPresent([Note].self, forKey: .notes) ?? []
+        shopping = try c.decodeIfPresent([ShoppingItem].self, forKey: .shopping) ?? []
+        quickNotes = try c.decodeIfPresent([QuickNote].self, forKey: .quickNotes) ?? QuickNote.defaults
+        if quickNotes.count < 4 { quickNotes = QuickNote.defaults }
+        inboxNoteID = try c.decodeIfPresent(UUID.self, forKey: .inboxNoteID)
+        islandEnabled = try c.decodeIfPresent(Bool.self, forKey: .islandEnabled) ?? true
+        useAppleIntelligence = try c.decodeIfPresent(Bool.self, forKey: .useAppleIntelligence) ?? false
     }
 }
 
@@ -317,5 +335,83 @@ public struct GoogleEventColor: Identifiable, Hashable, Sendable {
 
     public static func byID(_ id: String) -> GoogleEventColor {
         all.first { $0.id == id } ?? all[4]
+    }
+}
+
+// MARK: - Notes, quick notes, shopping
+
+public struct Note: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var body: String
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var isPinned: Bool
+    /// Suggestion keys the user dismissed or already accepted.
+    public var handledSuggestions: [String]
+
+    public init(id: UUID = UUID(), body: String = "", createdAt: Date = Date()) {
+        self.id = id
+        self.body = body
+        self.createdAt = createdAt
+        self.updatedAt = createdAt
+        self.isPinned = false
+        self.handledSuggestions = []
+    }
+
+    private var lines: [Substring] {
+        body.split(separator: "\n", omittingEmptySubsequences: true)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    /// Like Apple Notes: the first line is the title.
+    public var title: String {
+        lines.first.map { $0.trimmingCharacters(in: .whitespaces) } ?? "Neue Notiz"
+    }
+
+    public var preview: String {
+        lines.dropFirst().first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+    }
+}
+
+/// One of the four quick-note slots in the island.
+public struct QuickNote: Codable, Identifiable, Hashable, Sendable {
+    public var id: Int
+    public var symbol: String
+    public var label: String
+    public var text: String
+    public var updatedAt: Date?
+
+    public init(id: Int, symbol: String, label: String, text: String = "") {
+        self.id = id
+        self.symbol = symbol
+        self.label = label
+        self.text = text
+    }
+
+    public static let defaults: [QuickNote] = [
+        QuickNote(id: 0, symbol: "lightbulb.fill", label: "Idee"),
+        QuickNote(id: 1, symbol: "checklist", label: "To-do"),
+        QuickNote(id: 2, symbol: "cart.fill", label: "Einkauf"),
+        QuickNote(id: 3, symbol: "phone.fill", label: "Anruf"),
+    ]
+}
+
+public struct ShoppingItem: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var emoji: String
+    public var categoryID: String
+    public var done: Bool
+    public var createdAt: Date
+    public var noteID: UUID?
+
+    public init(id: UUID = UUID(), name: String, emoji: String, categoryID: String, noteID: UUID? = nil) {
+        self.id = id
+        self.name = name
+        self.emoji = emoji
+        self.categoryID = categoryID
+        self.done = false
+        self.createdAt = Date()
+        self.noteID = noteID
     }
 }

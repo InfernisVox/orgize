@@ -14,6 +14,16 @@ enum PreviewRenderer {
         let store = AppStore(sample: true)
         store.selection = store.data.tasks.first { $0.title == "UI Design" }?.id
         let sync = CalendarSync(store: store)
+        store.addShopping("Milch"); store.addShopping("Eier"); store.addShopping("Holzschrauben")
+        store.addShopping("Bananen"); store.addShopping("Akkus"); store.addShopping("Spülmittel")
+        store.setQuickNote(0, text: "Onboarding: Fortschrittsbalken oben, Skip-Button größer")
+        if let wcag = store.data.tasks.first(where: { $0.title.contains("WCAG") }), let ui = store.task(wcag.parentID),
+           let end = ui.interval?.end {
+            store.update(wcag.id) { $0.end = Cal.add(days: 3, to: end) } // demo conflict
+        }
+        let island = IslandModel()
+        island.expanded = true
+        island.notchSize = CGSize(width: 200, height: 32)
 
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .light ? "light" : "dark"
@@ -23,11 +33,28 @@ enum PreviewRenderer {
                    scheme: scheme, to: dir.appendingPathComponent("gantt-\(suffix).png"))
             render(MenuBarView().environment(store).environment(sync), size: CGSize(width: 340, height: 640),
                    scheme: scheme, to: dir.appendingPathComponent("menubar-\(suffix).png"))
+            render(HomeView(scrolls: false).environment(store).environment(sync), size: CGSize(width: 1000, height: 980),
+                   scheme: scheme, to: dir.appendingPathComponent("home-\(suffix).png"))
+            render(ShoppingView(scrolls: false).environment(store), size: CGSize(width: 900, height: 560),
+                   scheme: scheme, to: dir.appendingPathComponent("shopping-\(suffix).png"))
+            if let note = store.data.notes.first {
+                let a = store.suggestions(for: note)
+                render(VStack(alignment: .leading, spacing: 8) {
+                    ForEach(a.tasks) { TaskSuggestionCard(s: $0, noteID: note.id) }
+                    ForEach(a.products) { ProductSuggestionCard(p: $0, noteID: note.id) }
+                }.padding(14).environment(store), size: CGSize(width: 280, height: 560),
+                       scheme: scheme, to: dir.appendingPathComponent("suggestions-\(suffix).png"))
+            }
             if let t = store.selectedTask {
                 render(InspectorStatic(task: t).environment(store).environment(sync), size: CGSize(width: 320, height: 900),
                        scheme: scheme, to: dir.appendingPathComponent("inspector-\(suffix).png"))
             }
         }
+        render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(island),
+               size: IslandController.expandedSize, scheme: .dark, to: dir.appendingPathComponent("island.png"))
+        island.expanded = false
+        render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(island),
+               size: CGSize(width: 260, height: 32), scheme: .dark, to: dir.appendingPathComponent("island-collapsed.png"))
         exit(0)
     }
 
@@ -68,6 +95,7 @@ private struct BoardPreview: View {
                          onPortDrag: { _, _ in }, onPortDragEnd: { _, _ in })
                     .frame(width: BoardView.nodeWidth)
                     .offset(x: t.position.x + offset.width, y: t.position.y + offset.height)
+                    .zIndex(store.selection == t.id ? 1 : 0)
             }
         }
     }

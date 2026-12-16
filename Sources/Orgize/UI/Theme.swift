@@ -183,12 +183,16 @@ struct CheckCircle: View {
     }
 }
 
-extension TaskItem {
-    func accent(in planner: Planner) -> Color {
-        Palette.color(kind: kind, depth: planner.depth(of: id), hasChildren: !planner.kids(id).isEmpty)
-    }
-}
 
 /// `@State` became a compiler macro in the macOS 27 SDK whose plugin ships only with Xcode.
 /// This alias uses the classic property wrapper, so the app builds with the Command Line Tools alone.
 typealias ViewState<Value> = SwiftUI.State<Value>
+
+/// ScrollView that can be turned off (ImageRenderer cannot draw scroll views).
+struct MaybeScroll<Content: View>: View {
+    var scrolls = true
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        if scrolls { ScrollView { content() } } else { content() }
+    }
+}

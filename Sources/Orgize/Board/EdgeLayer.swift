@@ -14,7 +14,8 @@ struct EdgeLayer: View {
             for t in planner.data.tasks {
                 guard let pid = t.parentID, let a = frameOf(pid), let b = frameOf(t.id) else { continue }
                 let p1 = CGPoint(x: a.midX, y: a.maxY), p2 = CGPoint(x: b.midX, y: b.minY)
-                let color = t.accent(in: planner)
+                let clash = planner.conflicts(of: t.id).contains { $0.otherID == pid }
+                let color = clash ? Color.orange : t.accent(in: planner)
                 ctx.stroke(Self.curve(p1, p2, vertical: true), with: .color(color.opacity(0.75)),
                            style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [5, 4]))
                 ctx.fill(Path(ellipseIn: CGRect(x: p2.x - 3, y: p2.y - 3, width: 6, height: 6)), with: .color(color))
@@ -24,7 +25,8 @@ struct EdgeLayer: View {
                 guard let a = frameOf(d.from), let b = frameOf(d.to),
                       let from = planner.byID[d.from] else { continue }
                 let p1 = CGPoint(x: a.maxX, y: a.midY), p2 = CGPoint(x: b.minX, y: b.midY)
-                let color: Color = from.isDone ? Color(hex: "#22C55E") : .primary.opacity(0.45)
+                let clash = planner.conflicts(of: d.to).contains { $0.kind == .startsBeforeDependency && $0.otherID == d.from }
+                let color: Color = clash ? .orange : (from.isDone ? Color(hex: "#22C55E") : .primary.opacity(0.45))
                 ctx.stroke(Self.curve(p1, p2, vertical: false), with: .color(color),
                            style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
                 ctx.fill(Self.arrowHead(at: p2, from: CGPoint(x: p2.x - 20, y: p2.y)), with: .color(color))

@@ -12,6 +12,7 @@ struct NodeView: View {
 
     @ViewState private var hover = false
     @ViewState private var draft = ""
+    @ViewState private var showConflicts = false
     @FocusState private var titleFocused: Bool
 
     var body: some View {
@@ -19,6 +20,7 @@ struct NodeView: View {
         let progress = planner.progress(of: task.id)
         let blockers = planner.openBlockers(of: task.id)
         let people = task.people.compactMap(planner.person)
+        let conflicts = planner.conflicts(of: task.id)
 
         VStack(alignment: .leading, spacing: 8) {
             header(accent: accent, blocked: !blockers.isEmpty)
@@ -32,9 +34,12 @@ struct NodeView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if !conflicts.isEmpty { conflictRow(conflicts) }
             if !people.isEmpty || !blockers.isEmpty {
                 HStack {
-                    if !people.isEmpty { AvatarStack(people, size: 20) }
+                    if !people.isEmpty {
+                        PeopleButton(task: task) { AvatarStack(people, size: 20) }
+                    }
                     Spacer(minLength: 0)
                     if let b = blockers.first {
                         Text("wartet auf \(b.title.isEmpty ? "…" : b.title)")
@@ -54,9 +59,22 @@ struct NodeView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
         .cardStyle(selected: selected || linkTarget)
+        .overlay {
+            if !conflicts.isEmpty && !selected {
+                RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                    .strokeBorder(Color.orange.opacity(0.7), lineWidth: 1.5)
+            }
+        }
         .opacity(task.isDone ? 0.62 : 1)
         .overlay(alignment: .trailing) { port(.dependency).offset(x: 7) }
         .overlay(alignment: .bottom) { port(.subtask).offset(y: 7) }
+        .overlay(alignment: .topLeading) {
+            if selected && store.editingTitleID != task.id {
+                NodeToolbar(task: task)
+                    .offset(y: -46)
+                    .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
+            }
+        }
         .onHover { hover = $0 }
         .animation(.easeOut(duration: 0.15), value: hover)
         .animation(.spring(duration: 0.25), value: selected)
@@ -71,6 +89,10 @@ struct NodeView: View {
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
+            if task.noteID != nil {
+                Button { openNote() } label: { Image(systemName: "note.text").font(.system(size: 10)) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Aus Notiz – öffnen")
+            }
             if task.isFocus {
                 Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.orange).help("Fokus")
             }
@@ -83,6 +105,11 @@ struct NodeView: View {
             .buttonStyle(.plain)
             .help(task.isDone ? "Wieder öffnen" : "Erledigt")
         }
+    }
+
+    private func openNote() {
+        store.openNoteID = task.noteID
+        store.section = .notes
     }
 
     @ViewBuilder
@@ -115,18 +142,45 @@ struct NodeView: View {
 
     private var meta: some View {
         FlowLayout(spacing: 5) {
-            if task.priority != .normal { PriorityBadge(priority: task.priority) }
+            if task.priority != .normal {
+                PriorityMenu(task: task) { PriorityBadge(priority: task.priority) }
+            }
             if let i = task.interval {
-                Badge(text: Fmt.range(i), systemImage: "calendar")
-                if !task.kind.isMarker { Badge(text: Fmt.duration(i)) }
+                DateButton(task: task) {
+                    HStack(spacing: 5) {
+                        Badge(text: Fmt.range(i), systemImage: "calendar")
+                        if !task.kind.isMarker { Badge(text: Fmt.duration(i)) }
+                    }
+                }
             }
             if let h = task.estimateHours {
                 Badge(text: "\(h.formatted(.number.precision(.fractionLength(0...1)))) h", systemImage: "clock")
             }
             if task.exportToCalendar {
                 Image(systemName: "arrow.up.forward.app").font(.system(size: 9)).foregroundStyle(.secondary)
+                    .padding(.top, 4)
                     .help("Wird in Google Kalender exportiert")
             }
+        }
+    }
+
+    private func conflictRow(_ conflicts: [Conflict]) -> some View {
+        Button { showConflicts.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text(conflicts.count == 1 ? conflicts[0].message : "\(conflicts.count) Terminkonflikte")
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(.orange)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.orange.opacity(0.1)))
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $showConflicts, arrowEdge: .bottom) {
+            ConflictList(conflicts: conflicts).padding(14).frame(width: 320)
         }
     }
 
@@ -146,6 +200,246 @@ struct NodeView: View {
                     .onChanged { onPortDrag(kind, $0) }
                     .onEnded { onPortDragEnd(kind, $0) }
             )
+    }
+}
+
+// MARK: - Floating toolbar on the selected node
+
+struct NodeToolbar: View {
+    @Environment(AppStore.self) private var store
+    let task: TaskItem
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Menu {
+                ForEach(TaskKind.allCases) { k in
+                    Button { store.edit(task.id, "Art") { $0.kind = k } } label: { Label(k.label, systemImage: k.symbol) }
+                }
+            } label: {
+                Image(systemName: task.kind.symbol)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .padding(5)
+            .help("Art")
+            PriorityMenu(task: task) {
+                Image(systemName: task.priority == .urgent ? "flame.fill" : "flag")
+                    .foregroundStyle(task.priority == .normal ? Color.primary : (Palette.priority[task.priority] ?? .primary))
+            }
+            .padding(5)
+            .help("Dringlichkeit")
+            DateButton(task: task) { Image(systemName: "calendar").padding(5) }.help("Zeitraum")
+            PeopleButton(task: task) { Image(systemName: "person.badge.plus").padding(5) }.help("Beteiligte")
+            Divider().frame(height: 16)
+            Button { store.setFocus(task.isFocus ? nil : task.id) } label: {
+                Image(systemName: task.isFocus ? "star.fill" : "star").foregroundStyle(task.isFocus ? .orange : .primary)
+            }
+            .buttonStyle(GhostButtonStyle(padding: 5))
+            .help("Fokus in Menüleiste, Island & Widget")
+            Button {
+                NotificationCenter.default.post(name: .orgizeShowDetails, object: task.id)
+            } label: { Image(systemName: "sidebar.right") }
+            .buttonStyle(GhostButtonStyle(padding: 5))
+            .help("Details & Notizen")
+            Button(role: .destructive) { store.delete(task.id) } label: { Image(systemName: "trash") }
+                .buttonStyle(GhostButtonStyle(padding: 5))
+                .help("Löschen (⌫)")
+        }
+        .font(.system(size: 12))
+        .padding(4)
+        .glassPanel(radius: 11)
+        .fixedSize()
+    }
+}
+
+extension Notification.Name {
+    static let orgizeShowDetails = Notification.Name("orgize.showDetails")
+}
+
+// MARK: - Small editors used on the node
+
+struct PriorityMenu<Content: View>: View {
+    @Environment(AppStore.self) private var store
+    let task: TaskItem
+    @ViewBuilder let label: () -> Content
+
+    var body: some View {
+        Menu {
+            ForEach(Priority.allCases.reversed()) { p in
+                Button { store.edit(task.id, "Priorität") { $0.priority = p } } label: {
+                    if p == task.priority { Label(p.label, systemImage: "checkmark") } else { Text(p.label) }
+                }
+            }
+        } label: { label() }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
+struct DateButton<Content: View>: View {
+    let task: TaskItem
+    @ViewBuilder let label: () -> Content
+    @ViewState private var open = false
+
+    var body: some View {
+        Button { open.toggle() } label: { label() }
+            .buttonStyle(.plain)
+            .popover(isPresented: $open, arrowEdge: .bottom) { DateEditor(taskID: task.id).padding(14).frame(width: 290) }
+    }
+}
+
+struct DateEditor: View {
+    @Environment(AppStore.self) private var store
+    let taskID: UUID
+
+    var body: some View {
+        if let task = store.task(taskID) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    SectionLabel(task.kind.isMarker ? "Datum" : "Zeitraum")
+                    Spacer()
+                    if task.interval != nil {
+                        Button("Entfernen") { store.edit(taskID, "Zeitraum") { $0.start = nil; $0.end = nil } }
+                            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                }
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                    GridRow {
+                        Text(task.kind.isMarker ? "Am" : "Start").foregroundStyle(.secondary)
+                        DatePicker("", selection: date(isStart: true), displayedComponents: .date).labelsHidden()
+                    }
+                    if !task.kind.isMarker {
+                        GridRow {
+                            Text("Ende").foregroundStyle(.secondary)
+                            DatePicker("", selection: date(isStart: false), displayedComponents: .date).labelsHidden()
+                        }
+                    }
+                }
+                .font(.system(size: 12))
+                if !task.kind.isMarker {
+                    HStack(spacing: 5) {
+                        ForEach([(1, "1 T"), (3, "3 T"), (7, "1 W"), (14, "2 W"), (30, "1 M")], id: \.0) { days, label in
+                            let current = task.interval.map { Cal.days(from: $0.start, to: $0.end) + 1 }
+                            Button(label) {
+                                store.edit(taskID, "Dauer") { t in
+                                    let s = t.start ?? Cal.day(Date())
+                                    t.start = s; t.end = Cal.add(days: days - 1, to: s)
+                                }
+                            }
+                            .buttonStyle(ChipStyle(on: current == days))
+                        }
+                    }
+                }
+                let conflicts = store.planner.conflicts(of: taskID)
+                if !conflicts.isEmpty { ConflictList(conflicts: conflicts) }
+            }
+        }
+    }
+
+    private func date(isStart: Bool) -> Binding<Date> {
+        Binding(
+            get: {
+                let t = store.task(taskID)
+                return (isStart ? t?.interval?.start : t?.interval?.end) ?? Cal.day(Date())
+            },
+            set: { v in
+                let d = Cal.day(v)
+                store.edit(taskID, "Datum") { t in
+                    if isStart {
+                        let length = t.interval.map { Cal.days(from: $0.start, to: $0.end) } ?? 0
+                        t.start = d
+                        t.end = t.kind.isMarker ? d : Cal.add(days: length, to: d)
+                    } else {
+                        t.start = t.start ?? d
+                        t.end = max(d, t.start ?? d)
+                    }
+                }
+            }
+        )
+    }
+}
+
+struct PeopleButton<Content: View>: View {
+    let task: TaskItem
+    @ViewBuilder let label: () -> Content
+    @ViewState private var open = false
+
+    var body: some View {
+        Button { open.toggle() } label: { label() }
+            .buttonStyle(.plain)
+            .popover(isPresented: $open, arrowEdge: .bottom) { PeopleEditor(taskID: task.id).padding(14).frame(width: 260) }
+    }
+}
+
+struct PeopleEditor: View {
+    @Environment(AppStore.self) private var store
+    let taskID: UUID
+    @ViewState private var name = ""
+
+    var body: some View {
+        let task = store.task(taskID)
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("Beteiligte")
+            ForEach(store.data.people) { p in
+                let on = task?.people.contains(p.id) ?? false
+                Button { store.togglePerson(p.id, on: taskID) } label: {
+                    HStack(spacing: 8) {
+                        MonogramAvatar(p, size: 22)
+                        Text(p.name).font(.system(size: 12.5))
+                        Spacer()
+                        if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            TextField("Neue Person …", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    let n = name.trimmingCharacters(in: .whitespaces)
+                    guard !n.isEmpty else { return }
+                    let p = store.person(named: n)
+                    if !(store.task(taskID)?.people.contains(p.id) ?? false) { store.togglePerson(p.id, on: taskID) }
+                    name = ""
+                }
+        }
+    }
+}
+
+/// Conflicts with one-click fixes.
+struct ConflictList: View {
+    @Environment(AppStore.self) private var store
+    let conflicts: [Conflict]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(conflicts) { c in
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(c.message, systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.orange)
+                    HStack(spacing: 6) {
+                        switch c.kind {
+                        case .endsAfterParent:
+                            Button("Überaufgabe verlängern") { store.resolve(c, preferOther: true) }
+                            Button("Subtask vorziehen") { store.resolve(c, preferOther: false) }
+                        case .startsBeforeParent:
+                            Button("Überaufgabe früher") { store.resolve(c, preferOther: true) }
+                            Button("Subtask später") { store.resolve(c, preferOther: false) }
+                        case .startsBeforeDependency:
+                            Button("Danach einplanen") { store.resolve(c, preferOther: false) }
+                        case .childEndsLater:
+                            Button("Verlängern") { store.resolve(c, preferOther: false) }
+                        }
+                    }
+                    .buttonStyle(OutlineButtonStyle())
+                }
+            }
+        }
     }
 }
 

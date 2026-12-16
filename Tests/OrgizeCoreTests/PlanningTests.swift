@@ -73,3 +73,61 @@ import Testing
         #expect(Person(name: "max", colorIndex: 0).monogram == "MA")
     }
 }
+
+@Suite struct NotesAndConflictsTests {
+    let now = Cal.shared.date(from: DateComponents(year: 2026, month: 12, day: 16))! // Wednesday
+
+    @Test func subtaskAfterParentDeadlineIsAConflict() {
+        var d = AppData()
+        var parent = TaskItem(title: "UI Design")
+        parent.start = now; parent.end = Cal.add(days: 5, to: now)
+        var child = TaskItem(title: "WCAG", parentID: parent.id)
+        child.start = Cal.add(days: 3, to: now); child.end = Cal.add(days: 9, to: now)
+        var next = TaskItem(title: "Review")
+        next.start = Cal.add(days: 2, to: now); next.end = Cal.add(days: 3, to: now)
+        d.tasks = [parent, child, next]
+        d.dependencies = [Dependency(from: parent.id, to: next.id)]
+        let p = Planner(d, now: now)
+        #expect(p.conflicts(of: child.id).map(\.kind) == [.endsAfterParent])
+        #expect(p.conflicts(of: parent.id).map(\.kind) == [.childEndsLater])
+        #expect(p.conflicts(of: next.id).map(\.kind) == [.startsBeforeDependency])
+        #expect(p.allConflicts.count == 2)
+    }
+
+    @Test func recognisesTasksAndProducts() {
+        let text = """
+        Wochenplanung
+        - Präsentation vorbereiten bis Freitag !
+        Mama anrufen
+        Ideen zur Startseite
+        Milch, Eier und Holzschrauben kaufen
+        Notiz ohne Aufgabe.
+        """
+        let a = NoteAnalyzer.analyze(text, now: now)
+        #expect(a.tasks.map(\.title) == ["Präsentation vorbereiten", "Mama anrufen"])
+        let pres = a.tasks[0]
+        #expect(pres.priority == .high)
+        #expect(Cal.shared.component(.weekday, from: pres.due!) == 6)
+        #expect(a.products.map(\.name) == ["Milch", "Eier", "Schrauben"])
+        #expect(a.products[1].categories == ["milch", "vorrat"])
+        #expect(a.products[2].categories == ["diy"])
+    }
+
+    @Test func germanDates() {
+        #expect(NoteAnalyzer.parseDate("bis morgen", now: now)?.0 == Cal.add(days: 1, to: now))
+        #expect(NoteAnalyzer.parseDate("am 3.1.", now: now)?.0 == Cal.shared.date(from: DateComponents(year: 2027, month: 1, day: 3)))
+        #expect(NoteAnalyzer.parseDate("in 2 wochen", now: now)?.0 == Cal.add(days: 14, to: now))
+        #expect(NoteAnalyzer.parseDate("kein datum", now: now) == nil)
+    }
+
+    @Test func bulletize() {
+        let s = NoteAnalyzer.bulletize("farben klären. button größer\nanna fragen", title: "Idee")
+        #expect(s == "Idee\n\n- Farben klären\n- Button größer\n- Anna fragen")
+    }
+
+    @Test func catalogGuess() {
+        #expect(Catalog.guess("Vollmilch").categories == ["milch"])
+        #expect(Catalog.guess("Ladekabel").categories == ["technik", "diy"])
+        #expect(Catalog.guess("Geschenk").categories == ["sonstiges"])
+    }
+}

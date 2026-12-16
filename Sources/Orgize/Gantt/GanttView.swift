@@ -504,6 +504,12 @@ struct GanttCanvas: View {
                         bar(layer, rr, color: color, label: h >= 14 ? t.title : nil, labelOn: textColor,
                             gloss: depth == 0 && hasChildren)
                         if h < 14 { label(layer, t.title, at: CGPoint(x: rr.maxX + 6, y: midY)) }
+                        if !planner.conflicts(of: t.id).isEmpty {
+                            ctx.stroke(Path(roundedRect: rr.insetBy(dx: -2, dy: -2), cornerRadius: 6),
+                                       with: .color(.orange), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+                            ctx.draw(Text(Image(systemName: "exclamationmark.triangle.fill")).font(.system(size: 10)).foregroundStyle(.orange),
+                                     at: CGPoint(x: rr.minX - 9, y: midY))
+                        }
                         if t.isDone {
                             layer.draw(Text(Image(systemName: "checkmark")).font(.system(size: 9, weight: .bold)),
                                        at: CGPoint(x: rr.maxX + (h < 14 ? -8 : 8), y: midY))

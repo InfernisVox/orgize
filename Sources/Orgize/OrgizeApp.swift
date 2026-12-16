@@ -51,6 +51,8 @@ struct OrgizeApp: App {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Schnell hinzufügen …") { store.showQuickAdd.toggle() }
                 .keyboardShortcut(.space, modifiers: .option)
+            Button("Neue Notiz") { store.newNote(); store.section = .notes }
+                .keyboardShortcut("n", modifiers: [.command, .option])
         }
         CommandMenu("Aufgabe") {
             Button("Erledigt umschalten") { if let s = store.selection { store.toggleDone(s) } }
@@ -70,8 +72,9 @@ struct OrgizeApp: App {
                 .disabled(store.selection == nil)
         }
         CommandGroup(after: .toolbar) {
-            Button("Board") { post(.orgizeSetMode, MainMode.board) }.keyboardShortcut("1")
-            Button("Zeitplan") { post(.orgizeSetMode, MainMode.timeline) }.keyboardShortcut("2")
+            ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { i, s in
+                Button(s.label) { store.section = s }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+            }
             Divider()
         }
     }
@@ -83,6 +86,12 @@ struct OrgizeApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var store: AppStore?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            if let store = AppDelegate.store { IslandController.shared.start(store: store) }
+        }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 

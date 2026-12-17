@@ -484,6 +484,17 @@ private struct GeneralSettings: View {
             }
             .toggleStyle(ShadSwitch()).padding(.vertical, Theme.m)
             .disabled(!NoteAI.isAvailable)
+            SettingRow(title: "Lokales Sprachmodell (Qwen3.5 4B)",
+                       detail: LocalLLM.isInstalled
+                       ? "Schätzt beim Ersetzen von Zutaten ein, was die Zutat im Gericht macht. Läuft nur auf diesem Mac, ohne Internet (ca. 3 GB, im Speicher nur während der Nutzung)."
+                       : "Nicht installiert. Lege „\(LocalLLM.modelFileName)“ in den Ordner Models, dann nutzt Orgize es beim Ersetzen von Zutaten.") {
+                Button("Ordner zeigen") {
+                    let dir = LocalLLM.modelURL.deletingLastPathComponent()
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    NSWorkspace.shared.activateFileViewerSelecting([LocalLLM.isInstalled ? LocalLLM.modelURL : dir])
+                }
+                .buttonStyle(OutlineButtonStyle())
+            }
             SettingRow(title: "Daten", detail: DataFile.url.path) {
                 Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([DataFile.url]) }
                     .buttonStyle(OutlineButtonStyle())

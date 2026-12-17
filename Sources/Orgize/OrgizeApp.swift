@@ -14,6 +14,7 @@ struct OrgizeApp: App {
 
     init() {
         PreviewRenderer.runIfRequested()
+        LLMSelfTest.runIfRequested()
         #if DEBUG
         ShareSelfTest.runIfRequested()
         #endif
@@ -31,7 +32,7 @@ struct OrgizeApp: App {
         AppDelegate.store = store
         AppDelegate.reminders = reminders
         // Metric units and step links for all recipes right at launch, not only when the recipe page opens.
-        if !CommandLine.arguments.contains("--render-previews") {
+        if !CommandLine.arguments.contains("--render-previews") && !CommandLine.arguments.contains("--llm-test") {
             store.structureRecipes()
             store.seedColorNames()
             store.seedPresets()

@@ -23,3 +23,29 @@ struct SubstitutionTests {
         #expect(broth.name == "Hühnerbrühe + 0,5 EL Reisessig")
     }
 }
+
+struct FlavorRoleTests {
+    let fish = RecipeIngredient(text: "3 EL Fischsauce", amount: 3, unit: "EL", name: "Fischsauce")
+
+    @Test func parsesModelAnswers() {
+        #expect(FlavorRole.parse("ROLLEN: umami, salz") == [.umami, .salz])
+        #expect(FlavorRole.parse("Rollen: Gelieren, bindung, quatsch, säure, salz") == [.gelieren, .bindung, .säure])
+        #expect(FlavorRole.parse("keine Ahnung").isEmpty)
+    }
+
+    @Test func picksWhatDoesTheMainJob() {
+        let s = Substitutions.forRoles([.umami, .salz], missing: fish, recipeIngredients: ["Reisnudeln", "Sojasauce"])
+        #expect(s.first?.title == "Sojasauce" && s.first?.applied(to: fish).amount == 3)
+        // Every suggestion covers the main role; none is the missing ingredient.
+        let wine = RecipeIngredient(text: "200 ml Rotwein", amount: 200, unit: "ml", name: "Rotwein")
+        let w = Substitutions.forRoles([.wein, .säure], missing: wine, recipeIngredients: [])
+        #expect(!w.isEmpty && w.allSatisfy { !$0.title.lowercased().contains("rotwein") })
+        #expect(w.contains { $0.title == "Brühe + Essig" && $0.applied(to: wine).amount == 200 })
+    }
+
+    @Test func strongCondimentsDoNotScaleWithBigAmounts() {
+        let speck = RecipeIngredient(text: "150 g Guanciale", amount: 150, unit: "g", name: "Guanciale")
+        let s = Substitutions.forRoles([.salz, .umami], missing: speck, recipeIngredients: [])
+        #expect(s.allSatisfy { ($0.applied(to: speck).amount ?? 0) < 100 })
+    }
+}

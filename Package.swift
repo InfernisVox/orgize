@@ -12,10 +12,14 @@ let package = Package(
         // Shared model, persistence and planning logic (used by app + widget).
         .target(name: "OrgizeCore"),
 
+        // llama.cpp (prebuilt, Metal) for the local language model. Fetched by scripts/fetch-llama.sh.
+        .binaryTarget(name: "llama", path: "Vendor/build-apple/llama.xcframework"),
+
         // The main app: node board, timeline, menu bar, Google Calendar.
         .executableTarget(
             name: "Orgize",
-            dependencies: ["OrgizeCore"]
+            dependencies: ["OrgizeCore", "llama"],
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
 
         // WidgetKit extension. Built as an executable and wrapped into an .appex by scripts/build.sh.

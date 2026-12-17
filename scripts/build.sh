@@ -39,6 +39,10 @@ sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Packaging/Info.
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Packaging/Widget-Info.plist > "$APPEX/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+# llama.cpp for the local language model (recipe substitutions)
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$ROOT/Vendor/build-apple/llama.xcframework/macos-arm64_x86_64/llama.framework" "$APP/Contents/Frameworks/llama.framework"
+
 if [[ ! -f "$OUT/AppIcon.icns" ]]; then
   echo "› Rendering app icon…"
   swift "$ROOT/scripts/make-icon.swift" "$OUT/AppIcon.iconset" >/dev/null
@@ -50,6 +54,7 @@ cp "$OUT/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 python3 scripts/make-intents-metadata.py "$APP/Contents/Resources"
 
 echo "› Signing ($SIGN_ID)…"
+codesign --force --sign "$SIGN_ID" --timestamp=none "$APP/Contents/Frameworks/llama.framework"
 codesign --force --sign "$SIGN_ID" --entitlements Packaging/Widget.entitlements --timestamp=none "$APPEX"
 codesign --force --sign "$SIGN_ID" --entitlements Packaging/App.entitlements --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"

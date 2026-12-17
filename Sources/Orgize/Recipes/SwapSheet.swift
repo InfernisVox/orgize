@@ -9,6 +9,7 @@ struct SwapSheet: View {
     @ViewState private var picked: String?
     @ViewState private var ideas: [IngredientSwap] = []
     @ViewState private var thinking = false
+    @ViewState private var roles: [FlavorRole] = []
 
     var body: some View {
         let recipe = store.recipe(request.recipeID)
@@ -27,17 +28,27 @@ struct SwapSheet: View {
                 Button { store.swapRequest = nil } label: { Image(systemName: "xmark") }.buttonStyle(GhostButtonStyle(padding: 5))
             }
             let list = VStack(alignment: .leading, spacing: Theme.s) {
-                    ForEach(all) { swap in option(swap, ing: ing, factor: factor) }
+                    ForEach(table) { swap in option(swap, ing: ing, factor: factor) }
+                    if !roles.isEmpty {
+                        HStack(spacing: 6) {
+                            Image(systemName: "sparkles").font(.system(size: 11))
+                            Text("Was \(ing?.name ?? "es") hier beiträgt: \(roles.map(\.label).joined(separator: ", "))")
+                        }
+                        .font(.ui(12.5, .medium)).foregroundStyle(Theme.mutedText)
+                        .padding(.top, table.isEmpty ? 0 : 6)
+                        .help("Eingeschätzt von \(SwapAI.engine ?? "")")
+                    }
+                    ForEach(ideas) { swap in option(swap, ing: ing, factor: factor) }
                     if thinking {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("Apple Intelligence sucht, was zu „\(recipe?.title ?? "")“ passt …")
+                            Text("\(SwapAI.engine ?? "") prüft, was die Zutat in „\(recipe?.title ?? "")“ macht …")
                                 .font(.ui(13)).foregroundStyle(Theme.mutedText)
                         }
                         .padding(.vertical, 6)
                     } else if all.isEmpty {
-                        Text(NoteAI.isAvailable ? "Dafür kenne ich leider keinen guten Ersatz."
-                             : "Dafür kenne ich keinen Ersatz. Mit Apple Intelligence (Systemeinstellungen) kämen Vorschläge passend zum Gericht dazu.")
+                        Text(SwapAI.engine != nil ? "Dafür kenne ich leider keinen guten Ersatz."
+                             : "Dafür kenne ich keinen Ersatz. Mit dem lokalen Sprachmodell (Einstellungen › Rezepte) kämen Vorschläge passend zum Gericht dazu.")
                             .font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -69,9 +80,9 @@ struct SwapSheet: View {
         .animation(Theme.snappy, value: thinking)
         .task {
             if picked == nil { picked = table.first?.id }
-            guard let recipe, let ing, NoteAI.isAvailable else { return }
+            guard let recipe, let ing, SwapAI.engine != nil else { return }
             thinking = true
-            ideas = await SwapAI.suggest(missing: ing, in: recipe, known: table)
+            (roles, ideas) = await SwapAI.suggest(missing: ing, in: recipe, known: table)
             thinking = false
             if picked == nil { picked = ideas.first?.id }
         }
@@ -93,7 +104,7 @@ struct SwapSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(swap.title).font(.ui(14, .semibold))
-                        if swap.generated { Badge(text: "KI · ungeprüft", systemImage: "sparkles") }
+                        if swap.generated { Badge(text: "gleiche Rolle", systemImage: "arrow.triangle.branch") }
                     }
                     if let ing {
                         let a = swap.applied(to: ing)

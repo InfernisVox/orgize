@@ -97,7 +97,7 @@ public enum Substitutions {
     }
 
     /// "1×trockener Sherry + Prise:Zucker" → parts. `0.5×` scales, `x:` is a fixed amount, `@EL` sets a unit.
-    static func swap(_ title: String, _ spec: String, _ why: String) -> IngredientSwap {
+    public static func swap(_ title: String, _ spec: String, _ why: String) -> IngredientSwap {
         let parts = spec.components(separatedBy: " + ").map { raw -> IngredientSwap.Part in
             if let x = raw.range(of: "×") {
                 var ratioText = String(raw[..<x.lowerBound]); var unit: String?
@@ -161,6 +161,18 @@ public enum Substitutions {
         ]),
         (["miso"], [
             swap("Sojasauce + Tahini", "0.5×Sojasauce + 0.5×Tahini", "Salzig und cremig."),
+        ]),
+        (["agar agar", "agar"], [
+            swap("Gelatine", "1 Blatt pro 100 ml:Gelatine", "Geliert zuverlässig, aber nicht vegan."),
+            swap("Speisestärke", "1 EL:Speisestärke + 2 EL:kaltes Wasser", "Bindet beim Aufkochen; wird weicher als Agar."),
+            swap("Gelierzucker 2:1", "1 EL pro 100 ml:Gelierzucker 2:1", "Pektin geliert vegan, süßt mit."),
+        ]),
+        (["gelatine"], [
+            swap("Agar Agar", "½ TL pro 100 ml:Agar Agar", "Vegan; muss 2 Min. kochen."),
+        ]),
+        (["feta", "schafskäse"], [
+            swap("Hirtenkäse", "1×Hirtenkäse", "Gleiche Salzlake, milder."),
+            swap("Ricotta + Zitrone", "1×Ricotta + 1 Spritzer:Zitronensaft + 1 Prise:Salz", "Cremig; Zitrone und Salz bringen die Würze."),
         ]),
         (["zitronengras"], [
             swap("Zitronenschale", "1 TL:Zitronenabrieb + 1 Blatt:Basilikum", "Frische Zitrusnote."),

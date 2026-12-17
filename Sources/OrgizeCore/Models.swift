@@ -316,13 +316,15 @@ public struct AppData: Codable, Sendable {
     /// Frames around nodes and saved task blocks on the board.
     public var groups: [TaskGroup] = []
     public var presets: [TaskPreset] = []
+    /// Which features may use the internet (all off until allowed).
+    public var network = NetworkSettings()
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
         case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
-        case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars, translateRecipes, colorNames, groups, presets
+        case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars, translateRecipes, colorNames, groups, presets, network
     }
 
     // Tolerant decoding so new fields never break old data files.
@@ -354,6 +356,13 @@ public struct AppData: Codable, Sendable {
         colorNames = (try? c.decodeIfPresent([String: String].self, forKey: .colorNames)) ?? [:]
         groups = (try? c.decodeIfPresent([TaskGroup].self, forKey: .groups)) ?? []
         presets = (try? c.decodeIfPresent([TaskPreset].self, forKey: .presets)) ?? []
+        if let n = try? c.decodeIfPresent(NetworkSettings.self, forKey: .network) {
+            network = n
+        } else {
+            // Files from before the switch: what was already set up stays allowed, everything else is off.
+            network.googleCalendar = calendar.isConnected
+            network.cookShare = !share.serverURL.trimmingCharacters(in: .whitespaces).isEmpty
+        }
         migrateProjects()
     }
 

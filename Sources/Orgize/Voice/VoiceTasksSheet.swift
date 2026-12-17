@@ -82,6 +82,12 @@ struct VoiceTasksSheet: View {
         .frame(minHeight: 380, alignment: .top)
         .task { if autoStart { await recorder.start() } }
         .onDisappear { Task { await recorder.cancel() } }
+        // The recorder stopped itself (Orgize left the foreground, sleep, lock): keep what was heard.
+        .onChange(of: recorder.interruptions) { _, _ in
+            if let kept = recorder.takeInterruptedText() {
+                text = [text, kept].filter { !$0.isEmpty }.joined(separator: " ")
+            }
+        }
     }
 
     // MARK: Header
@@ -191,6 +197,7 @@ struct VoiceTasksSheet: View {
         switch recorder.state {
         case .preparing(let s): s
         case .failed(let s): s
+        case .idle where recorder.notice != nil: recorder.notice!
         default: "Mehrere Aufgaben auf einmal sind okay, mit Zeit und Personen: „morgen“, „bis Freitag“, „für Anna“. Erkennung auf diesem Mac, ohne Internet."
         }
     }

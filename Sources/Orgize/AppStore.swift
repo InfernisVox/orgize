@@ -70,7 +70,12 @@ enum RecipeFilter: Hashable {
 @MainActor
 @Observable
 final class AppStore {
-    private(set) var data: AppData
+    private(set) var data: AppData {
+        didSet {
+            plannerCache = nil
+            if data.network != oldValue.network { NetworkPolicy.update(data.network) }
+        }
+    }
     var selection: UUID?
     /// Several nodes picked on the board (drag a frame or ⇧-click); `selection` is one of them.
     var selectedIDs: Set<UUID> = []
@@ -116,6 +121,7 @@ final class AppStore {
 
     init() {
         DataFile.makeLaunchBackup()
+        DispatchQueue.global(qos: .utility).async { DataFile.protectAll() }
         if let loaded = DataFile.load() {
             data = loaded
         } else {
@@ -130,9 +136,21 @@ final class AppStore {
             }
             UserDefaults.standard.set(true, forKey: "recipes.categorized.v1")
         }
+        NetworkPolicy.update(data.network)
     }
 
-    var planner: Planner { Planner(data) }
+    /// Built once per change of `data` (and at most a minute old, for "today"), not on every view access:
+    /// views read it many times per frame (rail badge, mini calendar cells, home cards).
+    @ObservationIgnored private var plannerCache: (planner: Planner, built: Date)?
+    var planner: Planner {
+        let now = Date()
+        if let c = plannerCache, now.timeIntervalSince(c.built) < 60, Cal.shared.isDate(c.built, inSameDayAs: now) {
+            return c.planner
+        }
+        let p = Planner(data, now: now)
+        plannerCache = (p, now)
+        return p
+    }
 
     func task(_ id: UUID?) -> TaskItem? {
         guard let id else { return nil }
@@ -148,19 +166,61 @@ final class AppStore {
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, let self else { return }
-            self.saveNow()
+            self.saveInBackground()
         }
         if tasks { onTasksChanged?() }
     }
 
+    /// Writes the data file right away (blocks until written). Used where something else reads the file next
+    /// (widget, intents) and when quitting.
     func saveNow() {
         guard !isPreview else { return }
-        do {
-            try DataFile.save(data)
+        saveTask?.cancel()
+        let snapshot = data
+        Self.saveQueue.sync { Self.write(snapshot) }
+        reloadWidgets(now: true)
+    }
+
+    /// Encoding and writing (~160 KB of JSON) off the main thread, in order, so typing never stutters.
+    private func saveInBackground() {
+        guard !isPreview else { return }
+        let snapshot = data
+        Self.saveQueue.async { Self.write(snapshot) }
+        reloadWidgets(now: false)
+    }
+
+    private static let saveQueue = DispatchQueue(label: "de.orgize.save", qos: .utility)
+
+    nonisolated private static func write(_ snapshot: AppData) {
+        do { try DataFile.save(snapshot) } catch { NSLog("Orgize: save failed: \(error)") }
+    }
+
+    /// WidgetKit has a daily reload budget: while editing, reload at most every 10 seconds (and once at the end).
+    @ObservationIgnored private var lastWidgetReload = Date.distantPast
+    @ObservationIgnored private var widgetTask: Task<Void, Never>?
+    private func reloadWidgets(now: Bool) {
+        let wait = 10 - Date().timeIntervalSince(lastWidgetReload)
+        if now || wait <= 0 {
+            widgetTask?.cancel(); widgetTask = nil
+            lastWidgetReload = Date()
             WidgetCenter.shared.reloadAllTimelines()
-        } catch {
-            NSLog("Orgize: save failed: \(error)")
+            return
         }
+        guard widgetTask == nil else { return }
+        widgetTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            self.widgetTask = nil
+            self.lastWidgetReload = Date()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    // MARK: - Internet access
+
+    func setNetwork(_ feature: NetworkFeature, _ allowed: Bool) {
+        data.network[feature] = allowed
+        changed(tasks: false)
     }
 
     /// Records the current state for ⌘Z before a structural change.

@@ -70,6 +70,7 @@ struct CookTogetherBar: View {
         if case .failed(let msg) = share.status { return msg }
         if share.status == .ended { return "Der Link funktioniert nicht mehr." }
         if !configured { return "Einmal einrichten, dann bekommen Freunde einen Link und haken im Browser mit." }
+        if !store.data.network.cookShare { return "Dafür braucht Orgize Internet, nur zu deinem eigenen Vercel-Projekt und nur während der Sitzung. Bisher ist es nicht erlaubt." }
         return "Link und 6-stelliges Passwort für Freunde: Sie sehen Zutaten und Schritte und haken live mit. Ende-zu-Ende verschlüsselt."
     }
 
@@ -88,6 +89,10 @@ struct CookTogetherBar: View {
                     withAnimation(Theme.snappy) { store.section = .settings }
                 }
                 .buttonStyle(OutlineButtonStyle())
+            } else if !store.data.network.cookShare {
+                Button { store.setNetwork(.cookShare, true) } label: { Label("Internet erlauben", systemImage: "network") }
+                    .buttonStyle(OutlineButtonStyle())
+                    .help(NetworkFeature.cookShare.detail)
             } else {
                 Button {
                     Task { await share.start(recipe: recipe, servings: servings); if share.isSharing(recipe.id) { flashCopied() } }

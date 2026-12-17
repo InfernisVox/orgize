@@ -2,8 +2,8 @@ import AppKit
 import FoundationModels
 import OrgizeCore
 
-/// Imports a recipe from a pasted link. The only network access besides Google Calendar,
-/// and only when the user pastes a link: one GET for the page, one for its photo.
+/// Imports a recipe from a pasted link: one GET for the page, one for its photo, and only when the user
+/// allowed „Rezepte aus Links laden“ (Einstellungen › Datenschutz).
 enum RecipeImporter {
     enum ImportError: LocalizedError {
         case badURL, http(Int), notHTML, tooLarge, blocked
@@ -66,6 +66,7 @@ enum RecipeImporter {
 
     /// Downloads at most `limit` bytes; refuses bigger responses.
     private static func fetch(_ url: URL, limit: Int, accept: String) async throws -> (Data, HTTPURLResponse) {
+        try NetworkPolicy.check(.recipeImport)
         var req = URLRequest(url: url)
         req.setValue(accept, forHTTPHeaderField: "Accept")
         req.httpShouldHandleCookies = false

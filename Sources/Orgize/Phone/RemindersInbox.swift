@@ -88,6 +88,7 @@ final class RemindersInbox {
             timer = Timer.scheduledTimer(withTimeInterval: 5 * 60, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.importNow() }
             }
+            timer?.tolerance = 30
         }
         importNow()
     }

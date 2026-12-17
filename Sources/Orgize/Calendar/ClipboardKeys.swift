@@ -3,6 +3,8 @@ import OrgizeCore
 
 /// ⌘C on selected calendar events and ⌘V on the board. Handled before the Edit menu, but only when no
 /// text field is being edited, so normal copy/paste in text keeps working everywhere.
+/// A *local* monitor: macOS only hands it key presses meant for Orgize's own windows, never those typed
+/// into other apps. It also only acts while Orgize is active and the key window is ours.
 @MainActor
 enum ClipboardKeys {
     private static var monitor: Any?
@@ -15,7 +17,8 @@ enum ClipboardKeys {
     }
 
     private static func handle(_ event: NSEvent, store: AppStore) -> Bool {
-        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+        guard NSApp.isActive, event.window?.isKeyWindow == true,
+              event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
               let key = event.charactersIgnoringModifiers?.lowercased(),
               let window = event.window, !(window.firstResponder is NSText) else { return false }
         switch key {

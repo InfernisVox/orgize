@@ -2,9 +2,11 @@ import AppKit
 import CryptoKit
 import Foundation
 import Network
+import OrgizeCore
 import Security
 
-/// The only network access Orgize performs on its own. Every request is checked against this list.
+/// Google Calendar's network access. Every request is checked against this list and against the user's
+/// permission for this feature (Einstellungen › Datenschutz).
 /// Hardening: HTTPS only, TLS 1.2+, system certificate validation (App Transport Security), no redirects,
 /// no cookies, no cache, no credentials stored by URLSession, responses capped in size.
 enum GoogleHTTP {
@@ -32,6 +34,7 @@ enum GoogleHTTP {
     }
 
     static func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try NetworkPolicy.check(.googleCalendar)
         guard isAllowed(request.url) else { throw GoogleError.blockedHost(request.url?.host ?? "?") }
         var request = request
         request.httpShouldHandleCookies = false

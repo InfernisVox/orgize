@@ -731,8 +731,7 @@ struct StepRow: View {
                     }
                     if let stamp {
                         CookStamp(name: stamp, me: stamp == me)
-                            .padding(.top, 4).padding(.leading, 4)
-                            .transition(.asymmetric(insertion: .scale(scale: 1.8).combined(with: .opacity), removal: .opacity))
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -825,6 +824,16 @@ struct ImportForm: View {
                 }
                 Text("Orgize lädt nur diese eine Seite und ihr Foto. Funktioniert mit allen Seiten, die Rezeptdaten mitliefern (Chefkoch, Lecker, Kitchen Stories, …).")
                     .font(.ui(12)).foregroundStyle(Theme.mutedText)
+                if !store.data.network.recipeImport {
+                    HStack(spacing: Theme.s) {
+                        Image(systemName: "network.slash").foregroundStyle(Theme.mutedText)
+                        Text("Internetzugriff für Rezept-Links ist aus. Rezepte als Text gehen immer.")
+                            .font(.ui(12)).foregroundStyle(Theme.mutedText)
+                        Spacer()
+                        Button("Erlauben") { store.setNetwork(.recipeImport, true); error = nil }
+                            .buttonStyle(OutlineButtonStyle(height: 28))
+                    }
+                }
             } else {
                 TextEditor(text: $text)
                     .font(.ui(14))
@@ -948,21 +957,20 @@ struct RecipeFilterBar: View {
     }
 }
 
-/// Rubber stamp on a ticked step: animal + name, slightly tilted.
+/// Who ticked a step while cooking together: their animal and name, small under the step.
 struct CookStamp: View {
     let name: String
     var me = false
 
+    /// Small line under a ticked step: the person's animal and name.
     var body: some View {
         HStack(spacing: 5) {
-            Text(ShareAvatar.emoji(for: name)).font(.system(size: 15))
-            Text(me ? "\(name) (du)" : name).font(.ui(12, .bold)).textCase(.uppercase).tracking(0.6).lineLimit(1)
+            Text(ShareAvatar.emoji(for: name)).font(.system(size: 12))
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(Theme.muted))
+            Text(me ? "\(name) (du)" : name).font(.ui(12)).lineLimit(1)
         }
-        .foregroundStyle(Theme.green)
-        .padding(.horizontal, 8).padding(.vertical, 4)
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.green, style: StrokeStyle(lineWidth: 1.6, dash: [4, 2])))
-        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.cardColor.opacity(0.92)))
-        .rotationEffect(.degrees(-7))
+        .foregroundStyle(Theme.mutedText)
         .help("Abgehakt von \(name)")
     }
 }

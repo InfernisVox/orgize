@@ -19,6 +19,7 @@ final class CalendarSync {
         timer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.sync() }
         }
+        timer?.tolerance = 60 // lets macOS bundle the wake-up with others (energy)
         if store.data.calendar.isConnected {
             Task { await sync() }
         }
@@ -34,6 +35,8 @@ final class CalendarSync {
         let secret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
         store.updateCalendar { $0.clientID = id }
         if !secret.isEmpty { auth.clientSecret = secret }
+        // Clicking „Verbinden“ is the permission for Google Calendar to use the internet.
+        store.setNetwork(.googleCalendar, true)
         status = .connecting
         do {
             try await auth.authorize(clientID: id)
@@ -78,8 +81,10 @@ final class CalendarSync {
 
     // MARK: Sync
 
+    var isAllowed: Bool { store.data.network.googleCalendar }
+
     func sync() async {
-        guard settings.isConnected, !isBusy else { return }
+        guard settings.isConnected, isAllowed, !isBusy else { return }
         status = .syncing
         do {
             let api = try await api()
@@ -98,7 +103,7 @@ final class CalendarSync {
 
     /// Debounced export after task edits.
     func scheduleExport() {
-        guard settings.isConnected, settings.autoExport else { return }
+        guard settings.isConnected, settings.autoExport, isAllowed else { return }
         exportTask?.cancel()
         exportTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))

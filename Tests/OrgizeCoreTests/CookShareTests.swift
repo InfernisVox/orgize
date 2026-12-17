@@ -89,4 +89,26 @@ struct CookShareTests {
         let old = try JSONDecoder().decode(AppData.self, from: Data(#"{"version":1}"#.utf8))
         #expect(old.share == ShareSettings())
     }
+
+    @Test func testStepLayoutAndRename() throws {
+        var r = Recipe(title: "Pasta", servings: 2,
+                       ingredients: [RecipeIngredient(text: "200 g Nudeln", amount: 200, unit: "g", name: "Nudeln"),
+                                     RecipeIngredient(text: "Salz", name: "Salz")],
+                       steps: [RecipeStep(text: "Wasser kochen. Nudeln darin garen."), RecipeStep(text: "Abgießen")])
+        r.ingredients[0].note = "kurz"
+        r.steps[0].ingredientIDs = [r.ingredients[1].id, r.ingredients[0].id, UUID()]
+        r.steps[0].minutes = 10
+        let shared = SharedRecipe(r)
+        #expect(shared.stepDetails?[0].ings == [1, 0])
+        #expect(shared.stepDetails?[0].minutes == 10)
+        #expect((shared.stepDetails?[0].lines.count ?? 0) == 2)
+        #expect(shared.ingredients[0].note == "kurz")
+        #expect(SharedRecipe(r, bullets: false).stepDetails?[0].lines == ["Wasser kochen. Nudeln darin garen."])
+
+        let rename = try JSONDecoder().decode(CookEvent.self, from: Data(#"{"t":"hello","by":"Neu","was":"Alt"}"#.utf8))
+        #expect(rename == .hello(by: "Neu", was: "Alt"))
+        let plain = try JSONDecoder().decode(CookEvent.self, from: Data(#"{"t":"hello","by":"Neu"}"#.utf8))
+        #expect(plain == .hello(by: "Neu"))
+        #expect(!String(decoding: try JSONEncoder().encode(plain), as: UTF8.self).contains("was"))
+    }
 }

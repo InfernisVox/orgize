@@ -61,6 +61,22 @@ public enum DataFile {
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.deletingLastPathComponent().path)
     }
 
+    /// Tightens everything in the data folder (older versions and hand-made copies could be world-readable):
+    /// folders 700, files 600. Symbolic links are left alone.
+    public static func protectAll() {
+        let fm = FileManager.default
+        let root = folder
+        guard fm.fileExists(atPath: root.path) else { return }
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return }
+        for case let item as URL in walk {
+            guard let v = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), v.isSymbolicLink != true else { continue }
+            let want: Int = v.isDirectory == true ? 0o700 : 0o600
+            if let cur = (try? fm.attributesOfItem(atPath: item.path))?[.posixPermissions] as? Int, cur & 0o777 == want { continue }
+            try? fm.setAttributes([.posixPermissions: want], ofItemAtPath: item.path)
+        }
+    }
+
     /// Keeps one copy of the file as it was when the app started.
     public static func makeLaunchBackup() {
         let fm = FileManager.default

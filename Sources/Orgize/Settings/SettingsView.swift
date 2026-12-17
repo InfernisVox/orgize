@@ -542,12 +542,38 @@ private struct PeopleSettings: View {
 // MARK: - Datenschutz
 
 private struct PrivacySettings: View {
+    @Environment(AppStore.self) private var store
+    @Environment(CookShareSession.self) private var share
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gutter) {
+            SettingsCard(title: "Internetzugriff") {
+                Text("Orgize geht nur für das ins Internet, was du hier erlaubst. Alles andere läuft auf diesem Mac.")
+                    .font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, Theme.s)
+                ForEach(NetworkFeature.allCases) { f in
+                    Toggle(isOn: Binding(get: { store.data.network[f] }, set: { on in allow(f, on) })) {
+                        HStack(alignment: .top, spacing: Theme.m) {
+                            Image(systemName: f.symbol).font(.system(size: 14)).foregroundStyle(Theme.accent).frame(width: 22)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(f.label).font(.ui(14, .medium))
+                                Text(f.detail).font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .toggleStyle(ShadSwitch()).padding(.vertical, Theme.m)
+                }
+            }
+            SettingsCard(title: "Mikrofon und Tastatur", faq: true) {
+                point("mic", "Mikrofon nur beim Diktieren und nur, solange Orgize vorne ist",
+                      "Wechselst du in eine andere App, sperrst den Mac oder er schläft ein, stoppt die Aufnahme sofort. Erkannt wird auf diesem Mac.")
+                point("keyboard", "Keine Tastatur-Überwachung",
+                      "Orgize sieht nur Tasten, die du in Orgize drückst. Es gibt keinen systemweiten Tastatur-Mitschnitt und keine Bedienungshilfen-Rechte.")
+            }
             SettingsCard(title: "Wohin sich Orgize verbindet", faq: true) {
-                point("network", "Zu Google nur, wenn der Kalender verbunden ist",
+                point("network", "Zu Google nur, wenn der Kalender verbunden und erlaubt ist",
                       "oauth2.googleapis.com und www.googleapis.com. Jede Anfrage wird gegen diese Liste geprüft, andere Ziele sind gesperrt.")
-                point("link", "Rezept-Links nur auf deinen Klick",
+                point("link", "Rezept-Links nur auf deinen Klick und wenn erlaubt",
                       "Die eingefügte Seite und ihr Foto, sonst nichts. Adressen im lokalen Netz werden nicht geladen.")
                 point("iphone", "iPhone über Erinnerungen, ohne eigene Verbindung",
                       "Die Liste „Orgize“ gleicht Apple per iCloud ab. Orgize liest sie lokal und baut dafür keine Verbindung auf.")
@@ -575,6 +601,15 @@ private struct PrivacySettings: View {
                       "Verkleinert als JPEG gespeichert. Metadaten des Originals bleiben nicht erhalten.")
             }
         }
+    }
+
+    private func allow(_ f: NetworkFeature, _ on: Bool) {
+        if !on, f == .cookShare, share.isRunning {
+            // End the running session first (this needs the connection once more), then lock.
+            Task { await share.end(); store.setNetwork(f, false) }
+            return
+        }
+        store.setNetwork(f, on)
     }
 
     private func point(_ symbol: String, _ title: String, _ text: String) -> some View {

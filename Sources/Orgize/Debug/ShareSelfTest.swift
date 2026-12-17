@@ -12,6 +12,8 @@ enum ShareSelfTest {
         guard let i = args.firstIndex(of: "--share-selftest"), args.count > i + 1 else { return }
         let store = AppStore(sample: true)
         store.updateShare { $0.serverURL = args[i + 1]; $0.displayName = "Orgize-Test" }
+        store.setNetwork(.cookShare, true)
+        store.structureRecipes() // step ↔ ingredient links, like the app does at launch
         let share = CookShareSession(store: store)
         guard let recipe = store.data.recipes.first(where: { !$0.steps.isEmpty }) else { print("no recipe"); exit(1) }
         Task { @MainActor in

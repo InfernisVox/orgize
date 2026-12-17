@@ -66,6 +66,18 @@ public struct SharedIngredient: Codable, Hashable, Sendable {
     public var amount: Double?
     public var unit: String
     public var name: String
+    /// "gewürfelt", "zimmerwarm" … (shown small under the name, like in Orgize).
+    public var note: String?
+}
+
+/// How Orgize shows one step, so the web page can use the same three columns:
+/// number · the ingredients it needs · what to do (as short lines, or the whole text).
+public struct SharedStep: Codable, Hashable, Sendable {
+    /// Indices into `SharedRecipe.ingredients`.
+    public var ings: [Int]
+    public var lines: [String]
+    public var minutes: Int?
+    public var passive: Bool?
 }
 
 public struct SharedRecipe: Codable, Hashable, Sendable {
@@ -74,17 +86,29 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
     public var minutes: Int?
     public var ingredients: [SharedIngredient]
     public var steps: [String]
+    /// Layout per step (same order as `steps`). Optional: older pages only read `steps`.
+    public var stepDetails: [SharedStep]?
 
     /// Only what cooking together needs: no photo, no source link, no notes, no IDs.
-    public init(_ r: Recipe) {
+    /// `bullets`: steps as short lines like Orgize shows them (off = whole text, „Schritte als ganzer Text“).
+    public init(_ r: Recipe, bullets: Bool = true) {
         title = r.title
         servings = max(1, r.servings)
         minutes = r.totalMinutes ?? {
             let sum = (r.prepMinutes ?? 0) + (r.cookMinutes ?? 0)
             return sum > 0 ? sum : nil
         }()
-        ingredients = r.ingredients.map { SharedIngredient(text: $0.text, amount: $0.amount, unit: $0.unit ?? "", name: $0.name) }
+        ingredients = r.ingredients.map {
+            SharedIngredient(text: $0.text, amount: $0.amount, unit: $0.unit ?? "", name: $0.name,
+                             note: $0.note.flatMap { $0.isEmpty ? nil : $0 })
+        }
         steps = r.steps.map(\.text)
+        let index = Dictionary(r.ingredients.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        stepDetails = r.steps.map { s in
+            SharedStep(ings: (s.ingredientIDs ?? []).compactMap { index[$0] },
+                       lines: bullets ? RecipeStructure.keywords(s.text) : [s.text],
+                       minutes: s.minutes, passive: s.passive == true ? true : nil)
+        }
     }
 }
 
@@ -92,20 +116,21 @@ public enum CookEvent: Equatable, Sendable {
     case recipe(SharedRecipe, done: [Bool], by: String)
     case step(index: Int, done: Bool, by: String)
     case servings(Int, by: String)
-    case hello(by: String)
+    /// Someone joined, or (with `was`) changed their name from `was` to `by`.
+    case hello(by: String, was: String? = nil)
     case end
     case unknown
 
     public var by: String {
         switch self {
-        case .recipe(_, _, let by), .step(_, _, let by), .servings(_, let by), .hello(let by): by
+        case .recipe(_, _, let by), .step(_, _, let by), .servings(_, let by), .hello(let by, _): by
         case .end, .unknown: ""
         }
     }
 }
 
 extension CookEvent: Codable {
-    enum CodingKeys: String, CodingKey { case t, recipe, done, i, n, by }
+    enum CodingKeys: String, CodingKey { case t, recipe, done, i, n, by, was }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -119,7 +144,10 @@ extension CookEvent: Codable {
             self = .step(index: try c.decode(Int.self, forKey: .i), done: (try? c.decode(Bool.self, forKey: .done)) ?? false, by: by)
         case "servings":
             self = .servings(try c.decode(Int.self, forKey: .n), by: by)
-        case "hello": self = .hello(by: by)
+        case "hello":
+            let was = String(((try? c.decodeIfPresent(String.self, forKey: .was)) ?? "").prefix(40))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            self = .hello(by: by, was: was.isEmpty || was == by ? nil : was)
         case "end": self = .end
         default: self = .unknown
         }
@@ -134,8 +162,8 @@ extension CookEvent: Codable {
             try c.encode("step", forKey: .t); try c.encode(i, forKey: .i); try c.encode(done, forKey: .done); try c.encode(by, forKey: .by)
         case .servings(let n, let by):
             try c.encode("servings", forKey: .t); try c.encode(n, forKey: .n); try c.encode(by, forKey: .by)
-        case .hello(let by):
-            try c.encode("hello", forKey: .t); try c.encode(by, forKey: .by)
+        case .hello(let by, let was):
+            try c.encode("hello", forKey: .t); try c.encode(by, forKey: .by); try c.encodeIfPresent(was, forKey: .was)
         case .end, .unknown:
             try c.encode("end", forKey: .t)
         }

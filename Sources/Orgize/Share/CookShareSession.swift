@@ -73,6 +73,7 @@ enum ShareHTTP {
     }
 
     static func send(_ r: URLRequest, server: URL) async throws -> (Data, Int) {
+        try NetworkPolicy.check(.cookShare)
         guard ShareSettings.allows(r.url, server: server) else { throw Failure.blocked }
         let (data, response) = try await session.data(for: r)
         guard let http = response as? HTTPURLResponse, ShareSettings.allows(http.url, server: server),
@@ -192,7 +193,7 @@ final class CookShareSession {
         let keyText = CookShareCrypto.newKey()
         do {
             let key = try CookShareCrypto.key(keyText)
-            let blob = try CookShareCrypto.seal(.recipe(SharedRecipe(recipe), done: recipe.steps.map(\.done), by: myName), key: key)
+            let blob = try CookShareCrypto.seal(.recipe(SharedRecipe(recipe, bullets: !UserDefaults.standard.bool(forKey: "recipe.fullText")), done: recipe.steps.map(\.done), by: myName), key: key)
             let pin = CookShareCrypto.newPIN()
             let (_, code) = try await ShareHTTP.send(try ShareHTTP.request(server, "/api/session", method: "POST",
                 json: ["id": id, "blob": blob, "pin": pin, "create": true], secret: ShareHTTP.ownerSecret), server: server)
@@ -236,7 +237,7 @@ final class CookShareSession {
     /// Called when Orgize quits: ends a running session on the server, so the link stops working at once.
     /// Waits at most 2 seconds.
     nonisolated static func endOnQuit(server: URL, id: String) {
-        guard let r = try? ShareHTTP.request(server, "/api/session?id=\(id)", method: "DELETE", secret: ShareHTTP.ownerSecret),
+        guard NetworkPolicy.allows(.cookShare), let r = try? ShareHTTP.request(server, "/api/session?id=\(id)", method: "DELETE", secret: ShareHTTP.ownerSecret),
               ShareSettings.allows(r.url, server: server) else { return }
         let done = DispatchSemaphore(value: 0)
         ShareHTTP.session.dataTask(with: r) { _, _, _ in done.signal() }.resume()
@@ -317,6 +318,8 @@ final class CookShareSession {
                     if self.status == .reconnecting { self.status = .live }
                 } catch is CancellationError {
                     return
+                } catch is NetworkPolicy.Blocked {
+                    self.reset(.ended); return
                 } catch {
                     if Task.isCancelled { return }
                     failures += 1
@@ -329,6 +332,7 @@ final class CookShareSession {
 
     /// Reads one stream window (the server closes it after ~25 s). Returns true when the session is gone.
     private func streamOnce(server: URL) async throws -> Bool {
+        try NetworkPolicy.check(.cookShare)
         let r = try ShareHTTP.request(server, "/api/stream?id=\(id)&from=\(next)", secret: ShareHTTP.ownerSecret)
         let (bytes, response) = try await ShareHTTP.session.bytes(for: r)
         guard let http = response as? HTTPURLResponse, ShareSettings.allows(http.url, server: server) else { throw ShareHTTP.Failure.blocked }
@@ -359,6 +363,13 @@ final class CookShareSession {
         if ownBlobs.remove(blob) != nil { return } // our own event coming back
         guard let key, let event = try? CookShareCrypto.open(blob, key: key) else { return }
         let by = event.by
+        if case .hello(let new, let old?) = event, !new.isEmpty {
+            // A friend changed their name (e.g. rolled a new random one): same person, new name.
+            if let i = people.firstIndex(of: old) {
+                if people.contains(new) { people.remove(at: i) } else { people[i] = new }
+            }
+            for (k, v) in doneBy where v == old { doneBy[k] = new }
+        }
         if !by.isEmpty, !people.contains(by), people.count < 20 { people.append(by) }
         guard let recipeID else { return }
         switch event {

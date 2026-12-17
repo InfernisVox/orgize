@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import Foundation
 import Observation
@@ -5,6 +6,9 @@ import Speech
 
 /// Live German speech-to-text with macOS's own on-device recogniser (SpeechAnalyzer, macOS 26).
 /// Audio never leaves the Mac. The first time, macOS may fetch its German speech model once, like the translation languages.
+///
+/// Privacy: the microphone only runs while Orgize is the active app. Leaving Orgize (other app, hide, minimise),
+/// locking the screen, sleep or a user switch stop the recording at once; what was recognised so far is kept.
 @MainActor @Observable
 final class DictationRecorder {
     enum State: Equatable { case idle, preparing(String), listening, finishing, failed(String) }
@@ -20,20 +24,48 @@ final class DictationRecorder {
     var transcript: String { (finalText + " " + liveText).trimmingCharacters(in: .whitespaces) }
     var isRunning: Bool { state == .listening || state == .finishing || { if case .preparing = state { return true }; return false }() }
 
+    /// Why the last recording was stopped automatically (shown in the sheet), nil otherwise.
+    private(set) var notice: String?
+    /// Text recognised before an automatic stop, for the sheet to keep. Read once with `takeInterruptedText()`.
+    private var interruptedText: String?
+    /// Counts automatic stops, so the sheet notices one (and then takes the text).
+    private(set) var interruptions = 0
+
     private var engine: AVAudioEngine?
     private var analyzer: SpeechAnalyzer?
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var resultsTask: Task<Void, Never>?
+    /// Bumped by every teardown: a start that is still preparing sees it and never opens the microphone.
+    private var generation = 0
+    private var guardTokens: [(NotificationCenter, NSObjectProtocol)] = []
+
+    /// Orgize is the app in front (and not hidden). The microphone may only run then.
+    private var inFront: Bool { NSApp.isActive && !NSApp.isHidden }
+
+    func takeInterruptedText() -> String? {
+        defer { interruptedText = nil }
+        return interruptedText
+    }
 
     func start() async {
         guard !isRunning else { return }
-        finalText = ""; liveText = ""
+        guard inFront else { notice = "Das Mikrofon startet nur, wenn Orgize im Vordergrund ist."; return }
+        generation += 1
+        let my = generation
+        finalText = ""; liveText = ""; notice = nil; interruptedText = nil
         state = .preparing("Mikrofon …")
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
+        installGuards()
+        let granted = await AVCaptureDevice.requestAccess(for: .audio)
+        guard generation == my else { return }
+        guard granted else {
+            removeGuards()
             state = .failed("Orgize darf das Mikrofon nicht nutzen. Erlaube es in den Systemeinstellungen › Datenschutz › Mikrofon.")
             return
         }
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "de-DE")) else {
+        let supported = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "de-DE"))
+        guard generation == my else { return }
+        guard let locale = supported else {
+            removeGuards()
             state = .failed("Diese macOS-Version erkennt kein Deutsch auf dem Gerät.")
             return
         }
@@ -48,6 +80,7 @@ final class DictationRecorder {
                 state = .failed("Kein passendes Audioformat."); return
             }
             try await analyzer.prepareToAnalyze(in: format)
+            guard generation == my else { return }
             let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
             self.analyzer = analyzer; self.input = cont
 
@@ -68,11 +101,62 @@ final class DictationRecorder {
                 } catch {}
             }
             try await analyzer.start(inputSequence: stream)
+            // Something stopped us while preparing (left the app, cancelled): never open the microphone then.
+            guard generation == my, inFront else {
+                if generation == my { await teardown(); state = .idle }
+                return
+            }
             try startEngine(format: format, into: cont)
             state = .listening
         } catch {
+            guard generation == my else { return }
             await teardown()
             state = .failed("Spracherkennung startet nicht: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: Privacy guards
+
+    private func installGuards() {
+        removeGuards()
+        let app = NotificationCenter.default
+        let ws = NSWorkspace.shared.notificationCenter
+        let dnc = DistributedNotificationCenter.default()
+        let events: [(NotificationCenter, Notification.Name, String)] = [
+            (app, NSApplication.didResignActiveNotification, "Orgize nicht mehr im Vordergrund war"),
+            (app, NSApplication.didHideNotification, "Orgize ausgeblendet wurde"),
+            (app, NSWindow.didMiniaturizeNotification, "das Fenster minimiert wurde"),
+            (ws, NSWorkspace.willSleepNotification, "der Mac schlafen geht"),
+            (ws, NSWorkspace.screensDidSleepNotification, "der Bildschirm ausging"),
+            (ws, NSWorkspace.sessionDidResignActiveNotification, "der Benutzer gewechselt wurde"),
+            (dnc, Notification.Name("com.apple.screenIsLocked"), "der Mac gesperrt wurde"),
+        ]
+        for (center, name, reason) in events {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.interrupt(because: reason) }
+            }
+            guardTokens.append((center, token))
+        }
+    }
+
+    private func removeGuards() {
+        for (center, token) in guardTokens { center.removeObserver(token) }
+        guardTokens = []
+    }
+
+    /// Cuts the microphone at once (synchronously), then finishes recognising what was already heard.
+    private func interrupt(because reason: String) {
+        guard isRunning else { removeGuards(); return }
+        let wasListening = state == .listening
+        engine?.stop(); engine?.inputNode.removeTap(onBus: 0); engine = nil
+        level = 0
+        notice = "Aufnahme gestoppt, weil \(reason)."
+        if !wasListening { generation += 1 } // a start still preparing gives up instead of opening the microphone
+        Task {
+            if wasListening { await stop() } else { await teardown(); state = .idle }
+            let kept = transcript
+            if !kept.isEmpty { interruptedText = kept }
+            interruptions += 1
         }
     }
 
@@ -108,8 +192,9 @@ final class DictationRecorder {
 
     /// Stops listening and waits until the last words are recognised.
     func stop() async {
-        guard state == .listening else { await teardown(); if case .preparing = state { state = .idle }; return }
+        guard state == .listening else { generation += 1; await teardown(); if case .preparing = state { state = .idle }; return }
         state = .finishing
+        removeGuards()
         engine?.stop(); engine?.inputNode.removeTap(onBus: 0); engine = nil
         input?.finish(); input = nil
         try? await analyzer?.finalizeAndFinishThroughEndOfInput()
@@ -119,9 +204,10 @@ final class DictationRecorder {
         state = .idle
     }
 
-    func cancel() async { await teardown(); state = .idle }
+    func cancel() async { generation += 1; await teardown(); state = .idle }
 
     private func teardown() async {
+        removeGuards()
         engine?.stop(); engine?.inputNode.removeTap(onBus: 0); engine = nil
         input?.finish(); input = nil
         await analyzer?.cancelAndFinishNow(); analyzer = nil

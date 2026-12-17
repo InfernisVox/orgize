@@ -22,7 +22,10 @@ public enum TypedTaskParser {
     static let nounEndings = ["ung", "heit", "keit", "schaft", "tion", "tät", "ment", "nis", "tum", "ismus", "ei", "chen",
                               "lein", "uni", "arbeit", "projekt", "prüfung", "klausur", "abgabe", "party", "feier", "geburtstag",
                               "termin", "meeting", "reise", "urlaub", "büro", "schule", "kita", "haus", "wohnung", "auto",
-                              "steuer", "bewerbung", "präsentation", "vortrag", "essen", "kuchen", "weihnachten"]
+                              "steuer", "bewerbung", "präsentation", "vortrag", "essen", "kuchen", "weihnachten",
+                              "statistik", "mathe", "mathematik", "physik", "informatik", "technik", "musik", "politik", "chemie",
+                              "biologie", "geschichte", "werkstatt", "stätte", "bank", "post", "apotheke", "firma", "stadt", "amt",
+                              "verein", "kurs", "seminar", "vorlesung", "kunde", "hausarbeit", "thesis", "bachelorarbeit", "masterarbeit"]
 
     static func looksLikePerson(_ w: String, known: [String], projects: [String]) -> Bool {
         let l = w.lowercased()
@@ -150,8 +153,10 @@ public enum TypedTaskParser {
                 let rest = Range(m.range(at: 3), in: text).map { String(text[$0]) } ?? ""
                 // The regex is case-insensitive for the preposition; names must still start upper-case.
                 guard first.first?.isUppercase == true else { continue }
+                // "von der Werkstatt", "für den Verein": with an article only known people and person words count.
+                let article = String(text[whole]).range(of: #"\s(dem|der|den)\s"#, options: [.regularExpression, .caseInsensitive]) != nil
                 // "bei Aldi", "zu Ikea" are places far more often than people: there only known names count.
-                let strict = ["bei", "zu"].contains(prep)
+                let strict = ["bei", "zu"].contains(prep) || article
                 let names = ([first] + rest.components(separatedBy: CharacterSet(charactersIn: ",&"))
                     .flatMap { $0.components(separatedBy: " und ") })
                     .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -213,6 +218,12 @@ public enum TypedTaskParser {
         if due == nil, take(#"\b(?:bis\s+)?übermorgen\b"# + dayPart) != nil { due = Cal.add(days: 2, to: today) }
         if due == nil, take(#"\b(?:bis\s+)?morgen\b"# + dayPart) != nil { due = Cal.add(days: 1, to: today) }
         if due == nil, take(#"\b(?:bis\s+)?(?:heute|gleich|jetzt|sofort)\b"# + dayPart) != nil { due = today }
+        // "nächste Woche Montag", "Montag nächste Woche", "am Mittwoch der nächsten Woche"
+        if due == nil, let g = take(#"\b(?:bis\s+|am\s+)?(?:(?:nächste|kommende)n?\s+woche\s+(?:am\s+)?(\#(wd))|(\#(wd))\s+(?:der\s+)?(?:nächste|kommende)[nr]?\s+woche)\b"#),
+           let name = [g[1], g[2]].first(where: { !$0.isEmpty }),
+           let target = weekdays.first(where: { $0.0 == name.lowercased() })?.1, let mo = weekday("mo", next: false) {
+            due = Cal.add(days: (target - 2 + 7) % 7, to: mo)
+        }
         if due == nil, take(#"\b(?:bis\s+)?(?:ende\s+(?:der\s+)?nächste[nr]?\s+woche)\b"#) != nil {
             due = weekday("fr", next: true)
         }

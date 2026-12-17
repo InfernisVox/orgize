@@ -319,18 +319,9 @@ struct IslandView: View {
         return out.map { (task: $0.0, indent: min($0.1, 2)) }
     }
 
+    /// The typed text goes into the note unchanged in content (no model summary that could drop parts).
     private func convert(_ q: QuickNote) {
-        let title = "Schnellnotiz · \(Date().formatted(.dateTime.day().month(.abbreviated).hour().minute()))"
-        if store.data.useAppleIntelligence && NoteAI.isAvailable {
-            converting = true
-            Task {
-                let body = await NoteAI.bulletize(q.text, title: title)
-                converted = store.convertQuickNote(q.id, body: body)
-                converting = false
-            }
-        } else {
-            converted = store.convertQuickNote(q.id)
-        }
+        converted = store.convertQuickNote(q.id)
     }
 }
 

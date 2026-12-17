@@ -126,3 +126,31 @@ struct ShareAvatarTests {
         #expect(ShareAvatar.emoji(for: "Lena") == ShareAvatar.emoji(for: "lena"))
     }
 }
+
+struct TaskSplitterTests {
+    // Thursday, 17 Dec 2026
+    let now = Cal.shared.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 9))!
+
+    @Test func readsModelLines() {
+        let a = "- Müll rausbringen morgen | -\n2. Hausarbeit abgeben bis Freitag | uni\n• Milch kaufen\n- Milch kaufen | Haushalt"
+        let items = TaskSplitter.parse(a, categories: ["Uni", "Haushalt"])
+        #expect(items.map(\.text) == ["Müll rausbringen morgen", "Hausarbeit abgeben bis Freitag", "Milch kaufen"])
+        #expect(items.map(\.category) == [nil, "Uni", nil])
+    }
+
+    @Test func ruleSplitCutsAtSpokenJoints() {
+        let t = "Also ich muss morgen den Müll rausbringen und dann noch bis Freitag die Hausarbeit abgeben. Ach und Milch kaufen"
+        #expect(TaskSplitter.ruleSplit(t).map(\.text) == ["Morgen den Müll rausbringen", "Bis Freitag die Hausarbeit abgeben", "Milch kaufen"])
+    }
+
+    @Test func dictatedPhrasesParseCleanly() {
+        let a = TypedTaskParser.parse("Hausarbeit für Statistik abgeben bis Freitag", now: now)
+        #expect(a.people.isEmpty && a.title == "Hausarbeit für Statistik abgeben")
+        let b = TypedTaskParser.parse("Rechnung von der Werkstatt bezahlen", now: now)
+        #expect(b.people.isEmpty)
+        let c = TypedTaskParser.parse("Zahnarzt um 10 Uhr nächste Woche Montag", now: now)
+        #expect(c.due == Cal.shared.date(from: DateComponents(year: 2026, month: 12, day: 21)).map(Cal.day))
+        let d = TypedTaskParser.parse("Präsentation vorbereiten Mittwoch nächste Woche mit Anna", now: now)
+        #expect(d.due == Cal.shared.date(from: DateComponents(year: 2026, month: 12, day: 23)).map(Cal.day) && d.people == ["Anna"])
+    }
+}

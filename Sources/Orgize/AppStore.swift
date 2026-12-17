@@ -77,6 +77,8 @@ final class AppStore {
     /// Task whose title field should grab focus (set right after creating a node).
     var editingTitleID: UUID?
     var showQuickAdd = false
+    /// The dictation dialog; the string is what was already typed into quick-add.
+    var voiceTasks: VoiceTasksRequest?
     var section: AppSection = .home
     var openNoteID: UUID?
     /// Project shown in "Projekte"; nil = Übersicht (all projects).
@@ -210,7 +212,24 @@ final class AppStore {
             for j in data.tasks.indices where data.tasks[j].isFocus { data.tasks[j].isFocus = false }
         }
         data.tasks[i] = t
+        if t.status == .done && before.status != .done { completeSubtasks(of: id) }
         changed()
+    }
+
+    /// Finishing a task also ticks off all its subtasks (every level below it).
+    private func completeSubtasks(of id: UUID) {
+        var parents: Set<UUID> = [id]
+        var queue = [id]
+        while let p = queue.popLast() {
+            for j in data.tasks.indices where data.tasks[j].parentID == p && !parents.contains(data.tasks[j].id) {
+                parents.insert(data.tasks[j].id)
+                queue.append(data.tasks[j].id)
+                if data.tasks[j].status != .done {
+                    data.tasks[j].status = .done
+                    data.tasks[j].completedAt = Date()
+                }
+            }
+        }
     }
 
     /// Edit with an undo step (status, priority, dates from pickers ...).
@@ -306,6 +325,33 @@ final class AppStore {
     }
 
     @discardableResult
+    /// New category from the dictation dialog: no page switch, just the project.
+    func addCategory(name: String) -> UUID {
+        if let p = data.projects.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) { return p.id }
+        let used = Set(data.projects.map(\.colorIndex))
+        let color = (0..<Project.palette.count).first { !used.contains($0) } ?? data.projects.count
+        let p = Project(name: name, colorIndex: color)
+        data.projects.append(p)
+        changed(tasks: false)
+        return p.id
+    }
+
+    /// Adds dictated tasks, each read like a quick-add ("Müll rausbringen morgen"), into its category.
+    /// Returns how many were added.
+    @discardableResult
+    func addDictatedTasks(_ items: [(text: String, projectID: UUID?)]) -> Int {
+        checkpoint("Diktierte Aufgaben")
+        let v = data.viewport
+        var added = 0
+        for (i, item) in items.enumerated() {
+            let pos = Point(x: (360 - v.offsetX) / v.zoom + Double(i % 3) * 250, y: (200 - v.offsetY) / v.zoom + Double(i / 3) * 150)
+            guard let id = quickAdd(item.text, at: pos) else { continue }
+            update(id) { $0.projectID = item.projectID }
+            added += 1
+        }
+        return added
+    }
+
     func addProject(name: String = "Neues Projekt") -> UUID {
         checkpoint("Projekt anlegen")
         let used = Set(data.projects.map(\.colorIndex))

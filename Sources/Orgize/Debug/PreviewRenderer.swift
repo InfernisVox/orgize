@@ -97,6 +97,22 @@ enum PreviewRenderer {
                        scheme: scheme, to: dir.appendingPathComponent("recipe-swapped-\(suffix).png"))
                 store.swaps = [:]
             }
+            do {
+                let pid = store.data.projects.first?.id
+                let drafts: [VoiceTasksSheet.Draft] = [
+                    .init(text: "Müll rausbringen morgen"),
+                    .init(text: "Hausarbeit für Statistik abgeben bis Freitag", projectID: pid),
+                    .init(text: "Geschenk für Dominik kaufen vor Weihnachten"),
+                    .init(text: "Wohnung putzen", include: false),
+                ]
+                let req = VoiceTasksRequest(text: "Also ich muss morgen den Müll rausbringen und dann noch bis Freitag die Hausarbeit für Statistik abgeben …")
+                render(VoiceTasksSheet(request: req).environment(store), size: CGSize(width: 580, height: 400),
+                       scheme: scheme, to: dir.appendingPathComponent("voice-speak-\(suffix).png"))
+                render(VoiceTasksSheet(request: req, step: .review, drafts: drafts).environment(store), size: CGSize(width: 580, height: 520),
+                       scheme: scheme, to: dir.appendingPathComponent("voice-review-\(suffix).png"))
+                render(VoiceTasksSheet(request: req, step: .categories, drafts: drafts).environment(store), size: CGSize(width: 580, height: 420),
+                       scheme: scheme, to: dir.appendingPathComponent("voice-categories-\(suffix).png"))
+            }
             store.updateShare { $0.serverURL = "https://orgize-share.vercel.app" }
             render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1200, height: 900),
                    scheme: scheme, to: dir.appendingPathComponent("recipe-detail-ready-\(suffix).png"))

@@ -15,6 +15,8 @@ struct OrgizeApp: App {
     init() {
         PreviewRenderer.runIfRequested()
         LLMSelfTest.runIfRequested()
+        SplitSelfTest.runIfRequested()
+        DictationSelfTest.runIfRequested()
         #if DEBUG
         ShareSelfTest.runIfRequested()
         #endif
@@ -32,7 +34,7 @@ struct OrgizeApp: App {
         AppDelegate.store = store
         AppDelegate.reminders = reminders
         // Metric units and step links for all recipes right at launch, not only when the recipe page opens.
-        if !CommandLine.arguments.contains("--render-previews") && !CommandLine.arguments.contains("--llm-test") {
+        if !CommandLine.arguments.contains("--render-previews") && !CommandLine.arguments.contains("--llm-test") && !CommandLine.arguments.contains("--split-test") && !CommandLine.arguments.contains("--dictation-test") {
             store.structureRecipes()
             store.seedColorNames()
             store.seedPresets()
@@ -76,6 +78,8 @@ struct OrgizeApp: App {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Schnell hinzufügen …") { store.showQuickAdd.toggle() }
                 .keyboardShortcut(.space, modifiers: .option)
+            Button("Aufgaben diktieren …") { store.showQuickAdd = false; store.voiceTasks = VoiceTasksRequest() }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
             Button("Neue Notiz") { store.newNote(); store.section = .notes }
                 .keyboardShortcut("n", modifiers: [.command, .option])
         }

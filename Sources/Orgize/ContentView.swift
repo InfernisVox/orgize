@@ -56,6 +56,9 @@ struct ContentView: View {
         .animation(Theme.snappy, value: showPanel)
         .animation(Theme.snappy, value: hasPanel)
         .animation(.spring(duration: 0.3), value: store.showQuickAdd)
+        .sheet(item: Binding(get: { store.voiceTasks }, set: { store.voiceTasks = $0 })) { req in
+            VoiceTasksSheet(request: req).environment(store)
+        }
         .animation(.spring(duration: 0.3), value: showDetails)
         .animation(.easeOut(duration: 0.18), value: store.section)
         .tint(Theme.accent)
@@ -154,6 +157,9 @@ struct IconRail: View {
             Button { store.showQuickAdd.toggle() } label: { Image(systemName: "plus") }
                 .buttonStyle(IconButtonStyle(tint: Theme.accent, size: 36))
                 .help("Schnell hinzufügen (⌥ Leertaste)")
+            Button { store.voiceTasks = VoiceTasksRequest() } label: { Image(systemName: "mic") }
+                .buttonStyle(IconButtonStyle(tint: Theme.accent, size: 36))
+                .help("Aufgaben diktieren (⇧⌘D)")
             item(.settings)
                 .help("Einstellungen (⌘,)")
                 .padding(.bottom, Theme.m)
@@ -425,6 +431,13 @@ struct QuickAddPanel: View {
                     .focused($focused)
                     .onSubmit(submit)
                     .onKeyPress(.escape) { store.showQuickAdd = false; return .handled }
+                Button {
+                    let t = text
+                    store.showQuickAdd = false
+                    store.voiceTasks = VoiceTasksRequest(text: t)
+                } label: { Image(systemName: "mic.fill").font(.system(size: 14)) }
+                .buttonStyle(.plain).foregroundStyle(Theme.accent)
+                .help("Mehrere Aufgaben diktieren (⇧⌘D)")
                 if let sel = store.selectedTask {
                     Text("unter „\(sel.title.prefix(18))“ mit ⇧↩").font(.ui(12)).foregroundStyle(.secondary)
                 }

@@ -200,23 +200,39 @@ public enum NoteAnalyzer {
         return nil
     }
 
-    /// Turns free text into a titled note with bullet points ("Stichpunkte").
+    /// Turns a quick note into a titled note. Nothing is dropped: lines that already carry a list marker
+    /// (quick-note shortcuts "• ", "☐ ", "☑ ", "▎ ", "→") keep their meaning, plain lines become bullet points
+    /// (split into sentences only at ". " / "; ", so decimals and URLs stay whole).
     public static func bulletize(_ text: String, title: String) -> String {
-        var points: [String] = []
+        var out: [String] = []
         for rawLine in text.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty else { continue }
-            // Split long lines into sentences.
-            let sentences = line.split(whereSeparator: { ".;".contains($0) })
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
-            for s in (sentences.isEmpty ? [line] : sentences) {
-                var p = s
-                for b in ["- ", "• ", "* "] where p.hasPrefix(b) { p = String(p.dropFirst(b.count)) }
+            if line.hasPrefix("☐ ") || line.hasPrefix("☑ ") || line.hasPrefix("- [ ] ") || line.hasPrefix("- [x] ") {
+                out.append(line); continue
+            }
+            if line.hasPrefix("──") { out.append("---"); continue }
+            if line.hasPrefix("▎ ") { out.append("> " + line.dropFirst(2)); continue }
+            var body = line
+            for b in ["- ", "• ", "* "] where body.hasPrefix(b) { body = String(body.dropFirst(b.count)); break }
+            var parts: [String] = []
+            var cur = ""
+            let chars = Array(body)
+            for (i, c) in chars.enumerated() {
+                cur.append(c)
+                if (c == "." || c == ";"), i + 1 < chars.count, chars[i + 1] == " " {
+                    parts.append(cur); cur = ""
+                }
+            }
+            parts.append(cur)
+            for part in parts {
+                var p = part.trimmingCharacters(in: .whitespaces)
+                if p.hasSuffix(";") || p.hasSuffix(".") { p.removeLast() }
+                if p.isEmpty { continue }
                 if let f = p.first { p = f.uppercased() + p.dropFirst() }
-                points.append("- " + p)
+                out.append("- " + p)
             }
         }
-        return ([title, ""] + points).joined(separator: "\n")
+        return ([title, ""] + out).joined(separator: "\n")
     }
 }

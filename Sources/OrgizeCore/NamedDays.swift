@@ -10,6 +10,10 @@ public enum NamedDays {
         ("silvester|jahresende|ende\\s+des\\s+jahres|jahreswechsel", { DateComponents(year: $0, month: 12, day: 31) }),
         ("neujahr", { DateComponents(year: $0, month: 1, day: 1) }),
         ("nikolaus", { DateComponents(year: $0, month: 12, day: 6) }),
+        ("1\\.\\s*advent|erste[nr]?\\s+advent|advent", { advent($0, 1) }),
+        ("2\\.\\s*advent|zweite[nr]?\\s+advent", { advent($0, 2) }),
+        ("3\\.\\s*advent|dritte[nr]?\\s+advent", { advent($0, 3) }),
+        ("4\\.\\s*advent|vierte[nr]?\\s+advent", { advent($0, 4) }),
         ("valentinstag", { DateComponents(year: $0, month: 2, day: 14) }),
         ("halloween", { DateComponents(year: $0, month: 10, day: 31) }),
         ("reformationstag", { DateComponents(year: $0, month: 10, day: 31) }),
@@ -49,6 +53,14 @@ public enum NamedDays {
             if let d = Cal.shared.date(from: entry.1(y)).map(Cal.day), d >= day { return d }
         }
         return nil
+    }
+
+    /// n-th Sunday of Advent: the 4th is the last Sunday before 25 December.
+    static func advent(_ y: Int, _ n: Int) -> DateComponents {
+        let xmas = Cal.shared.date(from: DateComponents(year: y, month: 12, day: 25))!
+        let wd = Cal.shared.component(.weekday, from: xmas) // 1 = Sunday
+        let fourth = Cal.add(days: -(wd == 1 ? 7 : wd - 1), to: xmas)
+        return Cal.shared.dateComponents([.year, .month, .day], from: Cal.add(days: -7 * (4 - n), to: fourth))
     }
 
     /// Easter Sunday (Gauss/Meeus) plus an offset in days.

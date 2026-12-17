@@ -415,11 +415,11 @@ struct QuickAddPanel: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let parsed = QuickAdd.parse(text)
+        let parsed = TypedTaskParser.parse(text, knownPeople: store.data.people.map(\.name), projects: store.data.projects.map(\.name))
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)
-                TextField("Aufgabe … z. B. „UI Design !! 2w @Anna“", text: $text)
+                TextField("Aufgabe … z. B. „Kekse einpacken für Dominik bis Weihnachten“", text: $text)
                     .textFieldStyle(.plain)
                     .font(.ui(17))
                     .focused($focused)
@@ -430,16 +430,22 @@ struct QuickAddPanel: View {
                 }
             }
             HStack(spacing: 6) {
+                let empty = text.trimmingCharacters(in: .whitespaces).isEmpty
+                if !empty && parsed.title != text.trimmingCharacters(in: .whitespaces) {
+                    Badge(text: parsed.title.isEmpty ? "–" : parsed.title, systemImage: "checkmark.circle")
+                }
+                if let w = QuickAddPanel.when(parsed) { Badge(text: w, systemImage: "calendar") }
                 if let p = parsed.priority { PriorityBadge(priority: p) }
-                if let d = parsed.durationDays { Badge(text: "\(d) Tage ab heute", systemImage: "calendar") }
                 if let k = parsed.kind { Badge(text: k.label) }
                 ForEach(parsed.people, id: \.self) { Badge(text: $0, systemImage: "person") }
-                if parsed.priority == nil && parsed.durationDays == nil && parsed.people.isEmpty && parsed.kind == nil {
-                    Text("! hoch · !! dringend · 3t / 2w / 1m Zeitraum · @Name · #meilenstein #termin #review #abgabe")
+                if let pr = parsed.projectName { Badge(text: pr, systemImage: "folder") }
+                ForEach(parsed.notes, id: \.self) { Badge(text: $0, systemImage: "clock") }
+                if empty {
+                    Text("bis Freitag · vor Weihnachten · Ende März · für Anna · ! wichtig · 2w · #meilenstein")
                         .font(.ui(12)).foregroundStyle(.secondary)
                 }
             }
-            .animation(.spring(duration: 0.2), value: parsed)
+            .animation(.spring(duration: 0.2), value: parsed.title + "\(parsed.due as Any)\(parsed.people)")
         }
         .padding(14)
         .frame(width: 560)
@@ -462,6 +468,16 @@ struct QuickAddPanel: View {
     }
 
     private func submit() { submit(asSubtask: false) }
+
+    static func when(_ v: VoiceTask) -> String? {
+        let f = Date.FormatStyle().day().month(.abbreviated).weekday(.abbreviated)
+        switch (v.start, v.due) {
+        case let (s?, d?) where s != d: return "\(s.formatted(f)) – \(d.formatted(f))"
+        case let (_, d?): return "bis \(d.formatted(f))"
+        case let (s?, nil): return "ab \(s.formatted(f))"
+        default: return nil
+        }
+    }
 
     private func submit(asSubtask: Bool) {
         let parent = asSubtask ? store.selection : nil

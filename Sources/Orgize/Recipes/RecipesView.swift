@@ -436,18 +436,27 @@ struct RecipeDetail: View {
                     Text("live").font(.ui(12)).foregroundStyle(Theme.mutedText)
                 }
                 HStack(spacing: 8) {
-                    Text("🧑‍🍳").font(.system(size: 18)).frame(width: 30, height: 30).background(Circle().fill(Theme.muted))
-                    Text(store.data.share.displayName.isEmpty ? "Du" : "\(store.data.share.displayName) (du)").font(.ui(13.5))
+                    Text(ShareAvatar.emoji(for: share.sessionName)).font(.system(size: 18)).frame(width: 30, height: 30)
+                        .background(Circle().fill(Theme.accentSoft))
+                    Text(share.sessionName).font(.ui(13.5))
+                    Text("du").font(.ui(11.5, .medium)).foregroundStyle(Theme.mutedText)
+                        .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Theme.muted))
+                    Spacer(minLength: 4)
+                    let mine = share.doneBy.values.filter { $0 == share.sessionName }.count
+                    if mine > 0 { Text("\(mine) ✓").font(.ui(12)).foregroundStyle(Theme.mutedText).monospacedDigit() }
                 }
-                if share.people.isEmpty {
+                if share.people.allSatisfy({ $0 == share.sessionName }) {
                     Text("Sobald jemand beitritt oder etwas abhakt, erscheint er hier.")
                         .font(.ui(12.5)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(share.people, id: \.self) { name in
+                ForEach(share.people.filter { $0 != share.sessionName }, id: \.self) { name in
                     HStack(spacing: 8) {
                         Text(ShareAvatar.emoji(for: name)).font(.system(size: 18)).frame(width: 30, height: 30)
                             .background(Circle().fill(Theme.muted))
                         Text(name).font(.ui(13.5))
+                        Spacer(minLength: 4)
+                        let n = share.doneBy.values.filter { $0 == name }.count
+                        if n > 0 { Text("\(n) ✓").font(.ui(12)).foregroundStyle(Theme.mutedText).monospacedDigit() }
                     }
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
                 }
@@ -573,7 +582,9 @@ struct RecipeDetail: View {
                         let current = r.steps.firstIndex { !$0.done }
                         ForEach(Array(r.steps.enumerated()), id: \.element.id) { i, step in
                             StepRow(index: i + 1, step: step, current: i == current, recipe: r,
-                                    factor: Double(servings) / Double(max(r.servings, 1))) {
+                                    factor: Double(servings) / Double(max(r.servings, 1)),
+                                    stamp: share.isSharing(r.id) && step.done ? share.doneBy[i] : nil,
+                                    me: share.sessionName) {
                                 withAnimation(Theme.snappy) { store.toggleStep(r.id, step.id) }
                                 if share.isSharing(r.id) { share.sendStep(index: i, done: !step.done) }
                             }
@@ -626,6 +637,9 @@ struct StepRow: View {
     let current: Bool
     var recipe: Recipe? = nil
     var factor: Double = 1
+    /// Cooking together: who ticked this step (shown as a stamp).
+    var stamp: String? = nil
+    var me: String = ""
     let toggle: () -> Void
     @ViewState private var hover = false
     @AppStorage("recipe.fullText") private var fullText = false
@@ -697,6 +711,11 @@ struct StepRow: View {
                             if step.passive == true { Badge(text: "läuft nebenbei", systemImage: "hourglass") }
                         }
                     }
+                    if let stamp {
+                        CookStamp(name: stamp, me: stamp == me)
+                            .padding(.top, 4).padding(.leading, 4)
+                            .transition(.asymmetric(insertion: .scale(scale: 1.8).combined(with: .opacity), removal: .opacity))
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 5)
@@ -716,6 +735,7 @@ struct StepRow: View {
         .animation(Theme.quick, value: hover)
         .animation(Theme.snappy, value: step.done)
         .animation(Theme.snappy, value: current)
+        .animation(.spring(response: 0.28, dampingFraction: 0.55), value: stamp)
     }
 }
 
@@ -907,5 +927,24 @@ struct RecipeFilterBar: View {
         .buttonStyle(OutlineButtonStyle())
         .tint(active ? Theme.accent : nil)
         .fixedSize()
+    }
+}
+
+/// Rubber stamp on a ticked step: animal + name, slightly tilted.
+struct CookStamp: View {
+    let name: String
+    var me = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(ShareAvatar.emoji(for: name)).font(.system(size: 15))
+            Text(me ? "\(name) (du)" : name).font(.ui(12, .bold)).textCase(.uppercase).tracking(0.6).lineLimit(1)
+        }
+        .foregroundStyle(Theme.green)
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.green, style: StrokeStyle(lineWidth: 1.6, dash: [4, 2])))
+        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.cardColor.opacity(0.92)))
+        .rotationEffect(.degrees(-7))
+        .help("Abgehakt von \(name)")
     }
 }

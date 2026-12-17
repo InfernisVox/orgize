@@ -208,10 +208,38 @@ public enum Base64URL {
     }
 }
 
-/// Every participant gets an animal as picture, the same on Mac and phone (derived from the name).
+/// Every participant gets an animal as picture, the same on Mac and phone.
+/// New participants get a random name like "Flinker Fuchs"; its animal is their picture.
+/// Other names fall back to an animal derived from the name. Same tables as orgize-share/public/crypto.js.
 public enum ShareAvatar {
     public static let animals = ["🐸", "🐭", "🦊", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🐵", "🐧", "🐙", "🦉", "🐢", "🦔", "🐰"]
+
+    /// (name, emoji, gender: m/f/n)
+    public static let creatures: [(String, String, Character)] = [
+        ("Fuchs", "🦊", "m"), ("Panda", "🐼", "m"), ("Koala", "🐨", "m"), ("Tiger", "🐯", "m"), ("Löwe", "🦁", "m"),
+        ("Frosch", "🐸", "m"), ("Maus", "🐭", "f"), ("Kuh", "🐮", "f"), ("Schwein", "🐷", "n"), ("Affe", "🐵", "m"),
+        ("Pinguin", "🐧", "m"), ("Oktopus", "🐙", "m"), ("Eule", "🦉", "f"), ("Schildkröte", "🐢", "f"), ("Igel", "🦔", "m"),
+        ("Hase", "🐰", "m"), ("Bär", "🐻", "m"), ("Otter", "🦦", "m"), ("Waschbär", "🦝", "m"), ("Faultier", "🦥", "n"),
+        ("Einhorn", "🦄", "n"), ("Biene", "🐝", "f"), ("Wal", "🐳", "m"), ("Flamingo", "🦩", "m"),
+    ]
+    public static let adjectives = ["Flink", "Mutig", "Fröhlich", "Schlau", "Wild", "Sanft", "Hungrig", "Kühn", "Munter",
+                                    "Gemütlich", "Frech", "Tapfer", "Neugierig", "Flauschig", "Eifrig", "Verschmitzt"]
+
+    /// "Flinker Fuchs", "Hungrige Maus", "Gemütliches Faultier"; avoids names in `taken`.
+    public static func randomName(avoiding taken: [String] = []) -> String {
+        var g = SystemRandomNumberGenerator()
+        for _ in 0..<40 {
+            let (animal, _, gender) = creatures.randomElement(using: &g)!
+            let adj = adjectives.randomElement(using: &g)!
+            let name = adj + (gender == "m" ? "er" : gender == "f" ? "e" : "es") + " " + animal
+            if !taken.contains(name) { return name }
+        }
+        return "Koch \(Int.random(in: 10...99, using: &g))"
+    }
+
     public static func emoji(for name: String) -> String {
+        let last = name.split(separator: " ").last.map { $0.lowercased() } ?? ""
+        if let c = creatures.first(where: { $0.0.lowercased() == last }) { return c.1 }
         var h: UInt32 = 2166136261
         for b in name.lowercased().utf8 { h = (h ^ UInt32(b)) &* 16777619 }
         return animals[Int(h % UInt32(animals.count))]

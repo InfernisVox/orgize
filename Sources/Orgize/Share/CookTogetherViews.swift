@@ -213,8 +213,8 @@ struct CookShareSettings: View {
                             .disabled(checking || ShareSettings.normalizedServer(address) == nil)
                     }
                 }
-                SettingRow(title: "Dein Name beim Abhaken", detail: "Optional. Freunde sehen ihn neben deinen Haken.") {
-                    TextField("z. B. Jens", text: $name).fieldBox().frame(width: 180)
+                SettingRow(title: "Dein Name beim Abhaken", detail: "Freunde sehen ihn als Stempel auf deinen Schritten. Leer = jedes Mal ein zufälliger Tiername.") {
+                    TextField("zufällig, z. B. Flinker Fuchs", text: $name).fieldBox().frame(width: 180)
                         .onSubmit { store.updateShare { $0.displayName = String(name.prefix(40)) } }
                         .onChange(of: name) { _, v in store.updateShare { $0.displayName = String(v.prefix(40)) } }
                 }

@@ -13,6 +13,9 @@ public enum TypedTaskParser {
 
     /// Family words and other people words count as persons; so does a capitalised word that is no project
     /// and does not end like a typical German noun (-ung, -heit, -keit …).
+    static let numberWords: [(String, Int)] = [("einem", 1), ("einen", 1), ("einer", 1), ("eine", 1), ("ein", 1), ("zwei", 2), ("drei", 3),
+        ("vier", 4), ("fünf", 5), ("sechs", 6), ("sieben", 7), ("acht", 8), ("neun", 9), ("zehn", 10), ("zwölf", 12)]
+
     static let personWords: Set<String> = ["mama", "papa", "mutter", "vater", "oma", "opa", "omi", "opi", "tante", "onkel",
         "schwester", "bruder", "chef", "chefin", "kollege", "kollegin", "freund", "freundin", "nachbar", "nachbarin",
         "kunde", "kundin", "team", "eltern", "kinder", "sohn", "tochter", "mann", "frau", "partner", "partnerin"]
@@ -33,6 +36,19 @@ public enum TypedTaskParser {
     public static func parse(_ raw: String, now: Date = Date(), knownPeople: [String] = [], projects: [String] = []) -> VoiceTask {
         var text = " " + raw.trimmingCharacters(in: .whitespacesAndNewlines) + " "
         let today = Cal.day(now)
+        // Number words, so "in zwei Wochen" reads like "in 2 Wochen".
+        for (w, n) in numberWords {
+            text = text.replacingOccurrences(of: #"(?i)(?<=\s)"# + w + #"(?=\s+(tag|tage|tagen|woche|wochen|monat|monate|monaten)\b)"#,
+                                             with: String(n), options: .regularExpression)
+        }
+        // Spoken lead-ins that are not part of the task.
+        text = text.replacingOccurrences(of: #"(?i)^\s*(?:todo|aufgabe|to-do)\s*:\s*"#, with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?i)^\s*(?:erinnere\s+mich\s*(?:daran\s*)?(?:,\s*)?(?:dass\s+ich\s+)?|ich\s+muss\s+(?:noch\s+)?|ich\s+sollte\s+(?:noch\s+)?|muss\s+noch\s+|nicht\s+vergessen\s*:?\s*)"#,
+                                         with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?i)\s+nicht\s+vergessen\s*$"#, with: " ", options: .regularExpression)
+        text = " " + text.trimmingCharacters(in: .whitespaces) + " "
+        // "… Oma zu besuchen" (from "Erinnere mich, …") → "Oma besuchen"
+        text = text.replacingOccurrences(of: #"(?i)\szu\s+(\p{L}+en)\s*$"#, with: " $1 ", options: .regularExpression)
 
         func take(_ pattern: String) -> [String]? {
             guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
@@ -43,11 +59,33 @@ public enum TypedTaskParser {
             return groups
         }
 
+        // "24. Dezember", "3. Jan" → numeric form first
+        let monthAlt = NamedDays.months.map { String($0.prefix(3)) + "[a-zä]*" }.joined(separator: "|")
+        if let g = take(#"\b(?:(am|bis|zum|ab|vor|spätestens)\s+(?:zum\s+|den\s+)?)?(\d{1,2})\.?\s+("# + monthAlt + #")\.?(?:\s+(\d{4}))?\b"#),
+           let mi = NamedDays.months.firstIndex(where: { $0.hasPrefix(String(g[3].lowercased().prefix(3))) }) {
+            text += " \(g[1].isEmpty ? "am" : g[1]) \(g[2]).\(mi + 1).\(g[4]) "
+        }
+        // Kind tags ("#meilenstein") and short durations ("3t", "2w", "1m") from the quick-add field
+        var kind: TaskKind?
+        if let g = take(#"#(meilenstein|ms|milestone|termin|event|review|abgabe|deadline|präsentation|praesentation|pres|phase)\b"#) {
+            kind = QuickAdd.kind(for: g[1].lowercased())
+        }
+        var durationDays: Int?
+        if let g = take(#"(?<=\s)(\d{1,3})([tdwm])(?=\s)"#), let n = Int(g[1]), n > 0 {
+            durationDays = g[2] == "w" ? n * 7 : g[2] == "m" ? n * 30 : n
+        }
+        // Time of day: kept as a note, out of the title ("um 15 Uhr", "15:30", "14.30 Uhr")
+        var notes: [String] = []
+        if let g = take(#"\b(?:um\s+|ab\s+|gegen\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*uhr\b"#) ?? take(#"\b(?:um\s+|ab\s+|gegen\s+)?(\d{1,2}):(\d{2})\b"#),
+           let h = Int(g[1]), h < 24 {
+            notes.append(String(format: "um %02d:%02d Uhr", h, Int(g[2]) ?? 0))
+        }
+
         // Importance
         var priority: Priority?
         if take(#"(?<=\s)!!!(?=\s)"#) != nil || take(#"\b(sehr dringend|dringend|asap|sofort|eilt|p1)\b"#) != nil { priority = .urgent }
         if priority == nil, take(#"(?<=\s)!!?(?=\s)"#) != nil || take(#"\b(sehr wichtig|wichtig|hohe prio(rität)?|prio|p2)\b"#) != nil { priority = .high }
-        if priority == nil, take(#"\b(unwichtig|keine eile|irgendwann|p4)\b"#) != nil { priority = .low }
+        if priority == nil, take(#"\b(unwichtig|keine eile|irgendwann|p4)\b"#) != nil || take(#"(?<=\s)!-(?=\s)"#) != nil { priority = .low }
         // Trailing "!" glued to a word ("anrufen!")
         if priority == nil, text.trimmingCharacters(in: .whitespaces).hasSuffix("!") { priority = .high }
         text = text.replacingOccurrences(of: "!", with: " ")
@@ -88,7 +126,7 @@ public enum TypedTaskParser {
             default:
                 if pre == "im" { start = max(first, today); due = last }
                 else if pre == "ab" { start = first }
-                else { due = first } // "bis März": by the start of March
+                else { due = first < today ? last : first } // "bis März": by the start of March
             }
         }
 
@@ -99,34 +137,45 @@ public enum TypedTaskParser {
             if !people.contains(name) { people.append(name) }
         }
         while let g = take(#"@([\p{L}][\p{L}\d_-]*)"#) { addPerson(g[1]) }
-        if let g = take(#"\bmit\s+(\p{Lu}[\p{L}-]+)(?:\s*(?:,|und|&)\s*(\p{Lu}[\p{L}-]+))*"#) {
-            for n in g[0].replacingOccurrences(of: #"(?i)^\s*mit\s+"#, with: "", options: .regularExpression)
-                .components(separatedBy: CharacterSet(charactersIn: ",&")).flatMap({ $0.components(separatedBy: " und ") }) {
-                let t = n.trimmingCharacters(in: .whitespaces)
-                if !t.isEmpty { addPerson(t) }
-            }
-        }
         // "für Dominik": a capitalised word after "für" is a person when it is known or looks like a name
         // (German nouns are capitalised too, so "für Uni" or "für Steuererklärung" stay in the title).
-        if let re = try? NSRegularExpression(pattern: #"\bfür\s+(\p{Lu}[\p{L}-]+)((?:\s*(?:,|und|&)\s*\p{Lu}[\p{L}-]+)*)(?=[\s.,!?]|$)"#) {
+        // "mit/für/an/von" also take unknown names; "bei/zu" only known people and words like Mama or Chef.
+        if let re = try? NSRegularExpression(pattern: #"\b(mit|für|an|bei|von|zu|zusammen\s+mit)\s+(?:meine[rmn]?\s+|unsere[rmn]?\s+|dem\s+|der\s+|den\s+)?(\p{Lu}[\p{L}-]+)((?:\s*(?:,|und|&)\s*\p{Lu}[\p{L}-]+)*)(?=[\s.,!?]|$)"#, options: .caseInsensitive) {
             // Every "für …"; only the ones that are people leave the title (back to front, so ranges stay valid).
             var found: [[String]] = []
             for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
                 guard let whole = Range(m.range, in: text) else { continue }
-                let first = Range(m.range(at: 1), in: text).map { String(text[$0]) } ?? ""
-                let rest = Range(m.range(at: 2), in: text).map { String(text[$0]) } ?? ""
+                let prep = Range(m.range(at: 1), in: text).map { String(text[$0]).lowercased() } ?? ""
+                let first = Range(m.range(at: 2), in: text).map { String(text[$0]) } ?? ""
+                let rest = Range(m.range(at: 3), in: text).map { String(text[$0]) } ?? ""
+                // The regex is case-insensitive for the preposition; names must still start upper-case.
+                guard first.first?.isUppercase == true else { continue }
+                // "bei Aldi", "zu Ikea" are places far more often than people: there only known names count.
+                let strict = ["bei", "zu"].contains(prep)
                 let names = ([first] + rest.components(separatedBy: CharacterSet(charactersIn: ",&"))
                     .flatMap { $0.components(separatedBy: " und ") })
                     .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                guard names.allSatisfy({ looksLikePerson($0, known: knownPeople, projects: projects) }) else { continue }
+                guard names.allSatisfy({ n in
+                    strict ? (personWords.contains(n.lowercased()) || knownPeople.contains { $0.lowercased() == n.lowercased() || $0.lowercased().hasPrefix(n.lowercased() + " ") })
+                           : looksLikePerson(n, known: knownPeople, projects: projects)
+                }) else { continue }
                 text.replaceSubrange(whole, with: " ")
                 found.insert(names, at: 0)
             }
             found.joined().forEach(addPerson)
         }
+        for w in personWords where !people.contains(where: { $0.lowercased() == w }) {
+            if let r = text.range(of: #"\b"# + w + #"\b"#, options: [.regularExpression, .caseInsensitive]),
+               text[r].first?.isUppercase == true {
+                addPerson(String(text[r]))
+            }
+        }
         for name in knownPeople where !people.contains(name) {
             let first = name.split(separator: " ").first.map(String.init) ?? name
-            if take(#"\b"# + NSRegularExpression.escapedPattern(for: first) + #"\b"#) != nil { people.append(name) }
+            // Named without a preposition ("Dominik anrufen"): the name stays in the title.
+            if text.range(of: #"(?i)\b"# + NSRegularExpression.escapedPattern(for: first) + #"\b"#, options: .regularExpression) != nil {
+                people.append(name)
+            }
         }
 
         // Time frame
@@ -146,20 +195,42 @@ public enum TypedTaskParser {
             return Cal.add(days: diff + (next ? 7 : 0), to: today)
         }
         let wd = weekdays.map(\.0).joined(separator: "|")
-        if due == nil, let g = take(#"\b(?:vom\s+|von\s+|ab\s+)?(\d{1,2})\.(\d{1,2})\.(\d{2,4})?\s*(?:-|–|bis)\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})?"#) {
+        if due == nil, let g = take(#"\b(?:vom\s+|von\s+|ab\s+)?(\d{1,2})\.(\d{1,2})\.?(\d{2,4})?\s*(?:-|–|bis)\s*(\d{1,2})\.(\d{1,2})\.?(\d{2,4})?"#) {
             start = date(g[1], g[2], g[3]); due = date(g[4], g[5], g[6])
-        } else if due == nil, let g = take(#"\b(?:bis|zum|am|ab|spätestens)?\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})?"#) {
+        } else if due == nil, let g = take(#"\b(?:bis|zum|am|ab|spätestens|vor(?:\s+dem)?)?\s*(?:zum\s+|den\s+)?(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4})?)?(?!\d)"#) {
             let d = date(g[1], g[2], g[3])
-            if g[0].lowercased().contains("ab") { start = d } else { due = d }
+            let lead = g[0].lowercased().trimmingCharacters(in: .whitespaces)
+            if lead.hasPrefix("ab") { start = d } else if lead.hasPrefix("vor") { due = d.map { Cal.add(days: -1, to: $0) } } else { due = d }
         }
-        if due == nil, take(#"\b(?:bis\s+)?übermorgen\b"#) != nil { due = Cal.add(days: 2, to: today) }
-        if due == nil, take(#"\b(?:bis\s+)?morgen\b"#) != nil { due = Cal.add(days: 1, to: today) }
-        if due == nil, take(#"\b(?:bis\s+)?heute(?:\s+abend)?\b"#) != nil { due = today }
+        if due == nil, let g = take(#"\b(?:bis\s+(?:zum\s+)?|zum\s+|am\s+)(\d{1,2})\.(?=\s)"#), let d = Int(g[1]), (1...31).contains(d) {
+            var c = Cal.shared.dateComponents([.year, .month], from: today); c.day = d
+            if var dt = Cal.shared.date(from: c).map(Cal.day) {
+                if dt < today { dt = Cal.shared.date(byAdding: .month, value: 1, to: dt).map(Cal.day) ?? dt }
+                due = dt
+            }
+        }
+        let dayPart = #"(?:\s+(?:früh|morgen|vormittag|mittag|nachmittag|abend|nacht))?"#
+        if due == nil, take(#"\b(?:bis\s+)?übermorgen\b"# + dayPart) != nil { due = Cal.add(days: 2, to: today) }
+        if due == nil, take(#"\b(?:bis\s+)?morgen\b"# + dayPart) != nil { due = Cal.add(days: 1, to: today) }
+        if due == nil, take(#"\b(?:bis\s+)?(?:heute|gleich|jetzt|sofort)\b"# + dayPart) != nil { due = today }
+        if due == nil, take(#"\b(?:bis\s+)?(?:ende\s+(?:der\s+)?nächste[nr]?\s+woche)\b"#) != nil {
+            due = weekday("fr", next: true)
+        }
+        if due == nil, take(#"\b(?:anfang\s+(?:der\s+)?nächste[nr]?\s+woche)\b"#) != nil {
+            due = weekday("mo", next: false).map { Cal.add(days: 1, to: $0) }
+        }
+        if due == nil, take(#"\b(?:bis\s+)?übernächste\s+woche\b"#) != nil {
+            start = weekday("mo", next: true); due = start.map { Cal.add(days: 4, to: $0) }
+        }
         if due == nil, let g = take(#"\bin\s+(\d{1,2})\s+(tagen|tag|wochen|woche|monaten|monat)\b"#), let n = Int(g[1]) {
-            due = g[2].hasPrefix("monat") ? Cal.shared.date(byAdding: .month, value: n, to: today).map(Cal.day)
-                : Cal.add(days: g[2].hasPrefix("woche") ? n * 7 : n, to: today)
+            let unit = g[2].lowercased() // "Wochen" is capitalised in German
+            due = unit.hasPrefix("monat") ? Cal.shared.date(byAdding: .month, value: n, to: today).map(Cal.day)
+                : Cal.add(days: unit.hasPrefix("woche") ? n * 7 : n, to: today)
         }
-        if due == nil, take(#"\b(?:bis\s+)?(?:ende\s+(?:der|dieser)\s+woche|diese\s+woche|wochenende)\b"#) != nil {
+        if due == nil, take(#"\b(?:am\s+|übers?\s+|bis\s+(?:zum\s+)?)?(?:dieses\s+|nächste[ns]?\s+)?wochenende\b"#) != nil {
+            due = weekday("sa", next: false).map { Cal.shared.component(.weekday, from: today) == 7 ? today : $0 }
+        }
+        if due == nil, take(#"\b(?:bis\s+)?(?:ende\s+(?:der|dieser)\s+woche|diese\s+woche)\b"#) != nil {
             due = weekday("fr", next: false).map { Cal.shared.component(.weekday, from: today) == 6 ? today : $0 }
         }
         if due == nil, take(#"\b(?:bis\s+)?(?:nächste|kommende)n?\s+woche\b"#) != nil {
@@ -179,21 +250,32 @@ public enum TypedTaskParser {
         }
         // Weekdays. Two-letter forms ("do", "so") only with "bis/am" or as the last word, since they are ordinary words too.
         let longDays = weekdays.map(\.0).filter { $0.count > 2 }.joined(separator: "|")
-        if due == nil, let g = take(#"\b(?:bis|am|zum|spätestens)?\s*(?:nächsten\s+|kommenden\s+)?("# + longDays + #")\b"#)
+        if due == nil, let g = take(#"\b(?:bis|am|zum|spätestens|diesen|diese[nm]?)?\s*(?:nächsten\s+|kommenden\s+)?("# + longDays + #")\b"#)
             ?? take(#"\b(?:bis|am|zum|spätestens)\s+("# + wd + #")\.?(?=\s)"#)
             ?? take(#"\s("# + wd + #")\.?\s*$"#) {
             due = weekday(g[1], next: false)
         }
+        if due == nil, start == nil, let n = durationDays { start = today; due = Cal.add(days: n - 1, to: today) }
         if let s = start, let d = due, s > d { start = d }
 
         // Title: what is left.
         var title = text.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-–"))
-        for end in [" bis", " am", " und", " mit", " für", " zum"] where title.lowercased().hasSuffix(end) {
-            title = String(title.dropLast(end.count)).trimmingCharacters(in: .whitespaces)
+        // Leftover little words at the ends ("Kekse einpacken bis" → "Kekse einpacken").
+        let dangling = [" bis", " am", " und", " mit", " für", " zum", " zur", " an", " vor", " ab", " um", " noch", " spätestens", " bitte"]
+        var changedTitle = true
+        while changedTitle {
+            changedTitle = false
+            for end in dangling where title.lowercased().hasSuffix(end) {
+                title = String(title.dropLast(end.count)).trimmingCharacters(in: .whitespaces); changedTitle = true
+            }
         }
+        title = title.replacingOccurrences(of: #"\s+([,.])"#, with: "$1", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-–."))
         if let f = title.first { title = f.uppercased() + title.dropFirst() }
         if title.isEmpty { title = "Neue Aufgabe" }
-        return VoiceTask(title: title, start: start, due: due, priority: priority, people: people, projectName: project)
+        var v = VoiceTask(title: title, notes: notes, start: start, due: due, priority: priority, people: people, projectName: project)
+        v.kind = kind
+        return v
     }
 }

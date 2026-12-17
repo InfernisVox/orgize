@@ -605,18 +605,21 @@ final class AppStore {
 
     @discardableResult
     func quickAdd(_ text: String, at position: Point, parent: UUID? = nil) -> UUID? {
-        let r = QuickAdd.parse(text)
-        guard !r.title.isEmpty else { return nil }
-        let id = addTask(title: r.title, at: position, parent: parent, kind: r.kind ?? .task,
+        // Same reading as Spotlight and the shortcut: holidays, "für Dominik", "bis Freitag", "!!", "2w", "#meilenstein".
+        let v = TypedTaskParser.parse(text, knownPeople: data.people.map(\.name), projects: data.projects.map(\.name))
+        guard !v.title.isEmpty else { return nil }
+        let id = addTask(title: v.title, at: position, parent: parent, kind: v.kind ?? .task,
                          select: true, editTitle: false)
-        let people = r.people.map { person(named: $0).id }
+        let people = v.people.map { person(named: $0).id }
+        let projectID = v.projectName.flatMap { n in data.projects.first { $0.name.caseInsensitiveCompare(n) == .orderedSame }?.id }
         update(id) { t in
-            if let p = r.priority { t.priority = p }
-            if let d = r.durationDays {
-                let s = Cal.day(Date())
-                t.start = s
-                t.end = Cal.add(days: d - 1, to: s)
+            if let p = v.priority { t.priority = p }
+            if v.start != nil || v.due != nil {
+                t.start = v.start ?? v.due.map { min(Cal.day(Date()), $0) }
+                t.end = v.due ?? v.start
             }
+            if !v.notes.isEmpty { t.notes = v.notes.map { "– " + $0 }.joined(separator: "\n") }
+            if let projectID, parent == nil { t.projectID = projectID }
             t.people = Array(Set(t.people + people))
         }
         return id

@@ -72,3 +72,57 @@ struct TypedTaskHolidayTests {
         #expect(u.people.isEmpty && u.start == day(2027, 1, 1) && u.due == day(2027, 1, 31))
     }
 }
+
+struct TypedTaskSpokenTests {
+    let now = Cal.shared.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 10))!
+    private func day(_ y: Int, _ m: Int, _ d: Int) -> Date { Cal.day(Cal.shared.date(from: DateComponents(year: y, month: m, day: d))!) }
+    private func p(_ s: String) -> VoiceTask { TypedTaskParser.parse(s, now: now, knownPeople: ["Dominik"]) }
+
+    @Test func holidayInTheMiddle() {
+        let v = p("Kekse vor Weihnachten einpacken")
+        #expect(v.title == "Kekse einpacken" && v.due == day(2026, 12, 23))
+    }
+
+    @Test func leadInsAndNamesThatStay() {
+        let a = p("Ich muss noch Dominik anrufen morgen früh")
+        #expect(a.title == "Dominik anrufen" && a.people == ["Dominik"] && a.due == day(2026, 12, 17))
+        let b = p("Erinnere mich daran, Oma am 24. Dezember zu besuchen")
+        #expect(b.title == "Oma besuchen" && b.people == ["Oma"] && b.due == day(2026, 12, 24))
+        let c = p("todo: Bericht schreiben bis Freitag wichtig")
+        #expect(c.title == "Bericht schreiben" && c.priority == .high && c.due == day(2026, 12, 18))
+    }
+
+    @Test func spokenNumbersMonthsAndWeekends() {
+        #expect(p("In zwei Wochen Steuer abgeben").due == day(2026, 12, 30))
+        #expect(p("Fahrrad reparieren am Wochenende").due == day(2026, 12, 19))
+        #expect(p("Abgabe vor dem 10.1.").due == day(2027, 1, 9))
+        #expect(p("Bewerbung abschicken bis 5. Januar 2027").due == day(2027, 1, 5))
+        #expect(p("Präsentation vorbereiten bis 8.1").due == day(2027, 1, 8))
+        #expect(p("Plätzchen backen am 3. Advent").due == day(2027, 12, 12))
+    }
+
+    @Test func timesKindsAndPlaces() {
+        let t = p("Termin beim Arzt machen um 15 Uhr übermorgen")
+        #expect(t.title == "Termin beim Arzt machen" && t.notes == ["um 15:00 Uhr"] && t.due == day(2026, 12, 18))
+        let q = p("UI Design !! 2w @Anna #meilenstein")
+        #expect(q.title == "UI Design" && q.kind == .milestone && q.priority == .high && q.due == day(2026, 12, 29))
+        #expect(p("Bei Aldi einkaufen heute").people.isEmpty)
+        let l = p("Rückmeldung an Lisa geben bis Montag")
+        #expect(l.people == ["Lisa"] && l.title == "Rückmeldung geben")
+    }
+}
+
+struct ShareAvatarTests {
+    @Test func randomNamesCarryTheirAnimal() {
+        for _ in 0..<50 {
+            let n = ShareAvatar.randomName()
+            let animal = String(n.split(separator: " ").last ?? "")
+            let e = ShareAvatar.creatures.first { $0.0 == animal }?.1
+            #expect(e != nil && ShareAvatar.emoji(for: n) == e)
+        }
+        #expect(ShareAvatar.emoji(for: "Gemütliches Faultier") == "🦥")
+        #expect(ShareAvatar.emoji(for: "Hungrige Maus") == "🐭")
+        // Plain names keep the hash animal (must match the web page).
+        #expect(ShareAvatar.emoji(for: "Lena") == ShareAvatar.emoji(for: "lena"))
+    }
+}

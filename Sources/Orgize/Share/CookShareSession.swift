@@ -155,6 +155,10 @@ final class CookShareSession {
     private(set) var recipeID: UUID?
     private(set) var link: URL?
     private(set) var people: [String] = []
+    /// Who ticked which step in this session (step index → name), for the stamp on the step.
+    private(set) var doneBy: [Int: String] = [:]
+    /// Name used in this session: the one from the settings, or a random "Flinker Fuchs".
+    private(set) var sessionName = ""
     private(set) var startedAt: Date?
     /// The 6-digit password friends need to join, and until when it works.
     private(set) var pin: String?
@@ -181,7 +185,9 @@ final class CookShareSession {
         if isRunning { await end() }
         guard let server = store.data.share.server else { status = .failed(ShareHTTP.Failure.notConfigured.localizedDescription); return }
         status = .starting
-        recipeID = recipe.id; people = []; next = 0; ownBlobs = []; remoteServings = nil
+        recipeID = recipe.id; people = []; doneBy = [:]; next = 0; ownBlobs = []; remoteServings = nil
+        let own = store.data.share.displayName.trimmingCharacters(in: .whitespaces)
+        sessionName = own.isEmpty ? ShareAvatar.randomName() : own
         let id = CookShareCrypto.newSessionID()
         let keyText = CookShareCrypto.newKey()
         do {
@@ -249,7 +255,10 @@ final class CookShareSession {
         NSPasteboard.general.setString(link.absoluteString, forType: .string)
     }
 
-    func sendStep(index: Int, done: Bool) { send(.step(index: index, done: done, by: myName)) }
+    func sendStep(index: Int, done: Bool) {
+        doneBy[index] = done ? myName : nil
+        send(.step(index: index, done: done, by: myName))
+    }
     func sendServings(_ n: Int) {
         guard n != remoteServings else { return } // don't echo a friend's change back
         send(.servings(n, by: myName))
@@ -268,19 +277,20 @@ final class CookShareSession {
     func dismiss() { if !isRunning { reset(.idle) } }
 
     /// Previews only (--render-previews): show a state without any network.
-    func previewSet(_ status: Status, recipeID: UUID?, people: [String] = []) {
-        self.status = status; self.recipeID = recipeID; self.people = people
+    func previewSet(_ status: Status, recipeID: UUID?, people: [String] = [], doneBy: [Int: String] = [:]) {
+        self.status = status; self.recipeID = recipeID; self.people = people; self.doneBy = doneBy
+        sessionName = "Gemütlicher Panda"
         pin = status == .live ? "482913" : nil
         pinExpires = status == .live ? Date().addingTimeInterval(27 * 60 + 20) : nil
     }
 
     // MARK: - private
 
-    private var myName: String { store.data.share.displayName.trimmingCharacters(in: .whitespaces) }
+    private var myName: String { sessionName }
 
     private func reset(_ s: Status) {
         status = s; key = nil; id = ""; server = nil; link = nil; recipeID = nil; startedAt = nil; pin = nil; pinExpires = nil
-        ownBlobs = []; people = []
+        ownBlobs = []; people = []; doneBy = [:]
     }
 
     private func send(_ event: CookEvent) {
@@ -352,8 +362,9 @@ final class CookShareSession {
         if !by.isEmpty, !people.contains(by), people.count < 20 { people.append(by) }
         guard let recipeID else { return }
         switch event {
-        case .step(let i, let done, _):
+        case .step(let i, let done, let by):
             store.setStep(recipeID, index: i, done: done)
+            doneBy[i] = done && !by.isEmpty ? by : nil
         case .servings(let n, _) where (1...99).contains(n):
             remoteServings = n
             servingsVersion += 1

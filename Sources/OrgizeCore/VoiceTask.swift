@@ -11,6 +11,8 @@ public struct VoiceTask: Codable, Hashable, Sendable {
     public var people: [String]
     public var projectName: String?
     public var subtasks: [String]
+    /// Meilenstein, Termin … ("#meilenstein"); nil = normal task.
+    public var kind: TaskKind? = nil
 
     public init(title: String, notes: [String] = [], start: Date? = nil, due: Date? = nil, priority: Priority? = nil,
                 people: [String] = [], projectName: String? = nil, subtasks: [String] = []) {
@@ -40,6 +42,10 @@ public enum VoiceTaskParser {
         let text = clean(raw)
         let lower = text.lowercased()
         let sentences = splitSentences(text)
+        // One short sentence ("Kekse vor Weihnachten einpacken"): the typed-task parser reads it best.
+        if sentences.count <= 1 && text.count <= 160 {
+            return TypedTaskParser.parse(text, now: now, knownPeople: knownPeople, projects: projects)
+        }
 
         // Dates / priority / people from the whole utterance.
         var due: Date?, start: Date?
@@ -98,8 +104,12 @@ public enum VoiceTaskParser {
             if let f = n.first { n = f.uppercased() + n.dropFirst() }
             if !notes.contains(n) { notes.append(n) }
         }
-        return VoiceTask(title: title, notes: Array(notes.prefix(6)), start: start, due: due, priority: priority,
-                         people: people, projectName: project, subtasks: Array(subtasks.prefix(8)))
+        // Longer dictation: what the sentence rules missed (holidays, months, "für Dominik") comes from the typed parser.
+        let typed = TypedTaskParser.parse(text, now: now, knownPeople: knownPeople, projects: projects)
+        if due == nil && start == nil { due = typed.due; start = typed.start }
+        for p in typed.people where !people.contains(p) { people.append(p) }
+        return VoiceTask(title: title, notes: Array(notes.prefix(6)), start: start, due: due, priority: priority ?? typed.priority,
+                         people: people, projectName: project ?? typed.projectName, subtasks: Array(subtasks.prefix(8)))
     }
 
     // MARK: Helpers
@@ -191,7 +201,7 @@ public extension AppData {
             }
         }
         let order = (tasks.map(\.sortIndex).max() ?? 0) + 1
-        var t = TaskItem(title: v.title, notes: v.notes.map { "– " + $0 }.joined(separator: "\n"),
+        var t = TaskItem(title: v.title, notes: v.notes.map { "– " + $0 }.joined(separator: "\n"), kind: v.kind ?? .task,
                          priority: v.priority ?? .normal, position: BoardLayout.snap(position),
                          start: v.start ?? v.due.map { min(Cal.day(Date()), $0) }, end: v.due ?? v.start,
                          people: personIDs)

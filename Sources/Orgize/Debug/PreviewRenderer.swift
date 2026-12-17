@@ -91,10 +91,13 @@ enum PreviewRenderer {
             store.updateShare { $0.serverURL = "https://orgize-share.vercel.app" }
             render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1200, height: 900),
                    scheme: scheme, to: dir.appendingPathComponent("recipe-detail-ready-\(suffix).png"))
-            share.previewSet(.live, recipeID: store.openRecipeID, people: ["Lena", "Mia"])
+            if let id = store.openRecipeID { store.setStep(id, index: 0, done: true); store.setStep(id, index: 1, done: true) }
+            share.previewSet(.live, recipeID: store.openRecipeID, people: ["Hungrige Maus", "Lena"],
+                             doneBy: [0: "Hungrige Maus", 1: "Gemütlicher Panda"])
             render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1200, height: 900),
                    scheme: scheme, to: dir.appendingPathComponent("recipe-detail-live-\(suffix).png"))
             share.previewSet(.idle, recipeID: nil)
+            if let id = store.openRecipeID { store.setStep(id, index: 0, done: false); store.setStep(id, index: 1, done: false) }
             store.updateShare { $0.serverURL = "" }
             store.openRecipeID = nil
             render(BoardPreview().environment(store).environment(share).environment(sync), size: CGSize(width: 1300, height: 640),

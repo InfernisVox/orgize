@@ -14,6 +14,8 @@ final class IslandModel {
     var notchSize = CGSize(width: 200, height: 32)
     /// Transparent space around the island inside its window, for the shadow.
     static let shadowMargin: CGFloat = 30
+    /// How far beside the physical notch the closed island still reacts to the pointer.
+    static let hotRim: CGFloat = 6
     var shadowTop: CGFloat = 0
     var hasNotch = false
     /// Sits exactly over a physical notch (then the middle of the collapsed island stays empty).
@@ -178,7 +180,17 @@ final class IslandController {
         model.shadowTop = top
         let frame = NSRect(x: anchor.x - size.width / 2 - m, y: anchor.y - size.height - m,
                            width: size.width + 2 * m, height: size.height + m + top).integral
-        host?.hotInsets = NSEdgeInsets(top: top, left: m, bottom: m, right: m)
+        // Hover area: open, the whole island; closed, only the middle (the notch plus a narrow rim, or the centre
+        // of the pill), so passing the menu bar beside the notch or the wings does not open the island.
+        var side: CGFloat = 0
+        var bottom: CGFloat = 0
+        if !large {
+            let hot = model.atNotch ? model.notchSize.width + 2 * IslandModel.hotRim
+                                    : max(80, size.width - 2 * CGFloat(s.wingWidth))
+            side = max(0, (size.width - hot) / 2)
+            bottom = floating ? 0 : min(4, size.height / 4)
+        }
+        host?.hotInsets = NSEdgeInsets(top: top, left: m + side, bottom: m + bottom, right: m + side)
         guard panel.frame != frame else { return }
         // Window resizes are never animated: the island stays pinned at its anchor, only its shape moves.
         NSAnimationContext.runAnimationGroup { ctx in

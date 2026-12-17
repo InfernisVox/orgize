@@ -33,8 +33,11 @@ struct IslandView: View {
             .overlay(alignment: .top) {
                 ZStack(alignment: .top) {
                     if expanded {
+                        // Fixed box below the notch band, aligned to its top: content taller than the box is
+                        // cut off at the bottom instead of being centred, which pushed it up into the notch.
                         expandedContent(s)
-                            .frame(width: big.width - 36, height: big.height - model.topInset - 14)
+                            .frame(width: big.width - 36, height: max(0, big.height - model.topInset - 14), alignment: .top)
+                            .clipped()
                             .padding(.top, model.topInset + 2)
                             .transition(.asymmetric(
                                 insertion: .opacity.combined(with: .offset(y: -14))
@@ -208,10 +211,11 @@ struct IslandView: View {
             let notesWidth = min(250, model.expandedSize.width * 0.38)
             if s.showNotes && s.notesFirst { notesColumn.frame(maxWidth: s.showTasks ? notesWidth : .infinity) }
             if s.showTasks && s.showNotes && s.notesFirst { divider }
-            if s.showTasks { tasksColumn(limit: s.taskCount).frame(maxWidth: .infinity) }
+            if s.showTasks { tasksColumn.frame(maxWidth: .infinity) }
             if s.showTasks && s.showNotes && !s.notesFirst { divider }
             if s.showNotes && !s.notesFirst { notesColumn.frame(maxWidth: s.showTasks ? notesWidth : .infinity) }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white)
     }
 
@@ -228,9 +232,12 @@ struct IslandView: View {
 
     private var divider: some View { Rectangle().fill(.white.opacity(0.1)).frame(width: 1) }
 
-    private func tasksColumn(limit: Int) -> some View {
+    /// How many upcoming tasks the list holds; it scrolls.
+    static let taskListLimit = 40
+
+    private var tasksColumn: some View {
         let planner = store.planner
-        let tasks = IslandView.treeOrder(planner.upcoming(limit: limit), planner)
+        let tasks = IslandView.treeOrder(planner.upcoming(limit: IslandView.taskListLimit), planner)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Als Nächstes").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
@@ -243,11 +250,20 @@ struct IslandView: View {
             if tasks.isEmpty {
                 Text("Nichts geplant 🎉").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)).padding(.top, 8)
             }
-            ForEach(tasks, id: \.task.id) { item in
-                IslandTaskRow(task: item.task, planner: planner, indent: item.indent) { onOpen(.task(item.task.id)) }
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    let listed = Set(tasks.map(\.task.id))
+                    ForEach(tasks, id: \.task.id) { item in
+                        IslandTaskRow(task: item.task, planner: planner, indent: item.indent,
+                                      showParent: !(item.task.parentID.map(listed.contains) ?? true)) { onOpen(.task(item.task.id)) }
+                    }
+                }
+                .padding(.bottom, 4)
             }
-            Spacer(minLength: 0)
+            .scrollIndicators(.automatic)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     /// One note pad. The four notes sit as small filled symbols inside the pad, at its left edge, and only show
@@ -330,6 +346,8 @@ struct IslandTaskRow: View {
     let task: TaskItem
     let planner: Planner
     var indent: Int = 0
+    /// The parent is not in the list: name it under the title.
+    var showParent = false
     let open: () -> Void
     @ViewState private var hover = false
     @ViewState private var checking = false
@@ -360,8 +378,7 @@ struct IslandTaskRow: View {
                             .font(.system(size: sub ? 12 : 12.5, weight: sub ? .regular : .medium)).lineLimit(1)
                             .strikethrough(checking, color: .white.opacity(0.5))
                             .foregroundStyle(.white.opacity(checking ? 0.5 : (sub ? 0.85 : 1)))
-                        if sub, indent == 1, let p = task.parentID.flatMap({ planner.byID[$0] }),
-                           !store.planner.upcoming(limit: 6).contains(where: { $0.id == p.id }) {
+                        if sub, showParent, let p = task.parentID.flatMap({ planner.byID[$0] }) {
                             Text(p.title).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
                         }
                     }

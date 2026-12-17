@@ -51,12 +51,8 @@ struct IslandSettingsCards: View {
             SettingsCard(title: "Inhalt") {
                 SettingRow(title: "Linker Flügel", detail: "Zu sehen, solange die Island geschlossen ist.") { wingPicker(bind(\.leftWing)) }
                 SettingRow(title: "Rechter Flügel") { wingPicker(bind(\.rightWing)) }
-                SettingRow(title: "Nächste Aufgaben", detail: "Zum Abhaken und Öffnen.") {
+                SettingRow(title: "Nächste Aufgaben", detail: "Zum Abhaken und Öffnen. Die Liste lässt sich scrollen.") {
                     HStack(spacing: Theme.m) {
-                        if s.showTasks {
-                            Stepper("\(s.taskCount) Stück", value: bind(\.taskCount), in: IslandSettings.taskCountRange)
-                                .font(.ui(13)).fixedSize()
-                        }
                         Toggle("", isOn: bind(\.showTasks)).toggleStyle(ShadSwitch()).labelsHidden()
                             .disabled(s.showTasks && !s.showNotes)
                     }

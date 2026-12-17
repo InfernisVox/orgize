@@ -232,15 +232,24 @@ struct IslandView: View {
 
     private var divider: some View { Rectangle().fill(.white.opacity(0.1)).frame(width: 1) }
 
-    /// How many upcoming tasks the list holds; it scrolls.
-    static let taskListLimit = 40
+    /// The list shows the next five days (today and the four after it), plus anything overdue; it scrolls.
+    static let taskDays = 5
+
+    static func nextDays(_ tasks: [TaskItem], now: Date = Date()) -> [TaskItem] {
+        let today = Cal.day(now)
+        guard let end = Calendar.current.date(byAdding: .day, value: taskDays, to: today) else { return tasks }
+        return tasks.filter { t in
+            guard let i = t.interval else { return false }
+            return max(i.start, today) < end
+        }
+    }
 
     private var tasksColumn: some View {
         let planner = store.planner
-        let tasks = IslandView.treeOrder(planner.upcoming(limit: IslandView.taskListLimit), planner)
+        let tasks = IslandView.treeOrder(IslandView.nextDays(planner.upcoming(limit: 200)), planner)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Als Nächstes").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                Text("Nächste 5 Tage").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
                 Spacer()
                 Button { onOpen(.home) } label: {
                     Label("Orgize öffnen", systemImage: "arrow.up.forward.app").font(.system(size: 10.5))
@@ -248,7 +257,7 @@ struct IslandView: View {
                 .buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
             }
             if tasks.isEmpty {
-                Text("Nichts geplant 🎉").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)).padding(.top, 8)
+                Text("In den nächsten 5 Tagen nichts geplant 🎉").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)).padding(.top, 8)
             }
             ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 4) {

@@ -51,7 +51,7 @@ struct IslandSettingsCards: View {
             SettingsCard(title: "Inhalt") {
                 SettingRow(title: "Linker Flügel", detail: "Zu sehen, solange die Island geschlossen ist.") { wingPicker(bind(\.leftWing)) }
                 SettingRow(title: "Rechter Flügel") { wingPicker(bind(\.rightWing)) }
-                SettingRow(title: "Nächste Aufgaben", detail: "Zum Abhaken und Öffnen. Die Liste lässt sich scrollen.") {
+                SettingRow(title: "Nächste Aufgaben", detail: "Alles für die nächsten 5 Tage (und Überfälliges), zum Abhaken und Öffnen. Die Liste lässt sich scrollen.") {
                     HStack(spacing: Theme.m) {
                         Toggle("", isOn: bind(\.showTasks)).toggleStyle(ShadSwitch()).labelsHidden()
                             .disabled(s.showTasks && !s.showNotes)

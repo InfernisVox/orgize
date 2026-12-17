@@ -14,8 +14,6 @@ final class IslandModel {
     var notchSize = CGSize(width: 200, height: 32)
     /// Transparent space around the island inside its window, for the shadow.
     static let shadowMargin: CGFloat = 30
-    /// How far beside the physical notch the closed island still reacts to the pointer.
-    static let hotRim: CGFloat = 6
     var shadowTop: CGFloat = 0
     var hasNotch = false
     /// Sits exactly over a physical notch (then the middle of the collapsed island stays empty).
@@ -175,22 +173,15 @@ final class IslandController {
 
         let size = large ? expanded : collapsed
         // Room around the island for its shadow; without it the window edge cuts the shadow into a square box.
-        let m = IslandModel.shadowMargin
+        // Closed and docked there is no shadow: the window is exactly the island (notch + wings), so nothing
+        // around it catches the pointer or clicks.
+        let m = (large || floating) ? IslandModel.shadowMargin : 0
         let top = floating ? m : 0
         model.shadowTop = top
         let frame = NSRect(x: anchor.x - size.width / 2 - m, y: anchor.y - size.height - m,
                            width: size.width + 2 * m, height: size.height + m + top).integral
-        // Hover area: open, the whole island; closed, only the middle (the notch plus a narrow rim, or the centre
-        // of the pill), so passing the menu bar beside the notch or the wings does not open the island.
-        var side: CGFloat = 0
-        var bottom: CGFloat = 0
-        if !large {
-            let hot = model.atNotch ? model.notchSize.width + 2 * IslandModel.hotRim
-                                    : max(80, size.width - 2 * CGFloat(s.wingWidth))
-            side = max(0, (size.width - hot) / 2)
-            bottom = floating ? 0 : min(4, size.height / 4)
-        }
-        host?.hotInsets = NSEdgeInsets(top: top, left: m + side, bottom: m + bottom, right: m + side)
+        // Hover area: exactly the island's shape, never the margin around it.
+        host?.hotInsets = NSEdgeInsets(top: top, left: m, bottom: m, right: m)
         guard panel.frame != frame else { return }
         // Window resizes are never animated: the island stays pinned at its anchor, only its shape moves.
         NSAnimationContext.runAnimationGroup { ctx in

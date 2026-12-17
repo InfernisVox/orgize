@@ -23,6 +23,7 @@ struct BoardView: View {
     @ViewState private var blockName = ""
     @FocusState private var groupFieldFocused: Bool
     @AppStorage("boardHideDone") private var hideDone = false
+    @AppStorage("boardShowArchive") private var showArchive = false
     @AppStorage("boardSnap") private var snapToGrid = true
     @AppStorage("board.lastProject") private var lastProject = ""
     @FocusState private var boardFocused: Bool
@@ -288,6 +289,17 @@ struct BoardView: View {
             Button { zoom(by: 1.2, at: center) } label: { Image(systemName: "plus") }
             Divider().frame(height: 14)
             Button { fitAll() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.help("Alles zeigen")
+            let archived = archivedCount
+            if archived > 0 || showArchive {
+                Button { withAnimation(.spring(duration: 0.3)) { showArchive.toggle() } } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: showArchive ? "archivebox.fill" : "archivebox")
+                        Text("\(archived)").monospacedDigit()
+                    }
+                    .foregroundStyle(showArchive ? Theme.accent : .primary)
+                }
+                .help(showArchive ? "Archiv ausblenden" : "Archiv einblenden: \(archived) alte Aufgaben (erledigt oder vorbei, seit über \(TaskArchive.days) Tagen)")
+            }
             Button { showBlocks.toggle() } label: { Image(systemName: "square.on.square.dashed") }.help("Blöcke: feste Abläufe einfügen")
                 .popover(isPresented: $showBlocks, arrowEdge: .top) {
                     BlocksPopover(canSaveSelection: !multiOrSingle.isEmpty,
@@ -314,6 +326,7 @@ struct BoardView: View {
         Divider()
         Toggle("Beim Ziehen einrasten", isOn: $snapToGrid)
         Toggle("Erledigte ausblenden", isOn: $hideDone)
+        Toggle("Archiv einblenden (\(archivedCount))", isOn: $showArchive)
         Divider()
         Button("Alles zeigen") { fitAll() }
     }
@@ -337,7 +350,12 @@ struct BoardView: View {
         store.currentProjectID == nil || t.projectID == store.currentProjectID
     }
 
-    private func isVisible(_ t: TaskItem) -> Bool { inProject(t) && !(hideDone && t.isDone) }
+    private func isVisible(_ t: TaskItem) -> Bool {
+        inProject(t) && !(hideDone && t.isDone && t.archivedAt == nil) && (showArchive || t.archivedAt == nil)
+    }
+
+    /// Archived tasks of the project on screen (or of all projects in the overview).
+    private var archivedCount: Int { store.data.tasks.filter { inProject($0) && $0.archivedAt != nil }.count }
 
     // MARK: - Geometry
 
@@ -518,6 +536,11 @@ struct BoardView: View {
         Button("Als Block speichern …") { blockName = ""; savingBlock = true }
         if store.data.tasks.contains(where: { multi.contains($0.id) && $0.groupID != nil }) {
             Button("Rahmen lösen") { store.ungroup(multi) }
+        }
+        if store.data.tasks.contains(where: { multi.contains($0.id) && $0.archivedAt != nil }) {
+            Button("Aus dem Archiv holen") { store.unarchive(multi) }
+        } else {
+            Button("Ins Archiv") { store.archive(multi); store.selectedIDs = [] }
         }
         Divider()
         Button("\(multi.count) Knoten löschen", role: .destructive) { store.deleteMany(multi) }

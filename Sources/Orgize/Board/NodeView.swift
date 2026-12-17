@@ -21,6 +21,7 @@ struct NodeView: View {
         let blockers = planner.openBlockers(of: task.id)
         let people = task.people.compactMap(planner.person)
         let conflicts = planner.conflicts(of: task.id)
+        let old = TaskArchive.isOld(task, now: planner.now)
 
         VStack(alignment: .leading, spacing: Theme.m) {
             header(accent: accent, blocked: !blockers.isEmpty)
@@ -57,7 +58,20 @@ struct NodeView: View {
                     .strokeBorder(Theme.conflict.opacity(0.8), lineWidth: 1.5)
             }
         }
-        .opacity(task.isDone ? 0.62 : 1)
+        // Old (done or past): greyed out; archived ones (only shown with the archive switch) even more.
+        .saturation(old ? 0 : 1)
+        .opacity(task.archivedAt != nil ? 0.42 : (old ? 0.55 : 1))
+        .overlay(alignment: .topTrailing) {
+            if task.archivedAt != nil {
+                Label("Archiv", systemImage: "archivebox")
+                    .font(.ui(10.5, .medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(.background.opacity(0.9)))
+                    .overlay(Capsule().strokeBorder(.secondary.opacity(0.3)))
+                    .offset(x: -8, y: -9)
+                    .help("Im Projektarchiv. Rechtsklick → „Aus dem Archiv holen“")
+            }
+        }
         .overlay(alignment: .trailing) { port(.dependency).offset(x: 7) }
         .overlay(alignment: .bottom) { port(.subtask).offset(y: 7) }
         .overlay(alignment: .topLeading) {
@@ -456,6 +470,11 @@ struct NodeContextMenu: View {
     var body: some View {
         Button(task.isDone ? "Wieder öffnen" : "Als erledigt markieren") { store.toggleDone(task.id) }
         Button(task.isFocus ? "Fokus entfernen" : "Als Fokus setzen") { store.setFocus(task.isFocus ? nil : task.id) }
+        if task.archivedAt != nil {
+            Button("Aus dem Archiv holen") { store.unarchive([task.id]) }
+        } else {
+            Button("Ins Archiv") { store.archive([task.id]) }
+        }
         Divider()
         Button("Subtask hinzufügen", action: onAddSubtask)
         if let onArrangeChildren, !store.planner.kids(task.id).isEmpty {

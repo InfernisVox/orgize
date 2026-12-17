@@ -137,6 +137,59 @@ final class AppStore {
             UserDefaults.standard.set(true, forKey: "recipes.categorized.v1")
         }
         NetworkPolicy.update(data.network)
+        archiveOldTasks()
+        // Checked again every hour, so tasks move into the archive while Orgize stays open for days.
+        archiveTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.archiveOldTasks() }
+        }
+    }
+
+    @ObservationIgnored private var archiveTimer: Timer?
+
+    // MARK: - Archive
+
+    /// Moves tasks that have been old (done or past) for ten days into their project's archive.
+    func archiveOldTasks(now: Date = Date()) {
+        let due = TaskArchive.due(data, now: now)
+        guard !due.isEmpty else { return }
+        for i in data.tasks.indices where due.contains(data.tasks[i].id) { data.tasks[i].archivedAt = now }
+        changed(tasks: false)
+    }
+
+    /// Puts tasks into the archive by hand, with their subtasks.
+    func archive(_ ids: Set<UUID>) {
+        checkpoint("Archivieren")
+        let all = withDescendants(ids)
+        let now = Date()
+        for i in data.tasks.indices where all.contains(data.tasks[i].id) && data.tasks[i].archivedAt == nil {
+            data.tasks[i].archivedAt = now
+        }
+        if let s = selection, all.contains(s) { selection = nil }
+        changed(tasks: false)
+    }
+
+    /// Takes tasks out of the archive, with their subtasks and the parents above them (so the tree stays whole).
+    func unarchive(_ ids: Set<UUID>) {
+        checkpoint("Aus dem Archiv holen")
+        var all = withDescendants(ids)
+        for id in ids {
+            var p = task(id)?.parentID, guardCount = 0
+            while let pid = p, guardCount < 50 { all.insert(pid); p = task(pid)?.parentID; guardCount += 1 }
+        }
+        let now = Date()
+        for i in data.tasks.indices where all.contains(data.tasks[i].id) && data.tasks[i].archivedAt != nil {
+            data.tasks[i].archivedAt = nil
+            data.tasks[i].unarchivedAt = now
+        }
+        changed(tasks: false)
+    }
+
+    private func withDescendants(_ ids: Set<UUID>) -> Set<UUID> {
+        var all = ids, queue = Array(ids)
+        while let p = queue.popLast() {
+            for t in data.tasks where t.parentID == p && !all.contains(t.id) { all.insert(t.id); queue.append(t.id) }
+        }
+        return all
     }
 
     /// Built once per change of `data` (and at most a minute old, for "today"), not on every view access:
@@ -271,6 +324,8 @@ final class AppStore {
         if t.isFocus && !before.isFocus {
             for j in data.tasks.indices where data.tasks[j].isFocus { data.tasks[j].isFocus = false }
         }
+        // Reopened or moved into the future: an archived task comes back onto the board.
+        if t.archivedAt != nil && !TaskArchive.isOld(t) { t.archivedAt = nil; t.unarchivedAt = Date() }
         data.tasks[i] = t
         if t.status == .done && before.status != .done { completeSubtasks(of: id) }
         changed()

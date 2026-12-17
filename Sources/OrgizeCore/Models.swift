@@ -135,6 +135,10 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     public var googleColorID: String? = nil
     /// Labelled frame on the board this task sits in.
     public var groupID: UUID? = nil
+    /// Moved into its project's archive (hidden on the board, see TaskArchive).
+    public var archivedAt: Date? = nil
+    /// Last taken out of the archive; the ten days until it is archived again count from here.
+    public var unarchivedAt: Date? = nil
 
     public init(
         id: UUID = UUID(),

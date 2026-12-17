@@ -178,3 +178,39 @@ struct TaskSplitterSubtaskTests {
         #expect(i.map(\.parent) == [nil, 0, 0, 0, nil])
     }
 }
+
+@Suite struct TaskArchiveTests {
+    let now = Cal.day(Date()).addingTimeInterval(12 * 3600)
+    func days(_ n: Int) -> Date { Cal.add(days: n, to: Cal.day(Date())) }
+
+    @Test func oldMeansDoneOrPast() {
+        var done = TaskItem(title: "a"); done.status = .done; done.completedAt = now
+        let past = TaskItem(title: "b", start: days(-3), end: days(-1))
+        let current = TaskItem(title: "c", start: days(-3), end: days(0))
+        let open = TaskItem(title: "d")
+        #expect(TaskArchive.isOld(done, now: now))
+        #expect(TaskArchive.isOld(past, now: now))
+        #expect(!TaskArchive.isOld(current, now: now))
+        #expect(!TaskArchive.isOld(open, now: now))
+    }
+
+    @Test func archivesAfterTenDaysWithWholeSubtree() {
+        var parent = TaskItem(title: "p"); parent.status = .done; parent.completedAt = days(-12)
+        var kid = TaskItem(title: "k", parentID: parent.id); kid.status = .done; kid.completedAt = days(-11)
+        var fresh = TaskItem(title: "f"); fresh.status = .done; fresh.completedAt = days(-3)
+        var data = AppData(); data.tasks = [parent, kid, fresh]
+        #expect(TaskArchive.due(data, now: now) == [parent.id, kid.id])
+        // An open subtask keeps its parent on the board.
+        let openKid = TaskItem(title: "o", parentID: parent.id)
+        data.tasks.append(openKid)
+        #expect(TaskArchive.due(data, now: now) == [kid.id])
+    }
+
+    @Test func restoredTasksWaitTenDaysAgain() {
+        var t = TaskItem(title: "t"); t.status = .done; t.completedAt = days(-30); t.unarchivedAt = days(-2)
+        var data = AppData(); data.tasks = [t]
+        #expect(TaskArchive.due(data, now: now).isEmpty)
+        data.tasks[0].unarchivedAt = days(-10)
+        #expect(TaskArchive.due(data, now: now) == [t.id])
+    }
+}

@@ -1,15 +1,14 @@
 import Foundation
 
-/// Old tasks (done, or their timebox is over) are greyed out on the board and, ten days later,
-/// moved into their project's archive: hidden from the board, but kept and restorable.
+/// Old tasks (done ones; open tasks never, even when their timebox is over) are greyed out on the board and,
+/// ten days after completion, moved into their project's archive: hidden from the board, but kept and restorable.
 public enum TaskArchive {
     public static let days = 10
 
-    /// Since when a task counts as old: its completion for done tasks, the day after its end for past ones.
+    /// Since when a task counts as old: its completion. Open tasks are never old.
     public static func oldSince(_ t: TaskItem, now: Date = Date()) -> Date? {
-        if t.isDone { return t.completedAt ?? t.end ?? t.createdAt }
-        if let i = t.interval, i.end < Cal.day(now) { return Cal.add(days: 1, to: i.end) }
-        return nil
+        guard t.isDone else { return nil }
+        return t.completedAt ?? t.end ?? t.createdAt
     }
 
     public static func isOld(_ t: TaskItem, now: Date = Date()) -> Bool { oldSince(t, now: now) != nil }

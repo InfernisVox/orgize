@@ -324,8 +324,8 @@ final class AppStore {
         if t.isFocus && !before.isFocus {
             for j in data.tasks.indices where data.tasks[j].isFocus { data.tasks[j].isFocus = false }
         }
-        // Reopened or moved into the future: an archived task comes back onto the board.
-        if t.archivedAt != nil && !TaskArchive.isOld(t) { t.archivedAt = nil; t.unarchivedAt = Date() }
+        // Reopened: an archived task comes back onto the board.
+        if t.archivedAt != nil && before.isDone && !t.isDone { t.archivedAt = nil; t.unarchivedAt = Date() }
         data.tasks[i] = t
         if t.status == .done && before.status != .done { completeSubtasks(of: id) }
         changed()

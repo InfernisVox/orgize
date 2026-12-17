@@ -58,7 +58,7 @@ struct NodeView: View {
                     .strokeBorder(Theme.conflict.opacity(0.8), lineWidth: 1.5)
             }
         }
-        // Old (done or past): greyed out; archived ones (only shown with the archive switch) even more.
+        // Done: greyed out; archived ones (only shown with the archive switch) even more.
         .saturation(old ? 0 : 1)
         .opacity(task.archivedAt != nil ? 0.42 : (old ? 0.55 : 1))
         .overlay(alignment: .topTrailing) {

@@ -298,7 +298,7 @@ struct BoardView: View {
                     }
                     .foregroundStyle(showArchive ? Theme.accent : .primary)
                 }
-                .help(showArchive ? "Archiv ausblenden" : "Archiv einblenden: \(archived) alte Aufgaben (erledigt oder vorbei, seit über \(TaskArchive.days) Tagen)")
+                .help(showArchive ? "Archiv ausblenden" : "Archiv einblenden: \(archived) erledigte Aufgaben (seit über \(TaskArchive.days) Tagen)")
             }
             Button { showBlocks.toggle() } label: { Image(systemName: "square.on.square.dashed") }.help("Blöcke: feste Abläufe einfügen")
                 .popover(isPresented: $showBlocks, arrowEdge: .top) {

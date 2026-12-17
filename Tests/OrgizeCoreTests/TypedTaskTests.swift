@@ -183,15 +183,15 @@ struct TaskSplitterSubtaskTests {
     let now = Cal.day(Date()).addingTimeInterval(12 * 3600)
     func days(_ n: Int) -> Date { Cal.add(days: n, to: Cal.day(Date())) }
 
-    @Test func oldMeansDoneOrPast() {
+    @Test func onlyDoneTasksAreOld() {
         var done = TaskItem(title: "a"); done.status = .done; done.completedAt = now
-        let past = TaskItem(title: "b", start: days(-3), end: days(-1))
-        let current = TaskItem(title: "c", start: days(-3), end: days(0))
+        let pastButOpen = TaskItem(title: "b", start: days(-30), end: days(-20))
         let open = TaskItem(title: "d")
         #expect(TaskArchive.isOld(done, now: now))
-        #expect(TaskArchive.isOld(past, now: now))
-        #expect(!TaskArchive.isOld(current, now: now))
+        #expect(!TaskArchive.isOld(pastButOpen, now: now))
         #expect(!TaskArchive.isOld(open, now: now))
+        var data = AppData(); data.tasks = [pastButOpen]
+        #expect(TaskArchive.due(data, now: now).isEmpty)
     }
 
     @Test func archivesAfterTenDaysWithWholeSubtree() {

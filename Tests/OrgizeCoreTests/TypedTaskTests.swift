@@ -154,3 +154,27 @@ struct TaskSplitterTests {
         #expect(d.due == Cal.shared.date(from: DateComponents(year: 2026, month: 12, day: 23)).map(Cal.day) && d.people == ["Anna"])
     }
 }
+
+struct TaskSplitterSubtaskTests {
+    @Test func readsSubtaskLines() {
+        let a = """
+        - Umzug vorbereiten bis Ende des Monats | Haushalt
+        -- Kartons besorgen
+          - Transporter mieten
+        - Oma anrufen | -
+        -- Geschenk aussuchen
+        """
+        let i = TaskSplitter.parse(a, categories: ["Haushalt"])
+        #expect(i.map(\.text) == ["Umzug vorbereiten bis Ende des Monats", "Kartons besorgen", "Transporter mieten", "Oma anrufen", "Geschenk aussuchen"])
+        #expect(i.map(\.parent) == [nil, 0, 0, nil, 3])
+        #expect(i[0].category == "Haushalt" && i[1].category == nil)
+        // A subtask line before any task stays a task.
+        #expect(TaskSplitter.parse("-- Kartons besorgen", categories: []).first?.parent == nil)
+    }
+
+    @Test func ruleSplitFindsListsAfterAColon() {
+        let i = TaskSplitter.ruleSplit("Umzug vorbereiten: Kartons besorgen, Transporter mieten und Nachsendeantrag stellen. Oma anrufen")
+        #expect(i.map(\.text) == ["Umzug vorbereiten", "Kartons besorgen", "Transporter mieten", "Nachsendeantrag stellen", "Oma anrufen"])
+        #expect(i.map(\.parent) == [nil, 0, 0, 0, nil])
+    }
+}

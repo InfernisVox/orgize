@@ -99,18 +99,30 @@ enum PreviewRenderer {
             }
             do {
                 let pid = store.data.projects.first?.id
+                let umzug = VoiceTasksSheet.Draft(text: "Umzug vorbereiten bis Ende des Monats")
                 let drafts: [VoiceTasksSheet.Draft] = [
+                    umzug,
+                    .init(text: "Kartons besorgen", parentID: umzug.id),
+                    .init(text: "Transporter mieten", parentID: umzug.id),
                     .init(text: "Müll rausbringen morgen"),
                     .init(text: "Hausarbeit für Statistik abgeben bis Freitag", projectID: pid),
                     .init(text: "Geschenk für Dominik kaufen vor Weihnachten"),
                     .init(text: "Wohnung putzen", include: false),
                 ]
                 let req = VoiceTasksRequest(text: "Also ich muss morgen den Müll rausbringen und dann noch bis Freitag die Hausarbeit für Statistik abgeben …")
+                if scheme == .light {
+                    // Check: subtasks land under their task and inherit its project (preview data only).
+                    let before = Set(store.data.tasks.map(\.id))
+                    let n = store.addDictatedTasks(drafts.filter(\.include).map { ($0.id, $0.text, $0.projectID ?? pid, $0.parentID) })
+                    let new = store.data.tasks.filter { !before.contains($0.id) }
+                    let top = new.filter { $0.parentID == nil }
+                    print("DIKTAT-CHECK:", n, "angelegt;", top.map { t in "\(t.title) [\(store.data.projects.first { $0.id == t.projectID }?.name ?? "-")] ⟶ \(new.filter { $0.parentID == t.id }.map(\.title))" })
+                }
                 render(VoiceTasksSheet(request: req).environment(store), size: CGSize(width: 580, height: 400),
                        scheme: scheme, to: dir.appendingPathComponent("voice-speak-\(suffix).png"))
-                render(VoiceTasksSheet(request: req, step: .review, drafts: drafts).environment(store), size: CGSize(width: 580, height: 520),
+                render(VoiceTasksSheet(request: req, step: .review, drafts: Array(drafts.prefix(4))).environment(store), size: CGSize(width: 580, height: 720),
                        scheme: scheme, to: dir.appendingPathComponent("voice-review-\(suffix).png"))
-                render(VoiceTasksSheet(request: req, step: .categories, drafts: drafts).environment(store), size: CGSize(width: 580, height: 420),
+                render(VoiceTasksSheet(request: req, step: .categories, drafts: drafts).environment(store), size: CGSize(width: 580, height: 520),
                        scheme: scheme, to: dir.appendingPathComponent("voice-categories-\(suffix).png"))
             }
             store.updateShare { $0.serverURL = "https://orgize-share.vercel.app" }

@@ -10,10 +10,18 @@ struct VoiceTasksRequest: Identifiable {
 struct VoiceTasksSheet: View {
     enum Step { case speak, thinking, review, categories }
     struct Draft: Identifiable, Equatable {
-        let id = UUID()
+        var id = UUID()
         var text: String
         var include = true
         var projectID: UUID?
+        /// The draft this one is a subtask of.
+        var parentID: UUID?
+        init(text: String, include: Bool = true, projectID: UUID? = nil, parentID: UUID? = nil) {
+            self.text = text; self.include = include; self.projectID = projectID; self.parentID = parentID
+        }
+        init(id: UUID, text: String, projectID: UUID?, parentID: UUID?) {
+            self.id = id; self.text = text; self.projectID = projectID; self.parentID = parentID
+        }
     }
 
     @Environment(AppStore.self) private var store
@@ -35,6 +43,29 @@ struct VoiceTasksSheet: View {
     }
 
     private var chosen: [Draft] { drafts.filter { $0.include && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty } }
+    /// Parent as it will be added: none when the parent itself is left out.
+    private func parent(of d: Draft) -> UUID? {
+        d.parentID.flatMap { p in chosen.contains { $0.id == p } ? p : nil }
+    }
+
+    // Subtask editing: one level, under the nearest task above.
+    private func indent(_ id: UUID) {
+        guard let i = drafts.firstIndex(where: { $0.id == id }), drafts[i].parentID == nil,
+              let p = drafts[..<i].last(where: { $0.parentID == nil }) else { return }
+        withAnimation(Theme.snappy) {
+            for j in drafts.indices where drafts[j].parentID == id { drafts[j].parentID = p.id } // its own subtasks move along
+            drafts[i].parentID = p.id
+        }
+    }
+    private func outdent(_ id: UUID) {
+        guard let i = drafts.firstIndex(where: { $0.id == id }), drafts[i].parentID != nil else { return }
+        withAnimation(Theme.snappy) {
+            drafts[i].parentID = nil
+            // Later siblings now hang under this one, like an outline.
+            var j = i + 1
+            while j < drafts.count, drafts[j].parentID != nil { drafts[j].parentID = id; j += 1 }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.l) {
@@ -172,10 +203,13 @@ struct VoiceTasksSheet: View {
         withAnimation(Theme.snappy) { step = .thinking }
         let projects = store.data.projects
         let items = await DictationSplitter.split(text, categories: projects.map(\.name))
-        drafts = items.map { i in
+        let ids = items.map { _ in UUID() }
+        drafts = items.enumerated().map { k, i in
             let parsed = TypedTaskParser.parse(i.text, knownPeople: store.data.people.map(\.name), projects: projects.map(\.name))
             let name = i.category ?? parsed.projectName
-            return Draft(text: i.text, projectID: name.flatMap { n in projects.first { $0.name.caseInsensitiveCompare(n) == .orderedSame }?.id })
+            return Draft(id: ids[k], text: i.text,
+                         projectID: name.flatMap { n in projects.first { $0.name.caseInsensitiveCompare(n) == .orderedSame }?.id },
+                         parentID: i.parent.map { ids[$0] })
         }
         withAnimation(Theme.snappy) { step = .review }
     }
@@ -196,8 +230,9 @@ struct VoiceTasksSheet: View {
 
     private var review: some View {
         VStack(alignment: .leading, spacing: Theme.m) {
+            let subs = drafts.filter { $0.parentID != nil }.count, tops = drafts.count - subs
             Text(drafts.isEmpty ? "Keine Aufgabe erkannt. Füge selbst eine hinzu oder sprich noch einmal."
-                 : "\(drafts.count == 1 ? "1 Aufgabe" : "\(drafts.count) Aufgaben") erkannt. Abwählen, was nicht rein soll, Text direkt ändern.")
+                 : "\(tops == 1 ? "1 Aufgabe" : "\(tops) Aufgaben")\(subs == 0 ? "" : subs == 1 ? " mit 1 Unteraufgabe" : " mit \(subs) Unteraufgaben") erkannt. Abwählen, was nicht rein soll, Text direkt ändern, ⇥ macht eine Unteraufgabe.")
                 .font(.ui(13)).foregroundStyle(Theme.mutedText)
             list {
                 ForEach($drafts) { $d in reviewRow($d) }
@@ -220,7 +255,14 @@ struct VoiceTasksSheet: View {
 
     private func reviewRow(_ d: Binding<Draft>) -> some View {
         let parsed = TypedTaskParser.parse(d.wrappedValue.text, knownPeople: store.data.people.map(\.name), projects: store.data.projects.map(\.name))
+        let id = d.wrappedValue.id
+        let isSub = d.wrappedValue.parentID != nil
+        let canIndent = !isSub && drafts.prefix { $0.id != id }.contains { $0.parentID == nil }
         return HStack(alignment: .top, spacing: 10) {
+            if isSub {
+                Image(systemName: "arrow.turn.down.right").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.mutedText).padding(.top, 4).padding(.leading, 6)
+            }
             Button { d.wrappedValue.include.toggle() } label: {
                 Image(systemName: d.wrappedValue.include ? "checkmark.square.fill" : "square")
                     .font(.system(size: 17)).foregroundStyle(d.wrappedValue.include ? Theme.accent : Theme.mutedText)
@@ -230,24 +272,44 @@ struct VoiceTasksSheet: View {
                 TextField("Aufgabe", text: d.text)
                     .textFieldStyle(.plain).font(.ui(14.5, .medium))
                     .focused($focusedDraft, equals: d.wrappedValue.id)
+                    .onKeyPress(.tab, phases: .down) { press in
+                        if press.modifiers.contains(.shift) { outdent(id) } else { indent(id) }
+                        return .handled
+                    }
                     .strikethrough(!d.wrappedValue.include, color: Theme.mutedText)
                     .foregroundStyle(d.wrappedValue.include ? Theme.foreground : Theme.mutedText)
                 badges(parsed)
             }
-            Button { drafts.removeAll { $0.id == d.wrappedValue.id } } label: {
+            Group {
+                if isSub {
+                    Button { outdent(id) } label: { Image(systemName: "arrow.left.to.line").font(.system(size: 12)) }
+                        .help("Eigene Aufgabe (⇧⇥)")
+                } else if canIndent {
+                    Button { indent(id) } label: { Image(systemName: "arrow.right.to.line").font(.system(size: 12)) }
+                        .help("Unteraufgabe der Aufgabe darüber (⇥)")
+                }
+            }
+            .buttonStyle(.plain).foregroundStyle(Theme.mutedText).padding(.top, 3)
+            Button {
+                withAnimation(Theme.snappy) {
+                    for j in drafts.indices where drafts[j].parentID == id { drafts[j].parentID = nil }
+                    drafts.removeAll { $0.id == id }
+                }
+            } label: {
                 Image(systemName: "trash").font(.system(size: 12))
             }
             .buttonStyle(.plain).foregroundStyle(Theme.mutedText).padding(.top, 3).help("Entfernen")
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.muted.opacity(d.wrappedValue.include ? 0.55 : 0.25)))
+        .padding(isSub ? 8 : 10)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.muted.opacity(d.wrappedValue.include ? (isSub ? 0.35 : 0.55) : 0.2)))
+        .padding(.leading, isSub ? 26 : 0)
     }
 
     @ViewBuilder private func badges(_ v: VoiceTask) -> some View {
         let showTitle = !v.title.isEmpty
         HStack(spacing: 5) {
             if showTitle {
-                Label(v.title, systemImage: "arrow.turn.down.right").font(.ui(11.5)).foregroundStyle(Theme.mutedText).lineLimit(1)
+                Label(v.title, systemImage: "checkmark.circle").font(.ui(11.5)).foregroundStyle(Theme.mutedText).lineLimit(1)
                     .help("So heißt die Aufgabe danach")
             }
             if let w = QuickAddPanel.when(v) { Badge(text: w, systemImage: "calendar") }
@@ -268,14 +330,17 @@ struct VoiceTasksSheet: View {
             }
             list {
                 ForEach($drafts) { $d in
-                    if d.include && !d.text.trimmingCharacters(in: .whitespaces).isEmpty { categoryRow($d) }
+                    if d.include && !d.text.trimmingCharacters(in: .whitespaces).isEmpty {
+                        if parent(of: d) == nil { categoryRow($d) } else { subtaskRow(d) }
+                    }
                 }
             }
             HStack {
                 Button("Zurück") { withAnimation(Theme.snappy) { step = .review } }.buttonStyle(OutlineButtonStyle())
                 Spacer()
-                Button(chosen.count == 1 ? "Aufgabe hinzufügen" : "\(chosen.count) Aufgaben hinzufügen") {
-                    store.addDictatedTasks(chosen.map { ($0.text, $0.projectID) })
+                let subs = chosen.filter { parent(of: $0) != nil }.count, tops = chosen.count - subs
+                Button((tops == 1 ? "1 Aufgabe" : "\(tops) Aufgaben") + (subs == 0 ? "" : " + \(subs) Unteraufgabe\(subs == 1 ? "" : "n")") + " hinzufügen") {
+                    store.addDictatedTasks(chosen.map { ($0.id, $0.text, $0.projectID, parent(of: $0)) })
                     dismiss()
                 }
                 .buttonStyle(PrimaryButtonStyle())
@@ -310,12 +375,25 @@ struct VoiceTasksSheet: View {
         .background(RoundedRectangle(cornerRadius: 9).fill(Theme.muted.opacity(0.55)))
     }
 
+    /// Subtasks go where their task goes.
+    private func subtaskRow(_ d: Draft) -> some View {
+        let parsed = TypedTaskParser.parse(d.text, knownPeople: store.data.people.map(\.name), projects: store.data.projects.map(\.name))
+        return HStack(spacing: 8) {
+            Image(systemName: "arrow.turn.down.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.mutedText)
+            Text(parsed.title.isEmpty ? d.text : parsed.title).font(.ui(13)).lineLimit(1)
+            if let w = QuickAddPanel.when(parsed) { Text(w).font(.ui(11.5)).foregroundStyle(Theme.mutedText) }
+            Spacer()
+            Text("Unteraufgabe").font(.ui(11.5)).foregroundStyle(Theme.mutedText)
+        }
+        .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 3)
+    }
+
     /// Picker for one draft, or for all of them when `id` is nil.
     private func categoryMenu(_ id: UUID?, label: String?) -> some View {
         let current = id.flatMap { i in drafts.first { $0.id == i } }?.projectID
         let project = store.data.projects.first { $0.id == current }
         func set(_ p: UUID?) {
-            for i in drafts.indices where id == nil || drafts[i].id == id { drafts[i].projectID = p }
+            for i in drafts.indices where (id == nil && drafts[i].parentID == nil) || drafts[i].id == id { drafts[i].projectID = p }
         }
         return Menu {
             ForEach(store.data.projects) { p in
@@ -348,6 +426,6 @@ struct VoiceTasksSheet: View {
             c
             ScrollView { c }
         }
-        .frame(maxHeight: 360, alignment: .top)
+        .frame(maxHeight: 470, alignment: .top)
     }
 }

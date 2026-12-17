@@ -8,7 +8,11 @@ public enum TaskSplitter {
         public var text: String
         /// Category (project) the model picked from the list, if any.
         public var category: String?
-        public init(text: String, category: String? = nil) { self.text = text; self.category = category }
+        /// Index of the item this one is a subtask of.
+        public var parent: Int?
+        public init(text: String, category: String? = nil, parent: Int? = nil) {
+            self.text = text; self.category = category; self.parent = parent
+        }
     }
 
     public static func instructions(categories: [String]) -> String {
@@ -16,6 +20,8 @@ public enum TaskSplitter {
         Du zerlegst ein gesprochenes Diktat in einzelne Aufgaben für eine To-do-Liste.
         Regeln:
         - Eine Zeile pro Aufgabe, Format: - <Aufgabe> | <Kategorie>
+        - Unteraufgaben (Teilschritte einer größeren Aufgabe, z. B. nach "dafür", "dazu gehört", "und zwar", "Unteraufgaben", einem Doppelpunkt oder einer Aufzählung) schreibst du direkt unter die Hauptaufgabe mit zwei Bindestrichen: -- <Unteraufgabe>
+        - Unteraufgaben bekommen keine Kategorie. Eigenständige Aufgaben werden keine Unteraufgaben.
         - Schreibe jede Aufgabe kurz im Stil einer To-do-Notiz: Tätigkeit zuerst, kein "ich muss", kein "noch", kein "auch".
         - Behalte Zeitangaben (morgen, bis Freitag, vor Weihnachten, am 3. März um 14 Uhr) und Personen (für Anna, mit Tom) in der Aufgabe, zu der sie gehören.
         - Gilt eine Zeitangabe für mehrere Aufgaben, schreibe sie bei jeder dazu.
@@ -29,6 +35,13 @@ public enum TaskSplitter {
         - Mama anrufen morgen | -
         - Steuererklärung fertig machen bis Freitag | -
         - Milch kaufen | -
+
+        Diktat: Umzug vorbereiten bis Ende des Monats, dafür Kartons besorgen, Transporter mieten und Nachsendeantrag stellen. Und Oma zum Geburtstag anrufen.
+        - Umzug vorbereiten bis Ende des Monats | -
+        -- Kartons besorgen
+        -- Transporter mieten
+        -- Nachsendeantrag stellen
+        - Oma zum Geburtstag anrufen | -
         """
     }
 
@@ -38,14 +51,18 @@ public enum TaskSplitter {
         for raw in answer.components(separatedBy: .newlines) {
             var line = raw.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty, !line.lowercased().hasPrefix("diktat") else { continue }
-            line = line.replacingOccurrences(of: #"^(\d+[.)]|[-–•*])\s*"#, with: "", options: .regularExpression)
+            // "-- x", "  - x", "    • x": a subtask of the last top-level item.
+            let indented = raw.prefix(while: { $0 == " " || $0 == "\t" }).count >= 2
+            let sub = (line.hasPrefix("--") || line.hasPrefix("—") || indented || line.hasPrefix("↳")) && out.contains { $0.parent == nil }
+            line = line.replacingOccurrences(of: #"^(--+|—|↳|\d+[.)]|[-–•*])\s*"#, with: "", options: .regularExpression)
             let parts = line.split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             var text = parts.first ?? ""
             text = text.trimmingCharacters(in: CharacterSet(charactersIn: " .,;\"„“"))
             guard text.count > 1 else { continue }
             let cat = parts.count > 1 ? categories.first { $0.caseInsensitiveCompare(parts[1]) == .orderedSame } : nil
             if !out.contains(where: { $0.text.caseInsensitiveCompare(text) == .orderedSame }) {
-                out.append(Item(text: text.prefix(1).uppercased() + text.dropFirst(), category: cat))
+                let parent = sub ? out.lastIndex { $0.parent == nil } : nil
+                out.append(Item(text: text.prefix(1).uppercased() + text.dropFirst(), category: parent == nil ? cat : nil, parent: parent))
             }
         }
         return out
@@ -53,6 +70,27 @@ public enum TaskSplitter {
 
     /// Fallback without a model: cuts at sentence ends and spoken joints ("und dann", "außerdem", "dann noch").
     public static func ruleSplit(_ text: String) -> [Item] {
+        var out: [Item] = []
+        for item in plainSplit(text) {
+            // "Umzug vorbereiten: Kartons, Transporter und Nachsendeantrag" / "…, dafür Kartons besorgen und …"
+            if let r = item.text.range(of: #"\s*(?::|,?\s+(?:dafür|dazu gehört|und zwar|unteraufgaben(?:\s+sind)?)\s*:?)\s+"#, options: [.regularExpression, .caseInsensitive]) {
+                let head = String(item.text[..<r.lowerBound]), tail = String(item.text[r.upperBound...])
+                let kids = tail.components(separatedBy: CharacterSet(charactersIn: ",;"))
+                    .flatMap { $0.components(separatedBy: " und ") }
+                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count > 2 }
+                if head.count > 2, kids.count >= 1 {
+                    let p = out.count
+                    out.append(Item(text: head))
+                    out += kids.map { Item(text: $0.prefix(1).uppercased() + $0.dropFirst(), parent: p) }
+                    continue
+                }
+            }
+            out.append(item)
+        }
+        return out
+    }
+
+    static func plainSplit(_ text: String) -> [Item] {
         var s = " " + text.replacingOccurrences(of: "\n", with: ". ") + " "
         let joints = [#"\s+und\s+dann\s+(noch\s+)?"#, #",?\s+außerdem\s+(noch\s+)?"#, #",?\s+ach\s+und\s+"#,
                       #",?\s+dann\s+noch\s+"#, #",?\s+und\s+noch\s+"#, #",?\s+(und\s+)?(zweitens|drittens|viertens|als nächstes|danach)\s+"#,

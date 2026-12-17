@@ -336,20 +336,25 @@ final class AppStore {
         return p.id
     }
 
-    /// Adds dictated tasks, each read like a quick-add ("Müll rausbringen morgen"), into its category.
-    /// Returns how many were added.
+    /// Adds dictated tasks, each read like a quick-add ("Müll rausbringen morgen"). Subtasks go under their parent
+    /// (given by the draft's key) and stay in its category. Returns how many were added.
     @discardableResult
-    func addDictatedTasks(_ items: [(text: String, projectID: UUID?)]) -> Int {
-        checkpoint("Diktierte Aufgaben")
+    func addDictatedTasks(_ items: [(key: UUID, text: String, projectID: UUID?, parent: UUID?)]) -> Int {
         let v = data.viewport
-        var added = 0
-        for (i, item) in items.enumerated() {
-            let pos = Point(x: (360 - v.offsetX) / v.zoom + Double(i % 3) * 250, y: (200 - v.offsetY) / v.zoom + Double(i / 3) * 150)
-            guard let id = quickAdd(item.text, at: pos) else { continue }
-            update(id) { $0.projectID = item.projectID }
-            added += 1
+        var made: [UUID: UUID] = [:]
+        var top = 0
+        // Parents first, so subtasks find them.
+        for item in items.filter({ $0.parent == nil }) + items.filter({ $0.parent != nil }) {
+            var pos = Point(x: (360 - v.offsetX) / v.zoom + Double(top % 3) * 250, y: (200 - v.offsetY) / v.zoom + Double(top / 3) * 150)
+            let parent = item.parent.flatMap { made[$0] }
+            if let p = task(parent) {
+                pos = Point(x: p.position.x + Double(planner.kids(p.id).count) * 260, y: p.position.y + 190)
+            } else { top += 1 }
+            guard let id = quickAdd(item.text, at: pos, parent: parent) else { continue }
+            if parent == nil { update(id) { $0.projectID = item.projectID } }
+            made[item.key] = id
         }
-        return added
+        return made.count
     }
 
     func addProject(name: String = "Neues Projekt") -> UUID {

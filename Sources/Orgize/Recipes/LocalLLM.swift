@@ -17,7 +17,10 @@ actor LocalLLM {
 
     nonisolated static var isInstalled: Bool { FileManager.default.fileExists(atPath: modelURL.path) }
 
-    private var model: OpaquePointer?
+    private var model: OpaquePointer? { didSet { Self.loaded = model } }
+    /// Mirror for the exit handler: llama.cpp's Metal backend asserts at process exit if a model is still loaded.
+    nonisolated(unsafe) private static var loaded: OpaquePointer?
+    nonisolated(unsafe) private static var exitHandlerSet = false
     private var unloadTask: Task<Void, Never>?
 
     private init() { llama_backend_init() }
@@ -28,6 +31,14 @@ actor LocalLLM {
         var p = llama_model_default_params()
         p.n_gpu_layers = 99
         model = llama_model_load_from_file(Self.modelURL.path, p)
+        if model != nil, !Self.exitHandlerSet {
+            // Registered after the backend's own teardown, so it runs first: free the model, then the backend.
+            Self.exitHandlerSet = true
+            atexit {
+                if let m = LocalLLM.loaded { llama_model_free(m); LocalLLM.loaded = nil }
+                llama_backend_free()
+            }
+        }
         return model
     }
 

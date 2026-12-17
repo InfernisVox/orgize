@@ -101,10 +101,9 @@ final class IslandController {
         host.onClick = { [weak self] in self?.click() }
         // The hosting view is not the window's content view: as content view SwiftUI keeps resizing the window
         // from inside AppKit's constraint pass, which crashed when the placement (and so the frame) changed.
-        let container = NSView()
-        host.frame = container.bounds
-        host.autoresizingMask = [.width, .height]
+        let container = IslandContainerView()
         container.addSubview(host)
+        host.frame = container.bounds
         panel.contentView = container
         self.host = host
         panel.onResignKey = { [weak self] in
@@ -455,6 +454,18 @@ final class IslandPanel: NSPanel {
 }
 
 /// Hosting view with an always-active tracking area (works while another app is frontmost).
+/// Keeps the hosting view exactly on the window's bounds. Autoresizing masks drift when the container starts
+/// at zero size, which pushed the island's content up under the notch.
+final class IslandContainerView: NSView {
+    override func layout() {
+        super.layout()
+        for v in subviews where v.frame != bounds { v.frame = bounds }
+    }
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        for v in subviews { v.frame = bounds }
+    }
+}
+
 final class IslandHostingView: NSHostingView<AnyView> {
     var onHover: ((Bool) -> Void)?
     var onClick: (() -> Void)?

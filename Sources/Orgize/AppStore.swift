@@ -82,6 +82,10 @@ final class AppStore {
     /// Project shown in "Projekte"; nil = Übersicht (all projects).
     var currentProjectID: UUID?
     var openRecipeID: UUID?
+    /// "Habe ich nicht": replacements just for this cooking (ingredient id → swap). Not saved.
+    var swaps: [UUID: IngredientSwap] = [:]
+    /// Ingredient whose replacement sheet is open.
+    var swapRequest: SwapRequest?
     var notesSearch = ""
     var recipeSearch = ""
     var recipeFilter: RecipeFilter = .all
@@ -512,6 +516,24 @@ final class AppStore {
 
     func resetSteps(_ recipeID: UUID) {
         updateRecipe(recipeID) { r in for i in r.steps.indices { r.steps[i].done = false } }
+        for ing in recipe(recipeID)?.ingredients ?? [] { swaps[ing.id] = nil } // a new round: original ingredients again
+    }
+
+    /// The recipe as cooked now: one-time replacements applied (same ids, so steps keep their ingredients).
+    func withSwaps(_ r: Recipe) -> Recipe {
+        guard !swaps.isEmpty else { return r }
+        var r = r
+        for i in r.ingredients.indices { if let s = swaps[r.ingredients[i].id] { r.ingredients[i] = s.applied(to: r.ingredients[i]) } }
+        return r
+    }
+
+    /// Writes a replacement into the recipe for good (undo with ⌘Z).
+    func saveSwap(_ swap: IngredientSwap, recipeID: UUID, ingredientID: UUID) {
+        checkpoint("Zutat ersetzen")
+        updateRecipe(recipeID) { r in
+            if let i = r.ingredients.firstIndex(where: { $0.id == ingredientID }) { r.ingredients[i] = swap.applied(to: r.ingredients[i]) }
+        }
+        swaps[ingredientID] = nil
     }
 
     func deleteRecipe(_ id: UUID) {
@@ -1198,3 +1220,9 @@ extension AppStore {
     }
 }
 
+
+struct SwapRequest: Identifiable, Equatable {
+    let recipeID: UUID
+    let ingredientID: UUID
+    var id: UUID { ingredientID }
+}

@@ -263,9 +263,12 @@ struct RecipeMeta: View {
 }
 
 struct IngredientList: View {
+    @Environment(AppStore.self) private var store
     let recipe: Recipe
     let servings: Int
     var compact = false
+    /// Right-click "Habe ich nicht …" (the cook view only).
+    var swappable = false
 
     var body: some View {
         let factor = Double(servings) / Double(max(recipe.servings, 1))
@@ -280,12 +283,21 @@ struct IngredientList: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(ing.name).font(.ui(compact ? 13 : 15)).foregroundStyle(Theme.foreground.opacity(0.9))
                         if !compact, let n = ing.note, !n.isEmpty {
-                            Text(n).font(.ui(12.5)).foregroundStyle(Theme.mutedText)
+                            HStack(spacing: 6) {
+                                Text(n).font(.ui(12.5)).foregroundStyle(Theme.mutedText)
+                                if store.swaps[ing.id] != nil {
+                                    Text("nur heute").font(.ui(11, .medium)).foregroundStyle(Theme.accent)
+                                        .padding(.horizontal, 6).padding(.vertical, 1)
+                                        .background(Capsule().fill(Theme.accentSoft))
+                                }
+                            }
                         }
                     }
                     Spacer(minLength: 0)
                 }
                 .background(RoundedRectangle(cornerRadius: 5).fill(ing.edited == true ? Theme.accent.opacity(0.07) : .clear).padding(-3))
+                .contentShape(Rectangle())
+                .swapMenu(swappable ? recipe.id : nil, ing)
                 .padding(.vertical, compact ? 0 : 9)
                 .overlay(alignment: .bottom) {
                     if !compact && i < recipe.ingredients.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) }
@@ -349,7 +361,8 @@ struct RecipeDetail: View {
     @AppStorage("recipe.fullText") private var fullStepText = false
 
     var body: some View {
-        let r = store.recipe(recipeID) ?? Recipe(title: "")
+        let base = store.recipe(recipeID) ?? Recipe(title: "")
+        let r = editing ? base : store.withSwaps(base)
         let servings = self.servings > 0 ? self.servings : r.servings
         let done = r.steps.filter(\.done).count
         HStack(alignment: .top, spacing: 0) {
@@ -368,6 +381,10 @@ struct RecipeDetail: View {
             if share.isSharing(r.id), let n = share.remoteServings { withAnimation(Theme.snappy) { self.servings = n } }
         }
         .onChange(of: servings) { _, n in if share.isSharing(r.id), n > 0 { share.sendServings(n) } }
+        .sheet(item: Binding(get: { store.swapRequest?.recipeID == recipeID ? store.swapRequest : nil },
+                             set: { store.swapRequest = $0 })) { req in
+            SwapSheet(request: req, servings: servings).environment(store)
+        }
     }
 
     /// Small pill for the minimised recipe card: title, and a click brings the card back.
@@ -507,7 +524,7 @@ struct RecipeDetail: View {
                             Spacer()
                             stepper(servings)
                         }
-                        if editing { IngredientEditor(recipe: r) } else { IngredientList(recipe: r, servings: servings) }
+                        if editing { IngredientEditor(recipe: store.recipe(recipeID) ?? r) } else { IngredientList(recipe: r, servings: servings, swappable: true) }
                     }
                     .pageCard(padding: Theme.l)
                     if let m = r.displayMacros { MacroBars(macros: m).pageCard(padding: Theme.l) }
@@ -676,6 +693,7 @@ struct StepRow: View {
                             }
                             .padding(.horizontal, ing.edited == true ? 5 : 0).padding(.vertical, ing.edited == true ? 2 : 0)
                             .background(RoundedRectangle(cornerRadius: 5).fill(ing.edited == true ? Theme.accent.opacity(0.07) : .clear))
+                            .swapMenu(recipe?.id, ing)
                         }
                     }
                     .frame(width: 210, alignment: .leading)

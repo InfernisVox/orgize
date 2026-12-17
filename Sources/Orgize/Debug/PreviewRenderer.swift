@@ -88,6 +88,15 @@ enum PreviewRenderer {
             store.openRecipeID = store.data.recipes.first { !$0.steps.isEmpty }?.id
             render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1200, height: 900),
                    scheme: scheme, to: dir.appendingPathComponent("recipe-detail-\(suffix).png"))
+            if let r = store.recipe(store.openRecipeID),
+               let ing = r.ingredients.first(where: { !Substitutions.lookup($0.name).isEmpty }) {
+                render(SwapSheet(request: SwapRequest(recipeID: r.id, ingredientID: ing.id), servings: r.servings).environment(store),
+                       size: CGSize(width: 500, height: 560), scheme: scheme, to: dir.appendingPathComponent("swap-sheet-\(suffix).png"))
+                store.swaps[ing.id] = Substitutions.lookup(ing.name)[0]
+                render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1200, height: 900),
+                       scheme: scheme, to: dir.appendingPathComponent("recipe-swapped-\(suffix).png"))
+                store.swaps = [:]
+            }
             store.updateShare { $0.serverURL = "https://orgize-share.vercel.app" }
             render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1200, height: 900),
                    scheme: scheme, to: dir.appendingPathComponent("recipe-detail-ready-\(suffix).png"))

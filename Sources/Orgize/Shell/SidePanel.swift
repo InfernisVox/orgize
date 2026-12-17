@@ -253,6 +253,8 @@ struct ProjectsPanel: View {
 
 struct NotesPanel: View {
     @Environment(AppStore.self) private var store
+    /// After a click on a note the list holds the keyboard: ⌫ deletes (⌘Z brings it back), ↑/↓ moves.
+    @FocusState private var listFocused: Bool
 
     var body: some View {
         @Bindable var store = store
@@ -267,12 +269,32 @@ struct NotesPanel: View {
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(Array(store.sortedNotes.enumerated()), id: \.element.id) { i, note in
-                        NoteRow(note: note).appear(i)
+                        NoteRow(note: note, focused: listFocused) { listFocused = true }.appear(i)
                     }
                 }
                 .padding(.bottom, Theme.l)
             }
             .scrollIndicators(.never)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($listFocused)
+            .onKeyPress(keys: [.delete, .deleteForward]) { _ in
+                guard let id = store.openNoteID, store.note(id) != nil else { return .ignored }
+                let notes = store.sortedNotes
+                let i = notes.firstIndex { $0.id == id } ?? 0
+                withAnimation(Theme.snappy) { store.deleteNote(id) }
+                let rest = store.sortedNotes
+                if !rest.isEmpty { store.openNoteID = rest[min(i, rest.count - 1)].id }
+                return .handled
+            }
+            .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                let notes = store.sortedNotes
+                guard !notes.isEmpty else { return .ignored }
+                let i = notes.firstIndex { $0.id == store.openNoteID } ?? -1
+                let j = press.key == .upArrow ? max(0, i - 1) : min(notes.count - 1, i + 1)
+                store.openNoteID = notes[j].id
+                return .handled
+            }
         }
         .padding(.horizontal, Theme.m)
         .padding(.top, Theme.m)
@@ -282,11 +304,13 @@ struct NotesPanel: View {
 struct NoteRow: View {
     @Environment(AppStore.self) private var store
     let note: Note
+    var focused = false
+    var select: () -> Void = {}
     @ViewState private var hover = false
 
     var body: some View {
         let open = store.openNoteID == note.id
-        Button { store.openNoteID = note.id } label: {
+        Button { store.openNoteID = note.id; select() } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if note.isPinned { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Theme.accent) }
@@ -303,7 +327,7 @@ struct NoteRow: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 9)
             .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
-                .fill(open ? Theme.fill : hover ? Theme.muted : .clear))
+                .fill(open ? (focused ? Theme.accent.opacity(0.14) : Theme.fill) : hover ? Theme.muted : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -312,6 +336,7 @@ struct NoteRow: View {
         .contextMenu {
             Button(note.isPinned ? "Loslösen" : "Anheften") { store.togglePin(note.id) }
             Button("Löschen", role: .destructive) { store.deleteNote(note.id) }
+                .keyboardShortcut(.delete, modifiers: [])
         }
     }
 }

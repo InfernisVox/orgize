@@ -834,7 +834,8 @@ struct SkeletonLines: View {
     }
 }
 
-/// SF Symbol that grows a little and bounces when `hover` turns on.
+/// SF Symbol that quickly redraws itself along its path when `hover` turns on (SF Symbols "Draw").
+/// Symbols without draw data fall back to a short fade.
 struct HoverIcon: View {
     let symbol: String
     var hover: Bool
@@ -842,20 +843,31 @@ struct HoverIcon: View {
     var tint: Color = Theme.mutedText
     /// Draws the symbol on a small tinted tile (home cards and stat tiles).
     var tile = true
+    @ViewState private var erased = false
     var body: some View {
+        let accent = tint == Theme.mutedText ? Theme.accent : tint
         Image(systemName: symbol)
             .font(.system(size: size, weight: .medium))
-            .foregroundStyle(hover ? (tint == Theme.mutedText ? Theme.accent : tint) : tint)
-            .symbolEffect(.bounce.up.byLayer, value: hover)
+            .foregroundStyle(hover ? accent : tint)
+            .symbolEffect(.drawOff.byLayer, options: .speed(4), isActive: erased)
             .frame(width: size + 15, height: size + 15)
             .background {
                 if tile {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill((tint == Theme.mutedText ? Theme.accent : tint).opacity(hover ? 0.16 : 0.08))
+                        .fill(accent.opacity(hover ? 0.16 : 0.08))
                 }
             }
-            .scaleEffect(hover ? 1.1 : 1)
-            .rotationEffect(.degrees(hover ? -6 : 0))
-            .animation(.spring(duration: 0.35, bounce: 0.5), value: hover)
+            .animation(Theme.quick, value: hover)
+            .onChange(of: hover) { _, on in if on { redraw($erased) } }
+    }
+}
+
+/// Erases a symbol instantly and draws it back on quickly (hover feedback).
+@MainActor func redraw(_ erased: Binding<Bool>) {
+    var t = Transaction(); t.disablesAnimations = true
+    withTransaction(t) { erased.wrappedValue = true }
+    Task { @MainActor in
+        try? await Task.sleep(for: .milliseconds(110))
+        erased.wrappedValue = false
     }
 }

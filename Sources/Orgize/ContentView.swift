@@ -148,6 +148,17 @@ struct IconRail: View {
     @Environment(AppStore.self) private var store
     @Namespace private var ns
     @ViewState private var hovered: AppSection?
+    @ViewState private var erased: AppSection?
+
+    /// Erase the hovered rail icon and draw it back on quickly.
+    private func redrawRail(_ s: AppSection) {
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { erased = s }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(110))
+            if erased == s { erased = nil }
+        }
+    }
 
     var body: some View {
         VStack(spacing: Theme.xs) {
@@ -180,9 +191,8 @@ struct IconRail: View {
                 .font(.system(size: 17, weight: on ? .semibold : .regular))
                 .foregroundStyle(on ? Theme.foreground : (hovered == s ? Theme.foreground.opacity(0.85) : Theme.mutedText))
                 .symbolEffect(.bounce, value: on)
-                .symbolEffect(.bounce.up, value: hovered == s)
-                .scaleEffect(hovered == s && !on ? 1.08 : 1)
-                .animation(.spring(duration: 0.3, bounce: 0.45), value: hovered)
+                .symbolEffect(.drawOff.byLayer, options: .speed(4), isActive: erased == s)
+                .animation(Theme.quick, value: hovered)
                 .frame(width: 44, height: 44)
                 .background {
                     if on {
@@ -202,7 +212,12 @@ struct IconRail: View {
                 .overlay(alignment: .topTrailing) { badge(s) }
                 .contentShape(Rectangle())
                 .modifier(HoverHighlight(enabled: !on))
-                .onHover { h in if h { hovered = s } else if hovered == s { hovered = nil } }
+                .onHover { h in
+                    if h {
+                        hovered = s
+                        if !on { redrawRail(s) }
+                    } else if hovered == s { hovered = nil }
+                }
         }
         .buttonStyle(.plain)
         .help(AppSection.rail.firstIndex(of: s).map { "\(s.label) (⌘\($0 + 1))" } ?? s.label)

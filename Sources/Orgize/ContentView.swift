@@ -224,21 +224,35 @@ struct IconRail: View {
     }
 }
 
-/// Small geometric mark: three offset squares.
+/// The app mark from assets/Logo.svg, on the app icon's green → black gradient.
 struct Logo: View {
     var size: CGFloat = 28
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.22, style: .continuous).fill(Theme.foreground)
-            Canvas { ctx, sz in
-                let u = sz.width / 7
-                for (x, y) in [(1.5, 1.5), (3.5, 1.5), (2.5, 3.5)] {
-                    ctx.fill(Path(roundedRect: CGRect(x: x * u, y: y * u, width: 2 * u, height: 2 * u), cornerRadius: u * 0.4),
-                             with: .color(Theme.accent))
-                }
-            }
+        Canvas { ctx, sz in
+            let k = sz.width / 130 // Logo.svg viewBox is 130×130
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+            let box = Path(roundedRect: CGRect(origin: .zero, size: sz), cornerRadius: 15.35 * k, style: .continuous)
+            ctx.fill(box, with: .linearGradient(
+                Gradient(stops: [.init(color: Color(hex: "#082611"), location: 0),
+                                 .init(color: Color(hex: "#041509"), location: 0.35),
+                                 .init(color: .black, location: 0.85)]),
+                startPoint: .zero, endPoint: CGPoint(x: sz.width, y: sz.height)))
+            var glyph = Path()
+            glyph.move(to: p(105.57, 32))
+            glyph.addCurve(to: p(45.5, 32), control1: p(83.1187, 32), control2: p(60.3954, 32))
+            glyph.addCurve(to: p(28.9239, 99.3838), control1: p(73, 66), control2: p(8.71889, 99.3838))
+            glyph.addCurve(to: p(52.372, 99.3838), control1: p(36.7952, 99.3838), control2: p(47.4069, 99.3838))
+            glyph.addCurve(to: p(70.8139, 82.3605), control1: p(67.2674, 99.3838), control2: p(70.8139, 95.1279))
+            glyph.addCurve(to: p(70.8139, 70.3023), control1: p(70.8139, 75.9768), control2: p(70.8139, 75.0459))
+            glyph.addCurve(to: p(96.3076, 70.4651), control1: p(70.8139, 53.2791), control2: p(96.3076, 53.4418))
+            glyph.addLine(to: p(96.3076, 82.3605))
+            ctx.stroke(glyph, with: .color(Theme.beige), style: StrokeStyle(lineWidth: 15.6 * k, lineCap: .butt, lineJoin: .miter))
+            let r = 7.8 * k, c = p(96.5209, 99.2651)
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(Theme.lime))
         }
         .frame(width: size, height: size)
+        .overlay(RoundedRectangle(cornerRadius: size * 15.35 / 130, style: .continuous)
+            .strokeBorder(Theme.beige.opacity(0.08), lineWidth: 1))
         .help("Orgize")
     }
 }

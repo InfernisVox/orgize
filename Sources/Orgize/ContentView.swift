@@ -148,17 +148,6 @@ struct IconRail: View {
     @Environment(AppStore.self) private var store
     @Namespace private var ns
     @ViewState private var hovered: AppSection?
-    @ViewState private var erased: AppSection?
-
-    /// Hide the hovered rail icon and draw it back on, layer by layer.
-    private func redrawRail(_ s: AppSection) {
-        var t = Transaction(); t.disablesAnimations = true
-        withTransaction(t) { erased = s }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(16))
-            withAnimation(.default) { if erased == s { erased = nil } }
-        }
-    }
 
     var body: some View {
         VStack(spacing: Theme.xs) {
@@ -187,16 +176,7 @@ struct IconRail: View {
     private func item(_ s: AppSection) -> some View {
         let on = store.section == s
         return Button { store.section = s } label: {
-            ZStack {
-                if erased != s {
-                    Image(systemName: s.symbol)
-                        .font(.system(size: 17, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? Theme.foreground : (hovered == s ? Theme.foreground.opacity(0.85) : Theme.mutedText))
-                        .symbolEffect(.bounce, value: on)
-                        .transition(.symbolEffect(.drawOn.individually, options: .speed(IconDraw.speed)))
-                }
-            }
-                .animation(Theme.quick, value: hovered)
+            RailIcon(symbol: s.symbol, on: on, hover: hovered == s)
                 .frame(width: 44, height: 44)
                 .background {
                     if on {
@@ -217,10 +197,7 @@ struct IconRail: View {
                 .contentShape(Rectangle())
                 .modifier(HoverHighlight(enabled: !on))
                 .onHover { h in
-                    if h {
-                        hovered = s
-                        if !on { redrawRail(s) }
-                    } else if hovered == s { hovered = nil }
+                    if h { hovered = s } else if hovered == s { hovered = nil }
                 }
         }
         .buttonStyle(.plain)
@@ -309,6 +286,27 @@ struct Logo: View {
         img.isTemplate = true
         return img
     }()
+}
+
+/// Rail symbol: draws itself on, layer by layer, when hovered or selected (same effect as the home icons).
+struct RailIcon: View {
+    let symbol: String
+    let on: Bool
+    let hover: Bool
+    @ViewState private var shown = true
+    var body: some View {
+        ZStack {
+            if shown {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: on ? .semibold : .regular))
+                    .foregroundStyle(on || hover ? Theme.foreground : Theme.mutedText)
+                    .transition(.symbolEffect(.drawOn.individually, options: .speed(IconDraw.speed)))
+            }
+        }
+        .animation(Theme.quick, value: hover)
+        .onChange(of: hover) { _, h in if h && !on { IconDraw.redraw($shown) } }
+        .onChange(of: on) { _, o in if o { IconDraw.redraw($shown) } }
+    }
 }
 
 // MARK: - Top bar

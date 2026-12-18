@@ -870,7 +870,7 @@ struct HoverIcon: View {
 /// Hover redraw of SF Symbols: hide at once, then draw back on layer by layer.
 enum IconDraw {
     /// Below 1 = slower than the system default; each layer finishes before the next one starts.
-    static let speed: Double = 0.85
+    static let speed: Double = 1.1
 
     @MainActor static func redraw(_ shown: Binding<Bool>) {
         var t = Transaction(); t.disablesAnimations = true

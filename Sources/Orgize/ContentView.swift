@@ -224,37 +224,67 @@ struct IconRail: View {
     }
 }
 
+/// The stroke of the mark in assets/Logo.svg (viewBox 130×130), scaled to `rect`.
+struct LogoGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = rect.width / 130
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        var g = Path()
+        g.move(to: p(105.57, 32))
+        g.addCurve(to: p(45.5, 32), control1: p(83.1187, 32), control2: p(60.3954, 32))
+        g.addCurve(to: p(28.9239, 99.3838), control1: p(73, 66), control2: p(8.71889, 99.3838))
+        g.addCurve(to: p(52.372, 99.3838), control1: p(36.7952, 99.3838), control2: p(47.4069, 99.3838))
+        g.addCurve(to: p(70.8139, 82.3605), control1: p(67.2674, 99.3838), control2: p(70.8139, 95.1279))
+        g.addCurve(to: p(70.8139, 70.3023), control1: p(70.8139, 75.9768), control2: p(70.8139, 75.0459))
+        g.addCurve(to: p(96.3076, 70.4651), control1: p(70.8139, 53.2791), control2: p(96.3076, 53.4418))
+        g.addLine(to: p(96.3076, 82.3605))
+        return g.strokedPath(StrokeStyle(lineWidth: 15.6 * k, lineCap: .butt, lineJoin: .miter))
+    }
+    /// The lime dot.
+    static func dot(in rect: CGRect) -> CGRect {
+        let k = rect.width / 130, r = 7.8 * k
+        return CGRect(x: rect.minX + 96.5209 * k - r, y: rect.minY + 99.2651 * k - r, width: 2 * r, height: 2 * r)
+    }
+}
+
 /// The app mark from assets/Logo.svg, on the app icon's green → black gradient.
 struct Logo: View {
     var size: CGFloat = 28
     var body: some View {
         Canvas { ctx, sz in
-            let k = sz.width / 130 // Logo.svg viewBox is 130×130
-            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
-            let box = Path(roundedRect: CGRect(origin: .zero, size: sz), cornerRadius: 15.35 * k, style: .continuous)
+            let rect = CGRect(origin: .zero, size: sz)
+            let box = Path(roundedRect: rect, cornerRadius: sz.width * 15.35 / 130, style: .continuous)
             ctx.fill(box, with: .linearGradient(
                 Gradient(stops: [.init(color: Color(hex: "#082611"), location: 0),
                                  .init(color: Color(hex: "#041509"), location: 0.35),
                                  .init(color: .black, location: 0.85)]),
                 startPoint: .zero, endPoint: CGPoint(x: sz.width, y: sz.height)))
-            var glyph = Path()
-            glyph.move(to: p(105.57, 32))
-            glyph.addCurve(to: p(45.5, 32), control1: p(83.1187, 32), control2: p(60.3954, 32))
-            glyph.addCurve(to: p(28.9239, 99.3838), control1: p(73, 66), control2: p(8.71889, 99.3838))
-            glyph.addCurve(to: p(52.372, 99.3838), control1: p(36.7952, 99.3838), control2: p(47.4069, 99.3838))
-            glyph.addCurve(to: p(70.8139, 82.3605), control1: p(67.2674, 99.3838), control2: p(70.8139, 95.1279))
-            glyph.addCurve(to: p(70.8139, 70.3023), control1: p(70.8139, 75.9768), control2: p(70.8139, 75.0459))
-            glyph.addCurve(to: p(96.3076, 70.4651), control1: p(70.8139, 53.2791), control2: p(96.3076, 53.4418))
-            glyph.addLine(to: p(96.3076, 82.3605))
-            ctx.stroke(glyph, with: .color(Theme.beige), style: StrokeStyle(lineWidth: 15.6 * k, lineCap: .butt, lineJoin: .miter))
-            let r = 7.8 * k, c = p(96.5209, 99.2651)
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(Theme.lime))
+            ctx.fill(LogoGlyph().path(in: rect), with: .color(Theme.beige))
+            ctx.fill(Path(ellipseIn: LogoGlyph.dot(in: rect)), with: .color(Theme.lime))
         }
         .frame(width: size, height: size)
         .overlay(RoundedRectangle(cornerRadius: size * 15.35 / 130, style: .continuous)
             .strokeBorder(Theme.beige.opacity(0.08), lineWidth: 1))
         .help("Orgize")
     }
+
+    /// Monochrome template version for the menu bar (glyph and dot, no background).
+    @MainActor static let menuBarImage: NSImage = {
+        let pt: CGFloat = 18
+        let img = NSImage(size: NSSize(width: pt, height: pt), flipped: true) { r in
+            // Glyph and dot span x 17.1…105.6, y 24.2…107.2 of the 130 box: crop to a centred 88.5 square.
+            let box = CGRect(x: r.minX - 17.1 / 88.5 * r.width, y: r.minY - 21.5 / 88.5 * r.height,
+                             width: r.width * 130 / 88.5, height: r.height * 130 / 88.5)
+            let path = NSBezierPath()
+            let cg = LogoGlyph().path(in: box).cgPath
+            path.append(NSBezierPath(cgPath: cg))
+            path.appendOval(in: LogoGlyph.dot(in: box))
+            NSColor.black.setFill(); path.fill()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }()
 }
 
 // MARK: - Top bar

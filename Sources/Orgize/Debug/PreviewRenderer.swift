@@ -143,6 +143,12 @@ enum PreviewRenderer {
                    scheme: scheme, to: dir.appendingPathComponent("gantt-\(suffix).png"))
             render(MenuBarView().environment(store).environment(share).environment(sync), size: CGSize(width: 368, height: 680),
                    scheme: scheme, to: dir.appendingPathComponent("menubar-\(suffix).png"))
+            render(HStack(spacing: 6) {
+                       Image(nsImage: Logo.menuBarImage).renderingMode(.template)
+                       Text("Website Relaunch").font(.system(size: 13))
+                   }.padding(.horizontal, 8).frame(height: 24).background(Theme.surface),
+                   size: CGSize(width: 180, height: 24),
+                   scheme: scheme, to: dir.appendingPathComponent("menubar-icon-\(suffix).png"))
             render(HomeView(scrolls: false).environment(store).environment(share).environment(sync), size: CGSize(width: 1000, height: 980),
                    scheme: scheme, to: dir.appendingPathComponent("home-\(suffix).png"))
             render(CalendarPage(scrolls: false).environment(store).environment(share).environment(sync), size: CGSize(width: 1100, height: 760),

@@ -8,9 +8,9 @@ struct MenuBarLabel: View {
         let focus = store.planner.focus
         if store.data.showFocusInMenuBar, let focus {
             let title = focus.title.isEmpty ? "Ohne Titel" : focus.title
-            Label(title.count > 26 ? String(title.prefix(25)) + "…" : title, systemImage: "scope")
+            Label { Text(title.count > 26 ? String(title.prefix(25)) + "…" : title) } icon: { Image(nsImage: Logo.menuBarImage) }
         } else {
-            Image(systemName: "scope")
+            Image(nsImage: Logo.menuBarImage)
         }
     }
 }
@@ -43,7 +43,8 @@ struct MenuBarView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center) {
+            Logo(size: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text("KW \(Cal.weekNumber(Date())) · \(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))".uppercased())
                     .font(.ui(11, .semibold)).tracking(0.3)

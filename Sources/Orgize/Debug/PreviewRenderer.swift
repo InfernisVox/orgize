@@ -161,6 +161,13 @@ enum PreviewRenderer {
                 render(SettingsPage(scrolls: false).environment(store).environment(share).environment(sync).environment(inbox).environment(macCals), size: CGSize(width: 900, height: 1100),
                        scheme: scheme, to: dir.appendingPathComponent("settings-\(tab.rawValue)-\(suffix).png"))
             }
+            // Island settings with the gradient look: shows the strength slider at the bottom.
+            store.settingsTab = .everywhere
+            store.updateIsland { $0.look = .gradient }
+            render(SettingsPage(scrolls: false).environment(store).environment(share).environment(sync).environment(inbox).environment(macCals),
+                   size: CGSize(width: 900, height: 2600),
+                   scheme: scheme, to: dir.appendingPathComponent("settings-island-gradient-\(suffix).png"))
+            store.updateIsland { $0.look = .black }
             render(RecipesPanelPreview().environment(store).environment(share), size: CGSize(width: 232, height: 760),
                    scheme: scheme, to: dir.appendingPathComponent("recipes-panel-\(suffix).png"))
             render(ShoppingView(scrolls: false).environment(store).environment(share), size: CGSize(width: 900, height: 560),
@@ -195,6 +202,7 @@ enum PreviewRenderer {
                    size: expanded ? island.expandedSize : island.collapsedSize, scheme: .dark, to: dir.appendingPathComponent("\(name).png"))
         }
         islandShot("island", expanded: true)
+        islandShot("island-gradient", expanded: true) { $0.look = .gradient }
         NowPlaying.shared.previewSet(.init(title: "Teardrop", artist: "Massive Attack", playing: true, player: .music))
         islandShot("island-music", expanded: true) { $0.showMusic = true; $0.height = 300; $0.rightWing = .music }
         islandShot("island-music-collapsed", expanded: false) { $0.rightWing = .music }

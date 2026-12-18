@@ -28,7 +28,7 @@ struct IslandView: View {
                                 topRadius: floating ? 0 : (expanded ? 12 : 6),
                                 topRound: floating ? (expanded ? corner : small.height / 2) : 0)
         // The body grows out of its anchor: top edge fixed, bottom edge drops down, sides widen.
-        islandFill(shape, look: s.look)
+        islandFill(shape, look: s.look, strength: s.gradientStrength, expanded: expanded)
             .frame(width: expanded ? big.width : small.width, height: expanded ? big.height : small.height)
             .overlay(alignment: .top) {
                 ZStack(alignment: .top) {
@@ -64,9 +64,25 @@ struct IslandView: View {
     }
 
     @ViewBuilder
-    private func islandFill(_ shape: IslandShape, look: IslandSettings.Look) -> some View {
+    private func islandFill(_ shape: IslandShape, look: IslandSettings.Look, strength: Double, expanded: Bool) -> some View {
         switch look {
         case .black: shape.fill(Color.black)
+        case .gradient:
+            shape.fill(Color.black)
+                .overlay(
+                    ZStack {
+                        LinearGradient(stops: [.init(color: Theme.Green.s800, location: 0),
+                                               .init(color: Color(hex: "#05200C"), location: 0.4),
+                                               .init(color: .black, location: 0.9)],
+                                       startPoint: .bottomLeading, endPoint: .topTrailing)
+                        Image(decorative: Grain.tile, scale: 2)
+                            .resizable(resizingMode: .tile)
+                            .blendMode(.screen)
+                            .opacity(0.06)
+                    }
+                    .clipShape(shape)
+                    .opacity(expanded ? strength : 0)
+                    .animation(.easeOut(duration: 0.25), value: expanded))
         case .glass:
             shape.fill(.ultraThinMaterial)
                 .overlay(shape.fill(Color.black.opacity(0.45)))

@@ -6,7 +6,8 @@ public struct IslandSettings: Codable, Hashable, Sendable {
     public enum Display: String, Codable, CaseIterable, Sendable { case automatic, main, builtIn }
     public enum Trigger: String, Codable, CaseIterable, Sendable { case hover, click }
     public enum Wing: String, Codable, CaseIterable, Sendable { case openCount, nextDue, todayProgress, music, none }
-    public enum Look: String, Codable, CaseIterable, Sendable { case black, glass }
+    /// `gradient`: black while closed (blends with the notch), Orgize's green → black gradient with grain when open.
+    public enum Look: String, Codable, CaseIterable, Sendable { case black, glass, gradient }
 
     /// Docked at the top edge (default: over the notch) or floating anywhere as a pill.
     public var placement: Placement = .top
@@ -36,6 +37,8 @@ public struct IslandSettings: Codable, Hashable, Sendable {
     public var showMusic = false
     public var taskCount = 6
     public var look: Look = .black
+    /// Look `gradient`: how strongly the green gradient shows when open (0 = black, 1 = full).
+    public var gradientStrength: Double = 0.7
 
     public static let widthRange: ClosedRange<Double> = 420...980
     public static let heightRange: ClosedRange<Double> = 160...460
@@ -43,6 +46,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
     public static let cornerRange: ClosedRange<Double> = 10...40
     public static let delayRange: ClosedRange<Double> = 0...1
     public static let taskCountRange: ClosedRange<Int> = 2...10
+    public static let gradientRange: ClosedRange<Double> = 0.1...1
 
     public init() {}
 
@@ -57,6 +61,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
         s.wingWidth = min(max(wingWidth, Self.wingRange.lowerBound), Self.wingRange.upperBound)
         s.cornerRadius = min(max(cornerRadius, Self.cornerRange.lowerBound), Self.cornerRange.upperBound)
         s.hoverDelay = min(max(hoverDelay, Self.delayRange.lowerBound), Self.delayRange.upperBound)
+        s.gradientStrength = min(max(gradientStrength, Self.gradientRange.lowerBound), Self.gradientRange.upperBound)
         s.taskCount = min(max(taskCount, Self.taskCountRange.lowerBound), Self.taskCountRange.upperBound)
         if !s.showTasks && !s.showNotes { s.showTasks = true }
         return s
@@ -74,7 +79,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case placement, topOffset, floatX, floatY, width, height, wingWidth, cornerRadius, display, trigger, hoverDelay
-        case hideInFullscreen, haptics, leftWing, rightWing, showTasks, showNotes, notesFirst, showMusic, taskCount, look
+        case hideInFullscreen, haptics, leftWing, rightWing, showTasks, showNotes, notesFirst, showMusic, taskCount, look, gradientStrength
     }
 
     /// Tolerant: every field is optional, unknown enum values fall back to the default.
@@ -92,6 +97,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
         showTasks = v(.showTasks, d.showTasks); showNotes = v(.showNotes, d.showNotes); notesFirst = v(.notesFirst, d.notesFirst)
         showMusic = v(.showMusic, d.showMusic)
         taskCount = v(.taskCount, d.taskCount); look = v(.look, d.look)
+        gradientStrength = v(.gradientStrength, d.gradientStrength)
         self = self.clamped
     }
 }

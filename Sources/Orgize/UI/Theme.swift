@@ -60,6 +60,29 @@ enum Theme {
     /// Board / cluster canvas.
     static let canvas = dynamic(light: "#FAFAFA", dark: "#0C0C0E")
 
+    /// Tints of the logo beige, 50 (almost white) … 900 (almost black). 200 is the logo beige.
+    enum Beige {
+        static let s50 = Color(hex: "#FAFAF3"), s100 = Color(hex: "#F5F5E8"), s200 = Color(hex: "#ECECD4")
+        static let s300 = Color(hex: "#DCDCBF"), s400 = Color(hex: "#C4C4A4"), s500 = Color(hex: "#A3A391")
+        static let s600 = Color(hex: "#828272"), s700 = Color(hex: "#5F5F53"), s800 = Color(hex: "#3D3D35")
+        static let s900 = Color(hex: "#22221D")
+    }
+    /// From pale lime to the logo green. 300 is the logo lime, 900 the logo green.
+    enum Green {
+        static let s50 = Color(hex: "#F7FBDF"), s100 = Color(hex: "#EEF6C0"), s200 = Color(hex: "#E2F08A")
+        static let s300 = Color(hex: "#D1E91F"), s400 = Color(hex: "#B5CB12"), s500 = Color(hex: "#8FA10C")
+        static let s600 = Color(hex: "#6B7A08"), s700 = Color(hex: "#4A5606"), s800 = Color(hex: "#163A12")
+        static let s900 = Color(hex: "#0A2D14")
+    }
+
+    // Switches and sliders, built from the scales so the thumb always stands off its track.
+    static let controlOnTrack = dynamic(light: "#6B7A08", dark: "#D1E91F")    // Green 600 / 300
+    static let controlOnThumb = dynamic(light: "#FFFFFF", dark: "#0A2D14")    // white / Green 900
+    static let controlOffTrack = dynamic(light: "#E4E4DA", dark: "#3D3D35")   // – / Beige 800
+    static let controlOffEdge = dynamic(light: "#C4C4B8", dark: "#5F5F53")    // – / Beige 700
+    static let controlOffThumb = dynamic(light: "#FFFFFF", dark: "#DCDCBF")   // white / Beige 300
+    static let sliderKnob = dynamic(light: "#FFFFFF", dark: "#F5F5E8")        // white / Beige 100
+
     static func dynamic(light: String, dark: String) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -530,24 +553,70 @@ struct MaybeScroll<Content: View>: View {
 
 // MARK: - Settings building blocks
 
-/// shadcn "Switch": pill track, beige thumb, lime when on.
+/// shadcn "Switch". On: lime track, dark green thumb (dark mode) / olive track, white thumb (light).
+/// Off: muted track with a clearly lighter thumb.
 struct ShadSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Button { withAnimation(Theme.snappy) { configuration.isOn.toggle() } } label: {
+        let on = configuration.isOn
+        return Button { withAnimation(Theme.snappy) { configuration.isOn.toggle() } } label: {
             HStack(spacing: Theme.m) {
                 configuration.label
                 Spacer(minLength: Theme.m)
                 Capsule()
-                    .fill(configuration.isOn ? Theme.accent : Theme.borderStrong)
+                    .fill(on ? Theme.controlOnTrack : Theme.controlOffTrack)
+                    .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.controlOffEdge, lineWidth: 1))
                     .frame(width: 36, height: 20)
-                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                        Circle().fill(Theme.beige).frame(width: 16, height: 16).padding(2)
-                            .shadow(color: .black.opacity(0.15), radius: 1, y: 1)
+                    .overlay(alignment: on ? .trailing : .leading) {
+                        Circle().fill(on ? Theme.controlOnThumb : Theme.controlOffThumb)
+                            .frame(width: 16, height: 16).padding(2)
+                            .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
                     }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Slider in the switch's colours: muted track, lime fill, a plain round knob (no outline) like the system slider.
+struct ShadSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var step: Double? = nil
+    @ViewState private var dragging = false
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, thumb: CGFloat = 18
+            let span = range.upperBound - range.lowerBound
+            let f = span > 0 ? CGFloat((value - range.lowerBound) / span) : 0
+            let x = (w - thumb) * min(max(f, 0), 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.controlOffTrack)
+                    .overlay(Capsule().strokeBorder(Theme.controlOffEdge, lineWidth: 1))
+                    .frame(height: 6)
+                Capsule().fill(Theme.controlOnTrack).frame(width: x + thumb / 2, height: 6)
+                Circle().fill(Theme.sliderKnob)
+                    .frame(width: thumb, height: thumb)
+                    .scaleEffect(dragging ? 1.1 : 1)
+                    .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+                    .shadow(color: .black.opacity(0.12), radius: 0.5)
+                    .offset(x: x)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { d in
+                    dragging = true
+                    let t = Double(min(max((d.location.x - thumb / 2) / max(w - thumb, 1), 0), 1))
+                    var v = range.lowerBound + t * span
+                    if let step, step > 0 { v = (v / step).rounded() * step }
+                    value = min(max(v, range.lowerBound), range.upperBound)
+                }
+                .onEnded { _ in dragging = false })
+            .animation(Theme.quick, value: dragging)
+        }
+        .frame(height: 20)
     }
 }
 

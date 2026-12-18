@@ -22,7 +22,7 @@ struct IslandSettingsCards: View {
                     if s.placement == .top {
                         SettingRow(title: "Seitlich verschieben", detail: s.centred ? "Mittig" : (s.topOffset < 0 ? "Nach links" : "Nach rechts")) {
                             HStack(spacing: Theme.s) {
-                                Slider(value: bind(\.topOffset), in: -1...1).frame(width: 200)
+                                ShadSlider(value: bind(\.topOffset), range: -1...1).frame(width: 200)
                                 Button("Mitte") { store.updateIsland { $0.topOffset = 0 } }
                                     .buttonStyle(GhostButtonStyle()).disabled(s.centred)
                             }
@@ -87,9 +87,19 @@ struct IslandSettingsCards: View {
                 SettingRow(title: "Spürbares Feedback", detail: "Kurzes Klicken im Trackpad beim Öffnen.") {
                     Toggle("", isOn: bind(\.haptics)).toggleStyle(ShadSwitch()).labelsHidden()
                 }
-                SettingRow(title: "Aussehen", detail: "Schwarz verschmilzt mit der Notch, Glas lässt den Hintergrund durchscheinen.") {
-                    SegmentedTabs(items: [(IslandSettings.Look.black, "Schwarz"), (.glass, "Glas")],
+                SettingRow(title: "Aussehen", detail: "Schwarz verschmilzt mit der Notch, Glas lässt den Hintergrund durchscheinen, Verlauf zeigt geöffnet den grünen Orgize-Verlauf.") {
+                    SegmentedTabs(items: [(IslandSettings.Look.black, "Schwarz"), (.glass, "Glas"), (.gradient, "Verlauf")],
                                   selection: bind(\.look), fill: false).fixedSize()
+                }
+                if store.data.island.look == .gradient {
+                    SettingRow(title: "Stärke des Verlaufs", detail: "Wie deutlich das Grün in der geöffneten Island zu sehen ist.") {
+                        HStack(spacing: Theme.s) {
+                            ShadSlider(value: bind(\.gradientStrength), range: IslandSettings.gradientRange).frame(width: 200)
+                            Text("\(Int((store.data.island.gradientStrength * 100).rounded())) %")
+                                .font(.ui(12)).monospacedDigit().foregroundStyle(Theme.mutedText)
+                                .frame(width: 52, alignment: .trailing)
+                        }
+                    }
                 }
                 HStack {
                     Button("Island kurz öffnen") { IslandController.shared.peek() }.buttonStyle(OutlineButtonStyle())
@@ -123,7 +133,7 @@ struct IslandSettingsCards: View {
                         unit: String, detail: String? = nil) -> some View {
         SettingRow(title: title, detail: detail) {
             HStack(spacing: Theme.s) {
-                Slider(value: value, in: range, step: step).frame(width: 200)
+                ShadSlider(value: value, range: range, step: step).frame(width: 200)
                 Text(unit == "s" ? String(format: "%.2f s", value.wrappedValue) : "\(Int(value.wrappedValue)) \(unit)")
                     .font(.ui(12)).monospacedDigit().foregroundStyle(Theme.mutedText)
                     .frame(width: 52, alignment: .trailing)

@@ -13,14 +13,15 @@ enum PreviewRenderer {
 
         if ProcessInfo.processInfo.environment["ORGIZE_REAL_RECIPE"] != nil, let real = DataFile.load() {
             let st = AppStore(sample: true)
+            let stShare = CookShareSession(store: st) // never connects in previews
             for r in real.recipes.reversed() { st.addRecipe(r) }
             for r in real.recipes {
                 st.openRecipeID = r.id
-                render(RecipesView(scrolls: false).environment(st), size: CGSize(width: 1200, height: 900),
+                render(RecipesView(scrolls: false).environment(st).environment(stShare), size: CGSize(width: 1200, height: 900),
                        scheme: .dark, to: dir.appendingPathComponent("real-\(r.id.uuidString.prefix(4)).png"))
             }
             st.openRecipeID = nil
-            render(RecipesView(scrolls: false).environment(st), size: CGSize(width: 1100, height: 720),
+            render(RecipesView(scrolls: false).environment(st).environment(stShare), size: CGSize(width: 1100, height: 720),
                    scheme: .dark, to: dir.appendingPathComponent("real-grid.png"))
             exit(0)
         }

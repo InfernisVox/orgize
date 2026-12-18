@@ -593,6 +593,57 @@ public enum RecipeCategory: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 }
 
+/// Diet tag. Vegan recipes also count as vegetarian when filtering.
+public enum RecipeDiet: String, Codable, CaseIterable, Identifiable, Sendable {
+    case vegetarian, vegan
+
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .vegetarian: "Vegetarisch"
+        case .vegan: "Vegan"
+        }
+    }
+    public var emoji: String {
+        switch self {
+        case .vegetarian: "🥕"
+        case .vegan: "🌱"
+        }
+    }
+    /// Short form for small chips.
+    public var short: String {
+        switch self {
+        case .vegetarian: "Veggie"
+        case .vegan: "Vegan"
+        }
+    }
+
+    /// Does a recipe with this tag fit the filter `f`? Vegan fits "vegetarisch" too.
+    public func fits(_ f: RecipeDiet) -> Bool { self == f || (self == .vegan && f == .vegetarian) }
+
+    static let meat = ["fleisch", "hähnchen", "huhn", "hühnchen", "hühner", "pute", "rind", "schwein", "speck", "schinken", "salami",
+                       "wurst", "hackfleisch", "lamm", "kalb", " ente", " gans", "wildschwein", " reh ", "chorizo", "bacon", "pancetta", "prosciutto",
+                       "fisch", "lachs", "thunfisch", "garnele", "shrimp", "krabbe", "sardelle", "anchovi", "muschel", "tintenfisch",
+                       "gelatine", "brühe vom", "chicken", "beef", "pork", "ham", "turkey", "lamb", "fish", "salmon", "tuna",
+                       "prawn", "anchov", "sausage", "gelatin", "worcester"]
+    static let animal = ["milch", "butter", "sahne", "rahm", "käse", "quark", "joghurt", "jogurt", "schmand", "creme fraiche", "crème fraîche",
+                         "mascarpone", "mozzarella", "parmesan", "feta", "ricotta", "ei", "eier", "eigelb", "eiweiß", "honig", "ghee",
+                         "milk", "cheese", "cream", "yogurt", "yoghurt", "egg", "eggs", "honey"]
+    static let plantBased = ["vegan", "pflanzlich", "hafer", "soja", "mandel", "kokos", "erdnuss", "nussbutter", "plant", "oat", "almond", "coconut", "peanut"]
+
+    /// Rough guess from ingredient names; nil when meat or fish shows up.
+    public static func guess(ingredients: [RecipeIngredient]) -> RecipeDiet? {
+        guard !ingredients.isEmpty else { return nil }
+        let names = ingredients.map { " " + $0.name.lowercased() + " " }
+        func has(_ n: String, _ words: [String]) -> Bool {
+            words.contains { w in w.count <= 3 ? n.contains(" \(w) ") : n.contains(w) }
+        }
+        if names.contains(where: { has($0, meat) && !has($0, ["vegan", "vegetar", "plant"]) }) { return nil }
+        let animalBased = names.contains { has($0, animal) && !has($0, plantBased) }
+        return animalBased ? .vegetarian : .vegan
+    }
+}
+
 public struct RecipeIngredient: Codable, Hashable, Sendable, Identifiable {
     public var id: UUID
     /// Original line, e.g. "200 g Spaghetti".
@@ -664,6 +715,8 @@ public struct Recipe: Codable, Hashable, Sendable, Identifiable {
     public var titleEdited: Bool? = nil
     /// Units converted to metric (RecipeMetric.version); nil = not yet.
     public var metric: Int? = nil
+    /// Vegetarian or vegan (guessed on import, editable); nil = neither.
+    public var diet: RecipeDiet? = nil
 
     public init(id: UUID = UUID(), title: String, sourceURL: String? = nil, imageFile: String? = nil, servings: Int = 2,
                 prepMinutes: Int? = nil, cookMinutes: Int? = nil, totalMinutes: Int? = nil,

@@ -377,6 +377,19 @@ struct RecipesPanel: View {
                             }
                         }
                     }
+                    let diets = RecipeDiet.allCases.map { d in (d, all.filter { $0.diet?.fits(d) == true }.count) }.filter { $0.1 > 0 }
+                    if !diets.isEmpty {
+                        PanelSection("Ernährung") {
+                            ForEach(diets, id: \.0) { d, n in
+                                PanelRow(title: d.label, count: n,
+                                         selected: store.recipeFilter == .diet(d) && store.openRecipeID == nil) {
+                                    Text(d.emoji).font(.system(size: 12))
+                                } action: {
+                                    withAnimation(Theme.snappy) { store.recipeFilter = .diet(d); store.openRecipeID = nil }
+                                }
+                            }
+                        }
+                    }
                     let ingredients = RecipesPanel.commonIngredients(all)
                     if !ingredients.isEmpty {
                         PanelSection("Zutaten", open: false, badge: store.recipeIngredients.isEmpty ? nil : "\(store.recipeIngredients.count)") {

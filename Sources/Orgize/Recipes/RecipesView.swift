@@ -34,6 +34,7 @@ struct RecipesView: View {
             case .quick: (r.minutes ?? 999) <= 30
             case .source(let h): r.sourceHost == h
             case .category(let c): r.category == c
+            case .diet(let d): r.diet?.fits(d) == true
             }
             guard f else { return false }
             if !store.recipeIngredients.isEmpty {
@@ -81,6 +82,7 @@ struct RecipesView: View {
         case .quick: "Schnelle Rezepte"
         case .source(let h): h
         case .category(let c): c.label
+        case .diet(let d): d.label
         }
     }
 
@@ -104,13 +106,20 @@ struct RecipeCard: View {
                 .buttonStyle(.plain)
                 .overlay(alignment: .topTrailing) { favoriteButton.padding(Theme.s) }
                 .overlay(alignment: .topLeading) {
-                    if let c = recipe.category {
-                        Text("\(c.emoji) \(c.label)").font(.ui(11, .medium)).foregroundStyle(Theme.beige)
-                            .padding(.horizontal, 7).frame(height: 22)
-                            .background(Capsule().fill(.black.opacity(0.5)))
-                            .padding(Theme.s)
-                            .allowsHitTesting(false)
+                    HStack(spacing: 4) {
+                        if let c = recipe.category {
+                            Text("\(c.emoji) \(c.label)").font(.ui(11, .medium)).foregroundStyle(Theme.beige)
+                                .padding(.horizontal, 7).frame(height: 22)
+                                .background(Capsule().fill(.black.opacity(0.5)))
+                        }
+                        if let d = recipe.diet {
+                            Text("\(d.emoji) \(d.short)").font(.ui(11, .semibold)).foregroundStyle(Theme.onAccent)
+                                .padding(.horizontal, 7).frame(height: 22)
+                                .background(Capsule().fill(Theme.lime.opacity(0.9)))
+                        }
                     }
+                    .padding(Theme.s)
+                    .allowsHitTesting(false)
                 }
                 .overlay(alignment: .bottomLeading) {
                     if let host = recipe.sourceHost {
@@ -502,6 +511,7 @@ struct RecipeDetail: View {
                             .font(.ui(12)).foregroundStyle(Theme.mutedText)
                     }
                     RecipeMeta(recipe: r, servings: servings)
+                    HStack(spacing: Theme.s) {
                     Menu {
                         ForEach(RecipeCategory.allCases) { c in
                             Button("\(c.emoji) \(c.label)") { store.updateRecipe(r.id) { $0.category = c } }
@@ -518,6 +528,8 @@ struct RecipeDetail: View {
                     .menuStyle(.button).menuIndicator(.hidden)
                     .buttonStyle(OutlineButtonStyle(height: 30))
                     .fixedSize()
+                    DietMenu(recipe: r)
+                    }
                     VStack(alignment: .leading, spacing: Theme.s) {
                         HStack {
                             Text("Zutaten").font(Typo.headline)
@@ -987,5 +999,35 @@ struct CookStamp: View {
         }
         .foregroundStyle(Theme.mutedText)
         .help("Abgehakt von \(name)")
+    }
+}
+
+
+// MARK: - Diet tag
+
+/// Vegetarisch / Vegan picker next to the category.
+struct DietMenu: View {
+    @Environment(AppStore.self) private var store
+    let recipe: Recipe
+
+    var body: some View {
+        Menu {
+            ForEach(RecipeDiet.allCases) { d in
+                Button("\(d.emoji) \(d.label)") { store.updateRecipe(recipe.id) { $0.diet = d } }
+            }
+            Divider()
+            Button("Mit Fleisch oder Fisch") { store.updateRecipe(recipe.id) { $0.diet = nil } }
+        } label: {
+            HStack(spacing: 6) {
+                Text(recipe.diet.map { "\($0.emoji) \($0.label)" } ?? "Ernährung")
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .font(.ui(13, .medium))
+            .foregroundStyle(recipe.diet == nil ? Theme.mutedText : Theme.accent)
+        }
+        .menuStyle(.button).menuIndicator(.hidden)
+        .buttonStyle(OutlineButtonStyle(height: 30))
+        .fixedSize()
+        .help("Vegetarisch oder vegan markieren")
     }
 }

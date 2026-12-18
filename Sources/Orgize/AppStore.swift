@@ -64,7 +64,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 }
 
 enum RecipeFilter: Hashable {
-    case all, favorites, quick, source(String), category(RecipeCategory)
+    case all, favorites, quick, source(String), category(RecipeCategory), diet(RecipeDiet)
 }
 
 @MainActor

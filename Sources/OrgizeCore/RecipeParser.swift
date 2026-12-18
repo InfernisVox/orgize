@@ -77,6 +77,7 @@ public enum RecipeParser {
             return nil
         }.joined(separator: ", ")
         recipe.category = RecipeCategory.guess(title: title, siteCategory: site.isEmpty ? nil : site)
+        recipe.diet = RecipeDiet.guess(ingredients: ingredients)
         return Page(recipe: recipe, imageURL: imageURL(r["image"], base: url))
     }
 
@@ -166,6 +167,7 @@ public enum RecipeParser {
         var r = Recipe(title: title, ingredients: ingredients, steps: simplify(steps).map { RecipeStep(text: $0) })
         r.macros = estimateMacros(ingredients, servings: r.servings)
         r.category = RecipeCategory.guess(title: title)
+        r.diet = RecipeDiet.guess(ingredients: ingredients)
         return r
     }
 

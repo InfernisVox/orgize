@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 public extension Color {
     init(hex: String) {
@@ -20,6 +21,12 @@ public extension Color {
 
 /// Colors from the Gantt reference (Figma "Methodensammlung – Gantt Chart").
 public enum Palette {
+    /// Brand (assets/Logo.svg): beige replaces white, lime is the highlight.
+    public static let beige = Color(hex: "#ECECD4")
+    /// Lime in dark mode, darker olive lime in light mode (readable on light backgrounds).
+    public static let accent = Color(nsColor: NSColor(name: nil) { a in
+        NSColor(Color(hex: a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "#D1E91F" : "#5E6E00"))
+    })
     public static let level1 = Color(hex: "#7F14F0")     // Gesamttask (purple)
     public static let level2 = Color(hex: "#FFCD29")     // Subtask (yellow)
     public static let level3 = Color(hex: "#FFE299")     // Sub-subtask (light yellow)
@@ -91,7 +98,7 @@ public struct KindGlyph: View {
         Group {
             switch kind {
             case .milestone, .presentation:
-                Diamond().fill(color).overlay(Diamond().stroke(.white.opacity(0.9), lineWidth: size * 0.1))
+                Diamond().fill(color).overlay(Diamond().stroke(Palette.beige.opacity(0.9), lineWidth: size * 0.1))
             case .appointment:
                 Circle().fill(color)
             default:
@@ -109,7 +116,7 @@ public struct MonogramAvatar: View {
     public var body: some View {
         Text(person.monogram)
             .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
-            .foregroundStyle(.white)
+            .foregroundStyle(Palette.beige)
             .frame(width: size, height: size)
             .background(Circle().fill(Palette.avatar(person.colorIndex).gradient))
             .overlay(Circle().strokeBorder(.background, lineWidth: max(1, size * 0.08)))

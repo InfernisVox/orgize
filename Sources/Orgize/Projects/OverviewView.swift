@@ -450,7 +450,7 @@ struct ClusterView: View {
             } else {
                 // Sphere shading: light from the top left.
                 layer.fill(Path(ellipseIn: rect), with: .radialGradient(
-                    Gradient(colors: [Color.white.opacity(0.85), color, color.opacity(0.75)]),
+                    Gradient(colors: [Theme.beige.opacity(0.85), color, color.opacity(0.75)]),
                     center: CGPoint(x: p.x - r * 0.35, y: p.y - r * 0.4), startRadius: 0, endRadius: r * 1.5))
                 layer.fill(Path(ellipseIn: rect), with: .color(color.opacity(0.35)))
             }

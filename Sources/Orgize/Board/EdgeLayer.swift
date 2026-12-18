@@ -44,13 +44,13 @@ struct EdgeLayer: View {
             // Small red tag on each clashing connector: "Zeitlicher Konflikt · −1 Tag"
             for (p, c) in labels where labelsOnly {
                 let text = ctx.resolve((Text(Image(systemName: "exclamationmark.triangle.fill")).font(.system(size: 9, weight: .bold))
-                    + Text("  " + c.shortLabel).font(.ui(10.5, .semibold))).foregroundStyle(.white))
+                    + Text("  " + c.shortLabel).font(.ui(10.5, .semibold))).foregroundStyle(Theme.beige))
                 let size = text.measure(in: CGSize(width: 400, height: 40))
                 let rect = CGRect(x: p.x - size.width / 2 - 8, y: p.y - size.height / 2 - 4,
                                   width: size.width + 16, height: size.height + 8)
                 let pill = Path(roundedRect: rect, cornerRadius: rect.height / 2)
                 ctx.fill(pill, with: .color(Theme.conflict))
-                ctx.stroke(pill, with: .color(.white.opacity(0.9)), lineWidth: 1.5)
+                ctx.stroke(pill, with: .color(Theme.beige.opacity(0.9)), lineWidth: 1.5)
                 ctx.draw(text, at: p, anchor: .center)
             }
             // Live link while dragging from a port

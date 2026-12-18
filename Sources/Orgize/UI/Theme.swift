@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import OrgizeCore
 
-/// Design tokens in the style of shadcn/ui (zinc neutrals, orange primary, Geist type).
+/// Design tokens in the style of shadcn/ui (zinc neutrals, lime primary, beige instead of white, Geist type).
 ///
 /// Layout follows a 4/8 pt grid. Surfaces are flat with 1 pt borders and small radii;
 /// motion is short (120–250 ms) and only on state changes, so the UI stays cheap to draw.
@@ -24,30 +24,38 @@ enum Theme {
     static let fieldRadius: CGFloat = 8
     static let controlRadius: CGFloat = 8
 
-    // Colours (zinc scale)
-    static let accent = dynamic(light: "#F97316", dark: "#F97316")        // orange-500 = primary
-    static let accentSoft = dynamic(light: "#FFF1E6", dark: "#2A1A0E")
+    // Brand (assets/Logo.svg): green 0A2D14, lime D1E91F, beige ECECD4.
+    static let beige = Color(hex: "#ECECD4")
+    static let lime = Color(hex: "#D1E91F")
+    static let brandGreen = Color(hex: "#0A2D14")
+
+    // Colours (zinc scale, beige instead of white)
+    /// Highlight. Lime in dark mode; a darker olive lime in light mode so text and icons stay readable on beige.
+    static let accent = dynamic(light: "#5E6E00", dark: "#D1E91F")
+    /// Text and icons on an `accent` fill.
+    static let onAccent = dynamic(light: "#ECECD4", dark: "#0A2D14")
+    static let accentSoft = dynamic(light: "#DFE6A8", dark: "#1C2208")
     static let green = dynamic(light: "#16A34A", dark: "#22C55E")
     static let red = dynamic(light: "#DC2626", dark: "#EF4444")
     /// Time clashes (subtask outside its parent, task before its prerequisite).
     static let conflict = red
-    static let border = dynamic(light: "#E4E4E7", dark: "#27272A")         // zinc-200 / zinc-800
-    static let borderStrong = dynamic(light: "#D4D4D8", dark: "#3F3F46")   // zinc-300 / zinc-700
-    static let muted = dynamic(light: "#F4F4F5", dark: "#18181B")          // zinc-100 / zinc-900
-    static let fill = dynamic(light: "#F4F4F5", dark: "#232326")
-    static let mutedText = dynamic(light: "#71717A", dark: "#A1A1AA")      // zinc-500 / zinc-400
-    static let foreground = dynamic(light: "#09090B", dark: "#FAFAFA")
+    static let border = dynamic(light: "#D6D6BC", dark: "#27272A")
+    static let borderStrong = dynamic(light: "#C6C6AC", dark: "#3F3F46")
+    static let muted = dynamic(light: "#E2E2C8", dark: "#18181B")
+    static let fill = dynamic(light: "#E2E2C8", dark: "#232326")
+    static let mutedText = dynamic(light: "#6B6B5C", dark: "#A3A391")
+    static let foreground = dynamic(light: "#09090B", dark: "#ECECD4")
     static let ring = accent
 
     /// Main content background.
-    static let background = dynamic(light: "#FFFFFF", dark: "#09090B")
+    static let background = dynamic(light: "#ECECD4", dark: "#09090B")
     /// Sidebar / rail background.
-    static let sidebar = dynamic(light: "#FAFAFA", dark: "#111113")
+    static let sidebar = dynamic(light: "#E6E6CC", dark: "#111113")
     /// Cards and popovers.
-    static let cardColor = dynamic(light: "#FFFFFF", dark: "#141416")
+    static let cardColor = dynamic(light: "#F1F1DC", dark: "#141416")
     static var card: some ShapeStyle { cardColor }
     /// Board / cluster canvas.
-    static let canvas = dynamic(light: "#FAFAFA", dark: "#0C0C0E")
+    static let canvas = dynamic(light: "#E6E6CC", dark: "#0C0C0E")
 
     static func dynamic(light: String, dark: String) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -210,7 +218,7 @@ struct Badge: View {
         switch style {
         case .outline: Theme.foreground.opacity(0.8)
         case .soft(let c): c
-        case .solid: .white
+        case .solid: Theme.beige
         }
     }
     private var background: Color {
@@ -279,7 +287,7 @@ struct PrimaryButtonStyle: ButtonStyle {
                 .font(.ui(14, .medium))
                 .padding(.horizontal, Theme.l)
                 .frame(height: height)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.onAccent)
                 .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
                     .fill(Theme.accent.opacity(configuration.isPressed ? 0.8 : hover ? 0.9 : 1)))
                 .contentShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
@@ -317,7 +325,7 @@ struct GlassCircleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(tint == nil ? Theme.foreground : Color.white)
+            .foregroundStyle(tint == nil ? Theme.foreground : Theme.onAccent)
             .frame(width: size, height: size)
             .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
                 .fill(tint ?? (configuration.isPressed ? Theme.fill : Theme.cardColor)))
@@ -467,6 +475,7 @@ struct CheckCircle: View {
     var color: Color = Theme.accent
     var size: CGFloat = 20
     var ring: Color = Theme.borderStrong
+    var tick: Color = Theme.onAccent
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
@@ -475,7 +484,7 @@ struct CheckCircle: View {
                 .strokeBorder(done ? color : ring, lineWidth: 1.5)
             TickShape()
                 .trim(from: 0, to: done ? 1 : 0)
-                .stroke(.white, style: StrokeStyle(lineWidth: max(1.6, size * 0.1), lineCap: .round, lineJoin: .round))
+                .stroke(tick, style: StrokeStyle(lineWidth: max(1.6, size * 0.1), lineCap: .round, lineJoin: .round))
                 .frame(width: size * 0.52, height: size * 0.4)
         }
         .frame(width: size, height: size)
@@ -518,7 +527,7 @@ struct MaybeScroll<Content: View>: View {
 
 // MARK: - Settings building blocks
 
-/// shadcn "Switch": pill track, white thumb, orange when on.
+/// shadcn "Switch": pill track, beige thumb, lime when on.
 struct ShadSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { withAnimation(Theme.snappy) { configuration.isOn.toggle() } } label: {
@@ -529,7 +538,7 @@ struct ShadSwitch: ToggleStyle {
                     .fill(configuration.isOn ? Theme.accent : Theme.borderStrong)
                     .frame(width: 36, height: 20)
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                        Circle().fill(.white).frame(width: 16, height: 16).padding(2)
+                        Circle().fill(Theme.beige).frame(width: 16, height: 16).padding(2)
                             .shadow(color: .black.opacity(0.15), radius: 1, y: 1)
                     }
             }
@@ -613,4 +622,58 @@ struct SettingsCard<Content: View>: View {
         .pageCard()
         .clipped()
     }
+}
+
+// MARK: - Window backdrop
+
+extension Theme {
+    /// Window-level surfaces: beige in light mode; in dark mode see-through so `AppBackdrop` shows.
+    static let surface = dynamicNS(light: NSColor(Color(hex: "#ECECD4")), dark: .clear)
+    static let sidebarSurface = dynamicNS(light: NSColor(Color(hex: "#E6E6CC")), dark: NSColor.black.withAlphaComponent(0.35))
+    static let canvasSurface = dynamicNS(light: NSColor(Color(hex: "#E6E6CC")), dark: .clear)
+
+    static func dynamicNS(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
+    }
+}
+
+/// App background. Dark mode: the app icon's gradient, darker and running bottom → top
+/// (deep logo green at the bottom fading to black), with film grain. Light mode: beige.
+struct AppBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        if scheme == .dark {
+            ZStack {
+                LinearGradient(stops: [.init(color: Color(hex: "#04170A"), location: 0),
+                                       .init(color: Color(hex: "#020B05"), location: 0.4),
+                                       .init(color: .black, location: 0.85)],
+                               startPoint: .bottom, endPoint: .top)
+                Image(decorative: Grain.tile, scale: 2)
+                    .resizable(resizingMode: .tile)
+                    .blendMode(.screen)
+                    .opacity(0.05)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        } else {
+            Theme.background.ignoresSafeArea()
+        }
+    }
+}
+
+/// A 256×256 tile of deterministic monochrome noise (same recipe as the app icon's grain).
+enum Grain {
+    static let tile: CGImage = {
+        let px = 256
+        var seed: UInt64 = 0x9E3779B97F4A7C15
+        var bytes = [UInt8](repeating: 0, count: px * px)
+        for i in bytes.indices {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            bytes[i] = UInt8(truncatingIfNeeded: seed >> 56)
+        }
+        let provider = CGDataProvider(data: Data(bytes) as CFData)!
+        return CGImage(width: px, height: px, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: px,
+                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    }()
 }

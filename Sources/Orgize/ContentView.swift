@@ -18,7 +18,7 @@ struct ContentView: View {
             IconRail()
             if showPanel && hasPanel {
                 SidePanel()
-                    .background(Theme.sidebar)
+                    .background(Theme.sidebarSurface)
                     .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
                     .resizableWidth("sidepanel", default: 232, range: 190...420)
                     .transition(.move(edge: .leading).combined(with: .opacity))
@@ -26,7 +26,7 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 TopBar(showPanel: $showPanel, hasPanel: hasPanel, showDetails: $showDetails)
                 ZStack(alignment: .top) {
-                    Theme.background
+                    Theme.surface
                     page
                         .id(store.section)
                         .transition(.opacity.combined(with: .offset(y: 6)))
@@ -51,7 +51,7 @@ struct ContentView: View {
                 .clipped()
             }
         }
-        .background(Theme.background)
+        .background(AppBackdrop())
         .font(Typo.body)
         .animation(Theme.snappy, value: showPanel)
         .animation(Theme.snappy, value: hasPanel)
@@ -62,6 +62,7 @@ struct ContentView: View {
         .animation(.spring(duration: 0.3), value: showDetails)
         .animation(.easeOut(duration: 0.18), value: store.section)
         .tint(Theme.accent)
+        .foregroundStyle(Theme.foreground)
         .onAppear { store.undoManager = undoManager }
         .onChange(of: undoManager) { _, m in store.undoManager = m }
         .onReceive(NotificationCenter.default.publisher(for: .orgizeShowDetails)) { note in
@@ -166,7 +167,7 @@ struct IconRail: View {
         }
         .frame(width: 64)
         .frame(maxHeight: .infinity)
-        .background(Theme.sidebar)
+        .background(Theme.sidebarSurface)
         .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
         .animation(Theme.snappy, value: store.section)
     }
@@ -212,7 +213,7 @@ struct IconRail: View {
         if n > 0 {
             Text("\(n)")
                 .font(.ui(10, .semibold)).monospacedDigit()
-                .foregroundStyle(.white)
+                .foregroundStyle(s == .projects ? Theme.beige : Theme.onAccent)
                 .padding(.horizontal, 4)
                 .frame(minWidth: 16, minHeight: 16)
                 .background(Capsule().fill(s == .projects ? Theme.conflict : Theme.accent))
@@ -269,7 +270,7 @@ struct TopBar: View {
         .padding(.trailing, Theme.l)
         .padding(.top, 20)
         .frame(height: 76)
-        .background(Theme.background)
+        .background(Theme.surface)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
     }
 

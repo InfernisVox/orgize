@@ -77,7 +77,7 @@ struct InspectorView: View {
                         .font(.ui(12)).foregroundStyle(.secondary)
                 } else if task.exportToCalendar && task.interval == nil {
                     Text("Braucht einen Zeitraum, um exportiert zu werden.")
-                        .font(.ui(12)).foregroundStyle(.orange)
+                        .font(.ui(12)).foregroundStyle(Theme.accent)
                 }
             }
             .toggleStyle(.switch)

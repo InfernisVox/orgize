@@ -241,7 +241,7 @@ final class MarkdownTextView: NSTextView, NSLayoutManagerDelegate {
                 case .number:
                     storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: mr)
                 case .toggleOpen, .toggleClosed:
-                    storage.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: NSRange(location: mr.location, length: 1))
+                    storage.addAttribute(.foregroundColor, value: NSColor(Theme.accent), range: NSRange(location: mr.location, length: 1))
                 case .callout:
                     break
                 default:
@@ -351,13 +351,13 @@ final class MarkdownTextView: NSTextView, NSLayoutManagerDelegate {
                 let r = NSRect(x: indent + 1, y: midY - 7.5, width: 15, height: 15)
                 let path = NSBezierPath(roundedRect: r, xRadius: 3.5, yRadius: 3.5)
                 if l.kind == .done {
-                    NSColor.controlAccentColor.setFill(); path.fill()
+                    NSColor(Theme.accent).setFill(); path.fill()
                     let check = NSBezierPath()
                     check.move(to: NSPoint(x: r.minX + 3.5, y: r.midY))
                     check.line(to: NSPoint(x: r.minX + 6.5, y: r.maxY - 3.5))
                     check.line(to: NSPoint(x: r.maxX - 3, y: r.minY + 3.5))
                     check.lineWidth = 1.8
-                    NSColor.white.setStroke(); check.stroke()
+                    NSColor(Theme.onAccent).setStroke(); check.stroke()
                 } else {
                     NSColor.secondaryLabelColor.setStroke(); path.lineWidth = 1.3; path.stroke()
                 }
@@ -365,7 +365,7 @@ final class MarkdownTextView: NSTextView, NSLayoutManagerDelegate {
                 NSColor.labelColor.withAlphaComponent(0.7).setFill()
                 NSRect(x: indent + 1, y: lineRect.minY + 2, width: 3, height: lineRect.height - 4).fill()
             case .callout:
-                NSColor.controlAccentColor.withAlphaComponent(0.09).setFill()
+                NSColor(Theme.accent).withAlphaComponent(0.09).setFill()
                 NSBezierPath(roundedRect: NSRect(x: indent - 6, y: lineRect.minY - 1, width: bounds.width - indent - 10, height: lineRect.height + 2),
                              xRadius: 6, yRadius: 6).fill()
             case .divider where !onCaret:

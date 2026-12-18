@@ -95,7 +95,7 @@ struct GanttView: View {
                 }
             }
         }
-        .background(Theme.background)
+        .background(Theme.surface)
         .onAppear {
             guard !didInitialScroll else { return }
             didInitialScroll = true
@@ -450,7 +450,7 @@ struct GanttHeader: View {
                                  with: .color(Palette.today))
                     }
                     ctx.draw(Text(label).font(.system(size: 11, weight: isToday ? .bold : .regular))
-                                .foregroundStyle(isToday ? Color.white : Color.secondary),
+                                .foregroundStyle(isToday ? Theme.beige : Color.secondary),
                              at: CGPoint(x: x + dayW / 2, y: 34))
                 } else if cal.component(.weekday, from: d) == 2 {
                     ctx.draw(Text("KW \(Cal.weekNumber(d))").font(.ui(10)).foregroundStyle(.secondary),
@@ -568,7 +568,7 @@ struct GanttCanvas: View {
                     } else {
                         let c = CGPoint(x: s + dayW / 2, y: midY)
                         ctx.fill(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)), with: .color(Palette.appointment))
-                        ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)), with: .color(.white), lineWidth: 1.5)
+                        ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)), with: .color(Theme.beige), lineWidth: 1.5)
                         label(ctx, e.title, at: CGPoint(x: c.x + 12, y: midY))
                     }
                 case .task(let t, let depth, let hasChildren):
@@ -585,7 +585,7 @@ struct GanttCanvas: View {
                         let c = CGPoint(x: r.minX + dayW / 2, y: midY)
                         let d = CGRect(x: c.x - 9, y: c.y - 9, width: 18, height: 18)
                         layer.fill(Diamond().path(in: d), with: .color(color))
-                        layer.stroke(Diamond().path(in: d), with: .color(.white), lineWidth: 1.5)
+                        layer.stroke(Diamond().path(in: d), with: .color(Theme.beige), lineWidth: 1.5)
                         label(layer, t.title, at: CGPoint(x: c.x + 14, y: midY))
                     } else if t.kind == .appointment, let iv = t.interval, Cal.days(from: iv.start, to: iv.end) == 0 {
                         let c = CGPoint(x: r.minX + dayW / 2, y: midY)
@@ -596,7 +596,7 @@ struct GanttCanvas: View {
                     } else {
                         let h: CGFloat = (depth == 0 && hasChildren && t.kind == .task) ? 12 : (depth >= 2 ? 14 : 18)
                         let rr = CGRect(x: r.minX, y: midY - h / 2, width: r.width, height: h)
-                        let textColor: Color = (depth == 0 && hasChildren && t.kind == .task) || t.kind == .deadline || (projectColors != nil && depth == 0) ? .white : .black
+                        let textColor: Color = (depth == 0 && hasChildren && t.kind == .task) || t.kind == .deadline || (projectColors != nil && depth == 0) ? Theme.beige : .black
                         bar(layer, rr, color: color, label: h >= 14 ? t.title : nil, labelOn: textColor,
                             gloss: depth == 0 && hasChildren)
                         if h < 14 { label(layer, t.title, at: CGPoint(x: rr.maxX + 6, y: midY)) }
@@ -652,7 +652,7 @@ struct GanttCanvas: View {
         let path = Path(roundedRect: r, cornerRadius: min(5, r.height / 2.5))
         ctx.fill(path, with: .color(color))
         if gloss {
-            ctx.fill(path, with: .linearGradient(Gradient(colors: [.white.opacity(0), .white.opacity(0.3)]),
+            ctx.fill(path, with: .linearGradient(Gradient(colors: [Theme.beige.opacity(0), Theme.beige.opacity(0.3)]),
                                                  startPoint: CGPoint(x: r.minX, y: r.minY), endPoint: CGPoint(x: r.maxX, y: r.maxY)))
         }
         if let text, !text.isEmpty {

@@ -98,7 +98,7 @@ struct RecipeTimelineView: View {
                                 let done = sp.steps.allSatisfy { recipe.steps[$0].done }
                                 Text(barLabel(lane.name, sp.steps, width: bw))
                                     .font(.ui(10.5, .medium)).monospacedDigit().lineLimit(1)
-                                    .foregroundStyle(kind == .active ? Color.white : Theme.foreground.opacity(0.8))
+                                    .foregroundStyle(kind == .active ? Theme.onAccent : Theme.foreground.opacity(0.8))
                                     .padding(.horizontal, 6)
                                     .frame(width: bw, height: 18, alignment: .leading)
                                     .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill(kind))
@@ -258,7 +258,7 @@ struct RecipePrintPage: View {
         }
         .padding(40)
         .frame(width: 595, alignment: .topLeading)
-        .background(Color.white)
+        .background(Theme.beige)
         .foregroundStyle(Color.black)
     }
 }

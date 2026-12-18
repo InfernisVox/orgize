@@ -154,7 +154,7 @@ struct ShoppingTile: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
             }
-            .foregroundStyle(item.done ? Color.secondary : Color.white)
+            .foregroundStyle(item.done ? Color.secondary : Theme.beige)
             .frame(width: 104, height: 104)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(tint.opacity(item.done ? 0.15 : 0.9)))
             .scaleEffect(hover ? 1.03 : 1)

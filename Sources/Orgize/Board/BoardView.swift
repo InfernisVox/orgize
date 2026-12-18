@@ -690,7 +690,7 @@ struct DotGrid: View {
     let zoom: CGFloat
     var body: some View {
         Canvas(rendersAsynchronously: false) { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.canvas))
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.canvasSurface))
             let spacing = 24 * zoom
             guard spacing >= 9 else { return }
             let r = max(0.7, 1.1 * zoom)

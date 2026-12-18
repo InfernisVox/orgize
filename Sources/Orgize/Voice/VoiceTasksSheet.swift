@@ -174,7 +174,7 @@ struct VoiceTasksSheet: View {
                     .scaleEffect(on ? 1 + recorder.level * 0.45 : 1)
                     .animation(.easeOut(duration: 0.12), value: recorder.level)
                 Circle().fill(on ? Color.red : Theme.accent).padding(8)
-                Image(systemName: on ? "stop.fill" : "mic.fill").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                Image(systemName: on ? "stop.fill" : "mic.fill").font(.system(size: 20, weight: .semibold)).foregroundStyle(on ? Theme.beige : Theme.onAccent)
             }
             .frame(width: 64, height: 64)
             .contentShape(Circle())

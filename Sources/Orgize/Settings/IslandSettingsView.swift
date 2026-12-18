@@ -151,7 +151,7 @@ struct IslandScreenMap: View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 10)
                 .fill(LinearGradient(colors: [Color(hex: "#3B4C6B"), Color(hex: "#1E2433")], startPoint: .top, endPoint: .bottom))
-            Rectangle().fill(.white.opacity(0.14)).frame(height: bar)
+            Rectangle().fill(Theme.beige.opacity(0.14)).frame(height: bar)
             // Notch
             UnevenRoundedRectangle(bottomLeadingRadius: 3, bottomTrailingRadius: 3)
                 .fill(.black).frame(width: 200 * scale * 1.3, height: bar)
@@ -169,7 +169,7 @@ struct IslandScreenMap: View {
             .overlay {
                 VStack(spacing: 2.5) {
                     ForEach(0..<3, id: \.self) { i in
-                        Capsule().fill(.white.opacity(i == 0 ? 0.5 : 0.25)).frame(width: w * (i == 0 ? 0.5 : 0.62), height: 2.5)
+                        Capsule().fill(Theme.beige.opacity(i == 0 ? 0.5 : 0.25)).frame(width: w * (i == 0 ? 0.5 : 0.62), height: 2.5)
                     }
                 }
                 .padding(.top, docked ? bar : 0)

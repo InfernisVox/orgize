@@ -120,7 +120,7 @@ final class RemindersInbox {
         let list = EKCalendar(for: .reminder, eventStore: ek)
         list.title = settings.listName
         list.source = source
-        list.cgColor = NSColor(calibratedRed: 0.976, green: 0.451, blue: 0.086, alpha: 1).cgColor // Orgize orange
+        list.cgColor = NSColor(Theme.lime).cgColor // Orgize lime
         do {
             try ek.saveCalendar(list, commit: true)
         } catch {

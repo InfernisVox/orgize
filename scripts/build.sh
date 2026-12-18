@@ -43,7 +43,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 mkdir -p "$APP/Contents/Frameworks"
 ditto "$ROOT/Vendor/build-apple/llama.xcframework/macos-arm64_x86_64/llama.framework" "$APP/Contents/Frameworks/llama.framework"
 
-if [[ ! -f "$OUT/AppIcon.icns" ]]; then
+if [[ ! -f "$OUT/AppIcon.icns" || "$ROOT/scripts/make-icon.swift" -nt "$OUT/AppIcon.icns" ]]; then
   echo "› Rendering app icon…"
   swift "$ROOT/scripts/make-icon.swift" "$OUT/AppIcon.iconset" >/dev/null
   iconutil -c icns "$OUT/AppIcon.iconset" -o "$OUT/AppIcon.icns"

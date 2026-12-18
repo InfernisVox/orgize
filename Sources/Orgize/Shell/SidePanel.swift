@@ -395,7 +395,7 @@ struct RecipesPanel: View {
                                     } label: {
                                         Text(name).font(.ui(12, on ? .medium : .regular))
                                             .padding(.horizontal, 8).frame(height: 24)
-                                            .foregroundStyle(on ? Color.white : Theme.foreground.opacity(0.85))
+                                            .foregroundStyle(on ? Theme.onAccent : Theme.foreground.opacity(0.85))
                                             .background(Capsule().fill(on ? Theme.accent : Theme.muted))
                                             .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.border))
                                     }
@@ -508,7 +508,7 @@ struct PanelSection<Content: View>: View {
                 HStack(spacing: 6) {
                     SectionLabel(title)
                     if let badge {
-                        Text(badge).font(.ui(10, .semibold)).foregroundStyle(.white)
+                        Text(badge).font(.ui(10, .semibold)).foregroundStyle(Theme.onAccent)
                             .padding(.horizontal, 5).background(Capsule().fill(Theme.accent))
                     }
                     Spacer()

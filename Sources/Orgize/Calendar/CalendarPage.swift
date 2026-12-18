@@ -88,7 +88,7 @@ struct CalendarPage: View {
                     Text(day.formatted(.dateTime.weekday(.abbreviated))).font(.ui(11, .medium)).foregroundStyle(Theme.mutedText)
                     Text(day.formatted(.dateTime.day()))
                         .font(.ui(18, today ? .semibold : .regular)).monospacedDigit()
-                        .foregroundStyle(today ? .white : Theme.foreground)
+                        .foregroundStyle(today ? Theme.onAccent : Theme.foreground)
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(today ? Theme.accent : .clear))
                 }
@@ -289,10 +289,10 @@ struct EventChip: View {
     /// White text on dark/saturated colours, near-black on light ones (yellow, light green …).
     static func textColor(on hex: String) -> Color {
         let h = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-        guard h.count >= 6, let v = UInt32(h.prefix(6), radix: 16) else { return .white }
+        guard h.count >= 6, let v = UInt32(h.prefix(6), radix: 16) else { return Theme.beige }
         func lin(_ c: UInt32) -> Double { let x = Double(c) / 255; return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
         let l = 0.2126 * lin(v >> 16 & 0xFF) + 0.7152 * lin(v >> 8 & 0xFF) + 0.0722 * lin(v & 0xFF)
-        return l > 0.45 ? Color.black.opacity(0.85) : .white
+        return l > 0.45 ? Color.black.opacity(0.85) : Theme.beige
     }
 
     @Environment(AppStore.self) private var store
@@ -466,7 +466,7 @@ struct MiniMonth: View {
                     let hasEvents = store.planner.events(on: d).isEmpty == false
                     Button { store.calendarWeek = Cal.week(containing: d).start } label: {
                         Text(d.formatted(.dateTime.day())).font(.ui(11, today ? .semibold : .regular)).monospacedDigit()
-                            .foregroundStyle(today ? .white : inMonth ? Theme.foreground : Theme.mutedText.opacity(0.6))
+                            .foregroundStyle(today ? Theme.onAccent : inMonth ? Theme.foreground : Theme.mutedText.opacity(0.6))
                             .frame(width: 24, height: 24)
                             .background(Circle().fill(today ? Theme.accent : .clear))
                             .overlay(alignment: .bottom) {

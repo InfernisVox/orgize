@@ -1,4 +1,4 @@
-// Renders the Orgize app icon (connected nodes + timeline bars) into an .iconset folder.
+// Renders the Orgize app icon (assets/Logo.svg on a dark green → black grain background) into an .iconset folder.
 // Usage: swift scripts/make-icon.swift <out.iconset>
 import AppKit
 
@@ -8,6 +8,26 @@ try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: t
 func color(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
     CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
             blue: CGFloat(hex & 0xFF) / 255, alpha: a)
+}
+
+// Logo palette (Figma "Postcontent"): green 0A2D14, lime D1E91F, cream ECECD4.
+let greenDark: UInt32 = 0x082611   // slightly darker take on 0A2D14 for the gradient start
+let black: UInt32 = 0x000000
+let cream: UInt32 = 0xECECD4
+let lime: UInt32 = 0xD1E91F
+
+/// Deterministic monochrome noise, `px`×`px`, used as film grain.
+func grain(_ px: Int) -> CGImage {
+    var seed: UInt64 = 0x9E3779B97F4A7C15
+    var bytes = [UInt8](repeating: 0, count: px * px)
+    for i in bytes.indices {
+        seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+        bytes[i] = UInt8(truncatingIfNeeded: seed >> 56)
+    }
+    let provider = CGDataProvider(data: Data(bytes) as CFData)!
+    return CGImage(width: px, height: px, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: px,
+                   space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
 }
 
 func render(_ px: Int) -> Data {
@@ -25,50 +45,49 @@ func render(_ px: Int) -> Data {
     let shape = CGPath(roundedRect: body, cornerWidth: 185 * u, cornerHeight: 185 * u, transform: nil)
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -10 * u), blur: 28 * u, color: color(0x000000, 0.28))
-    ctx.addPath(shape); ctx.setFillColor(color(0x18181B)); ctx.fillPath()
+    ctx.addPath(shape); ctx.setFillColor(color(black)); ctx.fillPath()
     ctx.restoreGState()
 
     ctx.saveGState()
     ctx.addPath(shape); ctx.clip()
+
+    // Background: dark green top-left fading to black bottom-right.
     let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                       colors: [color(0x27272A), color(0x09090B)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: body.maxY), end: CGPoint(x: 0, y: body.minY), options: [])
-    // Glass highlight
-    let hl = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                        colors: [color(0xFFFFFF, 0.16), color(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(hl, start: CGPoint(x: 0, y: body.maxY), end: CGPoint(x: 0, y: body.midY), options: [])
+                       colors: [color(greenDark), color(0x041509), color(black)] as CFArray,
+                       locations: [0, 0.35, 0.85])!
+    ctx.drawLinearGradient(g, start: CGPoint(x: body.minX, y: body.maxY),
+                           end: CGPoint(x: body.maxX, y: body.minY), options: [])
 
-    // Timeline bars (Figma palette)
-    func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ c: UInt32) {
-        ctx.addPath(CGPath(roundedRect: CGRect(x: x * u, y: y * u, width: w * u, height: h * u),
-                           cornerWidth: h * u / 2.4, cornerHeight: h * u / 2.4, transform: nil))
-        ctx.setFillColor(color(c)); ctx.fillPath()
+    // Grain: one noise pixel per output pixel, screen-blended so it reads as grain on the dark background.
+    if px >= 64 {
+        ctx.saveGState()
+        ctx.interpolationQuality = .none
+        ctx.setBlendMode(.screen)
+        ctx.setAlpha(0.07)
+        ctx.draw(grain(px), in: CGRect(x: 0, y: 0, width: s, height: s))
+        ctx.restoreGState()
     }
-    bar(220, 300, 420, 46, 0x7F14F0)
-    bar(300, 230, 300, 52, 0xFFCD29)
 
-    // Nodes + links
-    let nodes: [CGPoint] = [CGPoint(x: 300, y: 650), CGPoint(x: 560, y: 520), CGPoint(x: 720, y: 720)]
-    ctx.setStrokeColor(color(0xFFFFFF, 0.85)); ctx.setLineWidth(22 * u); ctx.setLineCap(.round)
-    ctx.move(to: CGPoint(x: nodes[0].x * u, y: nodes[0].y * u))
-    ctx.addCurve(to: CGPoint(x: nodes[1].x * u, y: nodes[1].y * u),
-                 control1: CGPoint(x: 430 * u, y: 650 * u), control2: CGPoint(x: 430 * u, y: 520 * u))
-    ctx.move(to: CGPoint(x: nodes[1].x * u, y: nodes[1].y * u))
-    ctx.addCurve(to: CGPoint(x: nodes[2].x * u, y: nodes[2].y * u),
-                 control1: CGPoint(x: 660 * u, y: 520 * u), control2: CGPoint(x: 620 * u, y: 720 * u))
+    // Logo glyph from assets/Logo.svg (viewBox 0 0 130 130, y down) mapped onto the 824 body.
+    let k = body.width / 130
+    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: body.minX + x * k, y: body.maxY - y * k) }
+    let path = CGMutablePath()
+    path.move(to: p(105.57, 32))
+    path.addCurve(to: p(45.5, 32), control1: p(83.1187, 32), control2: p(60.3954, 32))
+    path.addCurve(to: p(28.9239, 99.3838), control1: p(73, 66), control2: p(8.71889, 99.3838))
+    path.addCurve(to: p(52.372, 99.3838), control1: p(36.7952, 99.3838), control2: p(47.4069, 99.3838))
+    path.addCurve(to: p(70.8139, 82.3605), control1: p(67.2674, 99.3838), control2: p(70.8139, 95.1279))
+    path.addCurve(to: p(70.8139, 70.3023), control1: p(70.8139, 75.9768), control2: p(70.8139, 75.0459))
+    path.addCurve(to: p(96.3076, 70.4651), control1: p(70.8139, 53.2791), control2: p(96.3076, 53.4418))
+    path.addLine(to: p(96.3076, 82.3605))
+    ctx.addPath(path)
+    ctx.setStrokeColor(color(cream)); ctx.setLineWidth(15.6 * k)
+    ctx.setLineCap(.butt); ctx.setLineJoin(.miter)
     ctx.strokePath()
-    for (i, n) in nodes.enumerated() {
-        let r: CGFloat = i == 1 ? 74 : 60
-        let rect = CGRect(x: (n.x - r) * u, y: (n.y - r) * u, width: 2 * r * u, height: 2 * r * u)
-        ctx.setFillColor(color(0xFFFFFF)); ctx.fillEllipse(in: rect)
-        let inner = rect.insetBy(dx: 22 * u, dy: 22 * u)
-        ctx.setFillColor(color([0x66D575, 0xF24822, 0x0D99FF][i])); ctx.fillEllipse(in: inner)
-    }
-    // Milestone diamond
-    let c = CGPoint(x: 760 * u, y: 323 * u), d: CGFloat = 70 * u
-    ctx.move(to: CGPoint(x: c.x, y: c.y + d)); ctx.addLine(to: CGPoint(x: c.x + d, y: c.y))
-    ctx.addLine(to: CGPoint(x: c.x, y: c.y - d)); ctx.addLine(to: CGPoint(x: c.x - d, y: c.y)); ctx.closePath()
-    ctx.setFillColor(color(0xF24822)); ctx.fillPath()
+
+    let r = 7.8 * k, c = p(96.5209, 99.2651)
+    ctx.setFillColor(color(lime))
+    ctx.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
     ctx.restoreGState()
 
     NSGraphicsContext.restoreGraphicsState()

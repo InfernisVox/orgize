@@ -31,7 +31,7 @@ public struct FocusWidgetContent: View {
         return VStack(alignment: .leading, spacing: family == .small ? 6 : 8) {
             HStack(spacing: 5) {
                 Image(systemName: t.isFocus ? "star.fill" : "scope").font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Palette.accent)
                 Text(t.isFocus ? "FOKUS" : "JETZT").font(.system(size: 10, weight: .semibold)).tracking(0.5)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -39,7 +39,7 @@ public struct FocusWidgetContent: View {
                     Text(t.priority.short)
                         .font(.system(size: 9.5, weight: .semibold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .foregroundStyle(t.priority == .urgent ? .white : (Palette.priority[t.priority] ?? .orange))
+                        .foregroundStyle(t.priority == .urgent ? Palette.beige : (Palette.priority[t.priority] ?? .orange))
                         .background(Capsule().fill((Palette.priority[t.priority] ?? .orange).opacity(t.priority == .urgent ? 1 : 0.15)))
                 }
             }

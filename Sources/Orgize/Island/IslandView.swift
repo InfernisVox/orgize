@@ -70,7 +70,7 @@ struct IslandView: View {
         case .glass:
             shape.fill(.ultraThinMaterial)
                 .overlay(shape.fill(Color.black.opacity(0.45)))
-                .overlay(shape.stroke(.white.opacity(0.12), lineWidth: 1))
+                .overlay(shape.stroke(Theme.beige.opacity(0.12), lineWidth: 1))
         }
     }
 
@@ -83,12 +83,12 @@ struct IslandView: View {
                 // Over the notch the middle is the camera: the handle sits left of it, in the menu-bar band.
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                     .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(moveActive ? 0.9 : 0.4))
+                    .foregroundStyle(Theme.beige.opacity(moveActive ? 0.9 : 0.4))
                     .frame(width: 30, height: max(18, model.topInset))
                     .offset(x: -model.notchSize.width / 2 - 26)
             } else {
                 Capsule()
-                    .fill(.white.opacity(moveActive ? 0.7 : 0.28))
+                    .fill(Theme.beige.opacity(moveActive ? 0.7 : 0.28))
                     .frame(width: 38, height: 4)
                     .frame(width: 90, height: 14)
                     .padding(.top, model.floating ? 3 : max(2, model.topInset - 14))
@@ -111,7 +111,7 @@ struct IslandView: View {
             p.move(to: CGPoint(x: 11, y: 2)); p.addLine(to: CGPoint(x: 2, y: 11))
             p.move(to: CGPoint(x: 11, y: 7)); p.addLine(to: CGPoint(x: 7, y: 11))
         }
-        .stroke(.white.opacity(resizeActive ? 0.8 : 0.35), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        .stroke(Theme.beige.opacity(resizeActive ? 0.8 : 0.35), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
         .frame(width: 13, height: 13)
         .frame(width: 26, height: 26)
         .contentShape(Rectangle())
@@ -143,7 +143,7 @@ struct IslandView: View {
                             if s.rightWing != .none && s.rightWing != s.leftWing { wingView(s.rightWing) }
                         }
                     } else {
-                        Capsule().fill(.white.opacity(0.18)).frame(width: 26, height: 4)
+                        Capsule().fill(Theme.beige.opacity(0.18)).frame(width: 26, height: 4)
                     }
                 }
                 .frame(width: max(0, size.width - wing * 2))
@@ -162,14 +162,14 @@ struct IslandView: View {
             let open = planner.openCount
             Text(open == 0 ? "✓" : "\(open)")
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(open == 0 ? Color.green : .white.opacity(0.9))
+                .foregroundStyle(open == 0 ? Color.green : Theme.beige.opacity(0.9))
                 .help("\(open) offene Aufgaben diese Woche")
         case .nextDue:
             if let next = planner.upcoming(limit: 1).first, let i = next.interval {
                 Text(IslandView.shortDue(i.end))
                     .font(.system(size: 11, weight: .semibold)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7)
-                    .foregroundStyle(i.end < Cal.day(Date()) ? Color.red : .orange)
+                    .foregroundStyle(i.end < Cal.day(Date()) ? Color.red : Theme.lime)
                     .help("Als Nächstes: \(next.title)")
             } else {
                 Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.green)
@@ -179,7 +179,7 @@ struct IslandView: View {
             let done = today.filter(\.isDone).count
             let part = today.isEmpty ? 1 : Double(done) / Double(today.count)
             ZStack {
-                Circle().stroke(.white.opacity(0.2), lineWidth: 2.2)
+                Circle().stroke(Theme.beige.opacity(0.2), lineWidth: 2.2)
                 Circle().trim(from: 0, to: part).stroke(Color.green, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
@@ -189,7 +189,7 @@ struct IslandView: View {
             if let t = NowPlaying.shared.track {
                 MusicBars(playing: t.playing).frame(width: 14, height: 11).help("\(t.title) – \(t.artist)")
             } else {
-                Image(systemName: "music.note").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.35))
+                Image(systemName: "music.note").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.beige.opacity(0.35))
             }
         case .none:
             Color.clear
@@ -203,7 +203,7 @@ struct IslandView: View {
             if s.showMusic, let t = NowPlaying.shared.track { MusicStrip(track: t) }
             columns(s)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.beige)
     }
 
     private func columns(_ s: IslandSettings) -> some View {
@@ -216,7 +216,7 @@ struct IslandView: View {
             if s.showNotes && !s.notesFirst { notesColumn.frame(maxWidth: s.showTasks ? notesWidth : .infinity) }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.beige)
     }
 
     /// Due date that fits a narrow wing: „heute“, „morgen“, „3 T“, „−2 T“.
@@ -230,7 +230,7 @@ struct IslandView: View {
         }
     }
 
-    private var divider: some View { Rectangle().fill(.white.opacity(0.1)).frame(width: 1) }
+    private var divider: some View { Rectangle().fill(Theme.beige.opacity(0.1)).frame(width: 1) }
 
     /// The list shows the next five days (today and the four after it), plus anything overdue; it scrolls.
     static let taskDays = 5
@@ -249,15 +249,15 @@ struct IslandView: View {
         let tasks = IslandView.treeOrder(IslandView.nextDays(planner.upcoming(limit: 200)), planner)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Nächste 5 Tage").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                Text("Nächste 5 Tage").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.beige.opacity(0.6))
                 Spacer()
                 Button { onOpen(.home) } label: {
                     Label("Orgize öffnen", systemImage: "arrow.up.forward.app").font(.system(size: 10.5))
                 }
-                .buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
+                .buttonStyle(.plain).foregroundStyle(Theme.beige.opacity(0.6))
             }
             if tasks.isEmpty {
-                Text("In den nächsten 5 Tagen nichts geplant 🎉").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)).padding(.top, 8)
+                Text("In den nächsten 5 Tagen nichts geplant 🎉").font(.system(size: 13)).foregroundStyle(Theme.beige.opacity(0.7)).padding(.top, 8)
             }
             ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 4) {
@@ -293,14 +293,14 @@ struct IslandView: View {
                 .padding(.leading, 14).padding(.trailing, 30)
             if current.text.isEmpty {
                 Text("Schnellnotiz …  „- “ Liste, „[] “ Checkbox")
-                    .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.35))
+                    .font(.system(size: 12.5)).foregroundStyle(Theme.beige.opacity(0.35))
                     .padding(.leading, 19).allowsHitTesting(false)
             }
             NotePicker(notes: notes, current: current.id) { selectedNote = $0; converted = nil }
         }
         .padding(8)
         .frame(maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.beige.opacity(0.08)))
         .overlay(alignment: .topTrailing) {
             if let id = converted {
                 Button { onOpen(.note(id)) } label: {
@@ -313,11 +313,11 @@ struct IslandView: View {
             // Send: turn the quick note into a full note with bullet points.
             Button { convert(current) } label: {
                 ZStack {
-                    Circle().fill(Color.orange.opacity(empty ? 0.35 : 1))
+                    Circle().fill(Theme.lime.opacity(empty ? 0.35 : 1))
                     if converting {
-                        ProgressView().controlSize(.mini).tint(.white)
+                        ProgressView().controlSize(.mini).tint(Theme.brandGreen)
                     } else {
-                        Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                        Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.brandGreen)
                     }
                 }
                 .frame(width: 26, height: 26)
@@ -366,7 +366,7 @@ struct IslandTaskRow: View {
         HStack(spacing: 9) {
             if sub {
                 Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 0, y: 9)); p.addLine(to: CGPoint(x: 9, y: 9)) }
-                    .stroke(.white.opacity(0.35), lineWidth: 1.2)
+                    .stroke(Theme.beige.opacity(0.35), lineWidth: 1.2)
                     .frame(width: 9, height: 9)
                     .offset(y: -4)
             }
@@ -375,7 +375,7 @@ struct IslandTaskRow: View {
                 checking = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { store.toggleDone(task.id) }
             } label: {
-                CheckCircle(done: checking || task.isDone, color: .orange, size: sub ? 15 : 17, ring: .white.opacity(0.45))
+                CheckCircle(done: checking || task.isDone, color: Theme.lime, size: sub ? 15 : 17, ring: Theme.beige.opacity(0.45), tick: Theme.brandGreen)
             }
             .buttonStyle(.plain)
             .help("Abhaken")
@@ -385,22 +385,22 @@ struct IslandTaskRow: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(task.title.isEmpty ? "Ohne Titel" : task.title)
                             .font(.system(size: sub ? 12 : 12.5, weight: sub ? .regular : .medium)).lineLimit(1)
-                            .strikethrough(checking, color: .white.opacity(0.5))
-                            .foregroundStyle(.white.opacity(checking ? 0.5 : (sub ? 0.85 : 1)))
+                            .strikethrough(checking, color: Theme.beige.opacity(0.5))
+                            .foregroundStyle(Theme.beige.opacity(checking ? 0.5 : (sub ? 0.85 : 1)))
                         if sub, showParent, let p = task.parentID.flatMap({ planner.byID[$0] }) {
-                            Text(p.title).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                            Text(p.title).font(.system(size: 10)).foregroundStyle(Theme.beige.opacity(0.45)).lineLimit(1)
                         }
                     }
                     Spacer(minLength: 4)
                     if task.priority >= .high {
                         Image(systemName: task.priority == .urgent ? "flame.fill" : "exclamationmark")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Palette.priority[task.priority] ?? .orange)
+                            .foregroundStyle(Palette.priority[task.priority] ?? Theme.lime)
                     }
                     if let i = task.interval {
                         Text(Fmt.due(i.end))
                             .font(.system(size: 10.5)).monospacedDigit()
-                            .foregroundStyle(i.end < Cal.day(Date()) ? Color.red : .white.opacity(0.55))
+                            .foregroundStyle(i.end < Cal.day(Date()) ? Color.red : Theme.beige.opacity(0.55))
                     }
                     Image(systemName: "arrow.up.right")
                         .font(.system(size: 9, weight: .semibold))
@@ -413,7 +413,7 @@ struct IslandTaskRow: View {
         }
         .padding(.leading, CGFloat(indent) * 16)
         .padding(.horizontal, 8).padding(.vertical, sub ? 3 : 5)
-        .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(hover ? 0.1 : 0)))
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.beige.opacity(hover ? 0.1 : 0)))
         .onHover { hover = $0 }
         .animation(.easeOut(duration: 0.12), value: hover)
     }
@@ -424,7 +424,7 @@ struct QuickNoteShape: View {
     let index: Int
     let filled: Bool
     var body: some View {
-        let style = Color.white.opacity(filled ? 1 : 0.6)
+        let style = Theme.beige.opacity(filled ? 1 : 0.6)
         Group {
             switch index % 4 {
             case 0: shape(Triangle(), style)
@@ -510,7 +510,7 @@ struct NotePicker: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Capsule().fill(.white.opacity(0.3))
+            Capsule().fill(Theme.beige.opacity(0.3))
                 .frame(width: 2.5, height: 16)
                 .padding(.leading, 3).padding(.top, 6)
                 .opacity(hover ? 0 : 1)
@@ -521,10 +521,10 @@ struct NotePicker: View {
                             .opacity(q.id == current ? 1 : 0.45)
                             .frame(width: 8, height: 8)
                             .frame(width: 16, height: 15)
-                            .background(Circle().fill(.white.opacity(q.id == current ? 0.16 : 0)))
+                            .background(Circle().fill(Theme.beige.opacity(q.id == current ? 0.16 : 0)))
                             .overlay(alignment: .topTrailing) {
                                 if !q.text.isEmpty && q.id != current {
-                                    Circle().fill(Color.orange).frame(width: 3.5, height: 3.5)
+                                    Circle().fill(Theme.lime).frame(width: 3.5, height: 3.5)
                                 }
                             }
                     }
@@ -550,14 +550,14 @@ struct MusicStrip: View {
     var body: some View {
         HStack(spacing: 10) {
             ZStack {
-                RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.1))
+                RoundedRectangle(cornerRadius: 7).fill(Theme.beige.opacity(0.1))
                 MusicBars(playing: track.playing).frame(width: 14, height: 12)
             }
             .frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(track.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Text(track.artist.isEmpty ? track.player.rawValue : "\(track.artist) · \(track.player.rawValue)")
-                    .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    .font(.system(size: 10.5)).foregroundStyle(Theme.beige.opacity(0.55)).lineLimit(1)
             }
             Spacer(minLength: 8)
             HStack(spacing: 14) {
@@ -568,14 +568,14 @@ struct MusicStrip: View {
             .padding(.trailing, 6)
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.beige.opacity(0.06)))
     }
 
     private func control(_ symbol: String, size: CGFloat = 12, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: size)).frame(width: 18, height: 18).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.85))
+        .buttonStyle(.plain).foregroundStyle(Theme.beige.opacity(0.85))
     }
 }
 

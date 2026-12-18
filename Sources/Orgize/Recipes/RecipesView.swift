@@ -105,7 +105,7 @@ struct RecipeCard: View {
                 .overlay(alignment: .topTrailing) { favoriteButton.padding(Theme.s) }
                 .overlay(alignment: .topLeading) {
                     if let c = recipe.category {
-                        Text("\(c.emoji) \(c.label)").font(.ui(11, .medium)).foregroundStyle(.white)
+                        Text("\(c.emoji) \(c.label)").font(.ui(11, .medium)).foregroundStyle(Theme.beige)
                             .padding(.horizontal, 7).frame(height: 22)
                             .background(Capsule().fill(.black.opacity(0.5)))
                             .padding(Theme.s)
@@ -114,7 +114,7 @@ struct RecipeCard: View {
                 }
                 .overlay(alignment: .bottomLeading) {
                     if let host = recipe.sourceHost {
-                        Text(host).font(.ui(11, .medium)).foregroundStyle(.white)
+                        Text(host).font(.ui(11, .medium)).foregroundStyle(Theme.beige)
                             .padding(.horizontal, 6).frame(height: 20)
                             .background(RoundedRectangle(cornerRadius: 5).fill(.black.opacity(0.45)))
                             .padding(Theme.s)
@@ -187,7 +187,7 @@ struct RecipeCard: View {
         Button { toggleFavorite() } label: {
             Image(systemName: recipe.isFavorite ? "heart.fill" : "heart")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(recipe.isFavorite ? Theme.accent : .white)
+                .foregroundStyle(recipe.isFavorite ? Theme.accent : Theme.beige)
                 .symbolEffect(.bounce, value: recipe.isFavorite)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(.black.opacity(0.35)))
@@ -667,7 +667,7 @@ struct StepRow: View {
             HStack(alignment: .top, spacing: Theme.l) {
                 ZStack {
                     Text("\(index)").font(.ui(15, .semibold)).monospacedDigit()
-                        .foregroundStyle(current ? .white : Theme.mutedText)
+                        .foregroundStyle(current ? Theme.onAccent : Theme.mutedText)
                         .opacity(step.done ? 0 : 1)
                     CheckCircle(done: step.done, size: 32, ring: .clear).opacity(step.done ? 1 : 0)
                 }
@@ -864,7 +864,7 @@ struct ImportForm: View {
                 if showCancel { Button("Abbrechen", action: onDone).buttonStyle(OutlineButtonStyle(height: 36)).keyboardShortcut(.cancelAction) }
                 Button(action: run) {
                     HStack(spacing: 6) {
-                        if busy { ProgressView().controlSize(.small).tint(.white) }
+                        if busy { ProgressView().controlSize(.small).tint(Theme.beige) }
                         Text(busy ? "Lese Rezept …" : mode == .link ? "Importieren" : "Übernehmen")
                     }
                 }

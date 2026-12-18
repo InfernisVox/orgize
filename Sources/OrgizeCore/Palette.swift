@@ -21,8 +21,10 @@ public extension Color {
 
 /// Colors from the Gantt reference (Figma "Methodensammlung – Gantt Chart").
 public enum Palette {
-    /// Brand (assets/Logo.svg): beige replaces white, lime is the highlight.
-    public static let beige = Color(hex: "#ECECD4")
+    /// Brand (assets/Logo.svg): beige replaces white in dark mode, lime is the highlight.
+    public static let beige = Color(nsColor: NSColor(name: nil) { a in
+        NSColor(Color(hex: a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "#ECECD4" : "#FFFFFF"))
+    })
     /// Lime in dark mode, darker olive lime in light mode (readable on light backgrounds).
     public static let accent = Color(nsColor: NSColor(name: nil) { a in
         NSColor(Color(hex: a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "#D1E91F" : "#5E6E00"))

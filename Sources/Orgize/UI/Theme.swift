@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import OrgizeCore
 
-/// Design tokens in the style of shadcn/ui (zinc neutrals, lime primary, beige instead of white, Geist type).
+/// Design tokens in the style of shadcn/ui (zinc neutrals, lime primary, beige instead of white in dark mode, Geist type).
 ///
 /// Layout follows a 4/8 pt grid. Surfaces are flat with 1 pt borders and small radii;
 /// motion is short (120–250 ms) and only on state changes, so the UI stays cheap to draw.
@@ -25,37 +25,40 @@ enum Theme {
     static let controlRadius: CGFloat = 8
 
     // Brand (assets/Logo.svg): green 0A2D14, lime D1E91F, beige ECECD4.
-    static let beige = Color(hex: "#ECECD4")
+    /// The logo's beige, fixed in both modes (logo, island).
+    static let brandBeige = Color(hex: "#ECECD4")
+    /// "White" of the app: beige in dark mode, plain white in light mode.
+    static let beige = dynamic(light: "#FFFFFF", dark: "#ECECD4")
     static let lime = Color(hex: "#D1E91F")
     static let brandGreen = Color(hex: "#0A2D14")
 
-    // Colours (zinc scale, beige instead of white)
-    /// Highlight. Lime in dark mode; a darker olive lime in light mode so text and icons stay readable on beige.
+    // Colours (zinc scale; beige instead of white in dark mode)
+    /// Highlight. Lime in dark mode; a darker olive lime in light mode so text and icons stay readable on white.
     static let accent = dynamic(light: "#5E6E00", dark: "#D1E91F")
     /// Text and icons on an `accent` fill.
-    static let onAccent = dynamic(light: "#ECECD4", dark: "#0A2D14")
-    static let accentSoft = dynamic(light: "#DFE6A8", dark: "#1C2208")
+    static let onAccent = dynamic(light: "#FFFFFF", dark: "#0A2D14")
+    static let accentSoft = dynamic(light: "#F1F6D2", dark: "#1C2208")
     static let green = dynamic(light: "#16A34A", dark: "#22C55E")
     static let red = dynamic(light: "#DC2626", dark: "#EF4444")
     /// Time clashes (subtask outside its parent, task before its prerequisite).
     static let conflict = red
-    static let border = dynamic(light: "#D6D6BC", dark: "#27272A")
-    static let borderStrong = dynamic(light: "#C6C6AC", dark: "#3F3F46")
-    static let muted = dynamic(light: "#E2E2C8", dark: "#18181B")
-    static let fill = dynamic(light: "#E2E2C8", dark: "#232326")
-    static let mutedText = dynamic(light: "#6B6B5C", dark: "#A3A391")
+    static let border = dynamic(light: "#E4E4E7", dark: "#27272A")
+    static let borderStrong = dynamic(light: "#D4D4D8", dark: "#3F3F46")
+    static let muted = dynamic(light: "#F4F4F5", dark: "#18181B")
+    static let fill = dynamic(light: "#F4F4F5", dark: "#232326")
+    static let mutedText = dynamic(light: "#71717A", dark: "#A3A391")
     static let foreground = dynamic(light: "#09090B", dark: "#ECECD4")
     static let ring = accent
 
     /// Main content background.
-    static let background = dynamic(light: "#ECECD4", dark: "#09090B")
+    static let background = dynamic(light: "#FFFFFF", dark: "#09090B")
     /// Sidebar / rail background.
-    static let sidebar = dynamic(light: "#E6E6CC", dark: "#111113")
+    static let sidebar = dynamic(light: "#FAFAFA", dark: "#111113")
     /// Cards and popovers.
-    static let cardColor = dynamic(light: "#F1F1DC", dark: "#141416")
+    static let cardColor = dynamic(light: "#FFFFFF", dark: "#141416")
     static var card: some ShapeStyle { cardColor }
     /// Board / cluster canvas.
-    static let canvas = dynamic(light: "#E6E6CC", dark: "#0C0C0E")
+    static let canvas = dynamic(light: "#FAFAFA", dark: "#0C0C0E")
 
     static func dynamic(light: String, dark: String) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -627,10 +630,10 @@ struct SettingsCard<Content: View>: View {
 // MARK: - Window backdrop
 
 extension Theme {
-    /// Window-level surfaces: beige in light mode; in dark mode see-through so `AppBackdrop` shows.
-    static let surface = dynamicNS(light: NSColor(Color(hex: "#ECECD4")), dark: .clear)
-    static let sidebarSurface = dynamicNS(light: NSColor(Color(hex: "#E6E6CC")), dark: NSColor.black.withAlphaComponent(0.35))
-    static let canvasSurface = dynamicNS(light: NSColor(Color(hex: "#E6E6CC")), dark: .clear)
+    /// Window-level surfaces: see-through so `AppBackdrop` shows; side panels slightly veiled.
+    static let surface = dynamicNS(light: .clear, dark: .clear)
+    static let sidebarSurface = dynamicNS(light: NSColor.white.withAlphaComponent(0.55), dark: NSColor.black.withAlphaComponent(0.35))
+    static let canvasSurface = dynamicNS(light: .clear, dark: .clear)
 
     static func dynamicNS(light: NSColor, dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
@@ -638,7 +641,8 @@ extension Theme {
 }
 
 /// App background. Dark mode: the app icon's gradient, darker and running diagonally
-/// (deep logo green at the bottom left fading to black at the top right), with film grain. Light mode: beige.
+/// (deep logo green at the bottom left fading to black at the top right), with film grain.
+/// Light mode: white with a light diagonal wash towards a pale lime.
 struct AppBackdrop: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -656,7 +660,12 @@ struct AppBackdrop: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
         } else {
-            Theme.background.ignoresSafeArea()
+            LinearGradient(stops: [.init(color: Color(hex: "#F2F8C8"), location: 0),
+                                   .init(color: Color(hex: "#F9FCE6"), location: 0.35),
+                                   .init(color: .white, location: 0.8)],
+                           startPoint: .bottomLeading, endPoint: .topTrailing)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
         }
     }
 }

@@ -259,12 +259,12 @@ struct Logo: View {
                                  .init(color: Color(hex: "#041509"), location: 0.35),
                                  .init(color: .black, location: 0.85)]),
                 startPoint: .zero, endPoint: CGPoint(x: sz.width, y: sz.height)))
-            ctx.fill(LogoGlyph().path(in: rect), with: .color(Theme.beige))
+            ctx.fill(LogoGlyph().path(in: rect), with: .color(Theme.brandBeige))
             ctx.fill(Path(ellipseIn: LogoGlyph.dot(in: rect)), with: .color(Theme.lime))
         }
         .frame(width: size, height: size)
         .overlay(RoundedRectangle(cornerRadius: size * 15.35 / 130, style: .continuous)
-            .strokeBorder(Theme.beige.opacity(0.08), lineWidth: 1))
+            .strokeBorder(Theme.brandBeige.opacity(0.08), lineWidth: 1))
         .help("Orgize")
     }
 

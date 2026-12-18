@@ -834,7 +834,8 @@ struct SkeletonLines: View {
     }
 }
 
-/// SF Symbol that quickly redraws itself along its path when `hover` turns on (SF Symbols "Draw").
+/// SF Symbol that redraws itself when `hover` turns on (SF Symbols "Draw"): layer by layer in the
+/// symbol's own order, so e.g. the calendar draws its outline first and then the details one after another.
 /// Symbols without draw data fall back to a short fade.
 struct HoverIcon: View {
     let symbol: String
@@ -843,31 +844,40 @@ struct HoverIcon: View {
     var tint: Color = Theme.mutedText
     /// Draws the symbol on a small tinted tile (home cards and stat tiles).
     var tile = true
-    @ViewState private var erased = false
+    @ViewState private var shown = true
     var body: some View {
         let accent = tint == Theme.mutedText ? Theme.accent : tint
-        Image(systemName: symbol)
-            .font(.system(size: size, weight: .medium))
-            .foregroundStyle(hover ? accent : tint)
-            .symbolEffect(.drawOff.byLayer, options: .speed(4), isActive: erased)
-            .frame(width: size + 15, height: size + 15)
-            .background {
-                if tile {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(accent.opacity(hover ? 0.16 : 0.08))
-                }
+        ZStack {
+            if shown {
+                Image(systemName: symbol)
+                    .font(.system(size: size, weight: .medium))
+                    .foregroundStyle(hover ? accent : tint)
+                    .transition(.symbolEffect(.drawOn.individually, options: .speed(IconDraw.speed)))
             }
-            .animation(Theme.quick, value: hover)
-            .onChange(of: hover) { _, on in if on { redraw($erased) } }
+        }
+        .frame(width: size + 15, height: size + 15)
+        .background {
+            if tile {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(accent.opacity(hover ? 0.16 : 0.08))
+            }
+        }
+        .animation(Theme.quick, value: hover)
+        .onChange(of: hover) { _, on in if on { IconDraw.redraw($shown) } }
     }
 }
 
-/// Erases a symbol instantly and draws it back on quickly (hover feedback).
-@MainActor func redraw(_ erased: Binding<Bool>) {
-    var t = Transaction(); t.disablesAnimations = true
-    withTransaction(t) { erased.wrappedValue = true }
-    Task { @MainActor in
-        try? await Task.sleep(for: .milliseconds(110))
-        erased.wrappedValue = false
+/// Hover redraw of SF Symbols: hide at once, then draw back on layer by layer.
+enum IconDraw {
+    /// Below 1 = slower than the system default; each layer finishes before the next one starts.
+    static let speed: Double = 0.85
+
+    @MainActor static func redraw(_ shown: Binding<Bool>) {
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { shown.wrappedValue = false }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(16))
+            withAnimation(.default) { shown.wrappedValue = true }
+        }
     }
 }

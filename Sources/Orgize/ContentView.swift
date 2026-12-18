@@ -150,13 +150,13 @@ struct IconRail: View {
     @ViewState private var hovered: AppSection?
     @ViewState private var erased: AppSection?
 
-    /// Erase the hovered rail icon and draw it back on quickly.
+    /// Hide the hovered rail icon and draw it back on, layer by layer.
     private func redrawRail(_ s: AppSection) {
         var t = Transaction(); t.disablesAnimations = true
         withTransaction(t) { erased = s }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(110))
-            if erased == s { erased = nil }
+            try? await Task.sleep(for: .milliseconds(16))
+            withAnimation(.default) { if erased == s { erased = nil } }
         }
     }
 
@@ -187,11 +187,15 @@ struct IconRail: View {
     private func item(_ s: AppSection) -> some View {
         let on = store.section == s
         return Button { store.section = s } label: {
-            Image(systemName: s.symbol)
-                .font(.system(size: 17, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? Theme.foreground : (hovered == s ? Theme.foreground.opacity(0.85) : Theme.mutedText))
-                .symbolEffect(.bounce, value: on)
-                .symbolEffect(.drawOff.byLayer, options: .speed(4), isActive: erased == s)
+            ZStack {
+                if erased != s {
+                    Image(systemName: s.symbol)
+                        .font(.system(size: 17, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? Theme.foreground : (hovered == s ? Theme.foreground.opacity(0.85) : Theme.mutedText))
+                        .symbolEffect(.bounce, value: on)
+                        .transition(.symbolEffect(.drawOn.individually, options: .speed(IconDraw.speed)))
+                }
+            }
                 .animation(Theme.quick, value: hovered)
                 .frame(width: 44, height: 44)
                 .background {

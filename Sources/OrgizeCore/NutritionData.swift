@@ -7,8 +7,11 @@ enum NutritionData {
     typealias N = RecipeParser.Nutrient
     static let foods: [N] = [
         // Getreide, Backen
-        N(keys: ["vollkornmehl", "dinkelmehl"], kcal: 340, p: 13, c: 64, f: 2.5),
-        N(keys: ["stärke", "speisestärke", "maisstärke"], kcal: 380, p: 0.3, c: 91, f: 0.1),
+        N(keys: ["vollkornmehl", "dinkelmehl"], kcal: 340, p: 13, c: 64, f: 2.5, spoon: 10),
+        N(keys: ["stärke", "speisestärke", "maisstärke"], kcal: 380, p: 0.3, c: 91, f: 0.1, spoon: 10),
+        N(keys: ["sahnesteif"], kcal: 370, p: 0, c: 92, f: 0, piece: 8),
+        N(keys: ["hafermehl", "oat flour"], kcal: 380, p: 13, c: 62, f: 7, spoon: 8),
+        N(keys: ["proteinpulver", "eiweißpulver", "protein powder", "whey"], kcal: 380, p: 75, c: 8, f: 6, spoon: 10),
         N(keys: ["backpulver", "natron"], kcal: 50, p: 0, c: 25, f: 0, piece: 15),
         N(keys: ["hefe"], kcal: 105, p: 12, c: 11, f: 1.5, piece: 42),
         N(keys: ["couscous", "bulgur"], kcal: 360, p: 12, c: 72, f: 1.2),
@@ -16,12 +19,12 @@ enum NutritionData {
         N(keys: ["paniermehl", "semmelbrösel"], kcal: 360, p: 12, c: 72, f: 3),
         N(keys: ["blätterteig"], kcal: 400, p: 6, c: 36, f: 26, piece: 275),
         N(keys: ["tortilla", "wrap"], kcal: 300, p: 8, c: 50, f: 7, piece: 60),
-        N(keys: ["puderzucker", "rohrzucker", "brauner zucker"], kcal: 395, p: 0, c: 99, f: 0),
+        N(keys: ["puderzucker", "rohrzucker", "brauner zucker"], kcal: 395, p: 0, c: 99, f: 0, spoon: 12),
         N(keys: ["vanillezucker"], kcal: 395, p: 0, c: 99, f: 0, piece: 8),
-        N(keys: ["ahornsirup", "sirup", "agavendicksaft"], kcal: 260, p: 0, c: 67, f: 0),
+        N(keys: ["ahornsirup", "sirup", "agavendicksaft"], kcal: 260, p: 0, c: 67, f: 0, spoon: 20),
         N(keys: ["marmelade", "konfitüre"], kcal: 250, p: 0.4, c: 60, f: 0.1),
-        N(keys: ["kakao"], kcal: 230, p: 20, c: 58, f: 14),
-        N(keys: ["kuvertüre", "zartbitter"], kcal: 550, p: 7, c: 46, f: 35),
+        N(keys: ["kakao"], kcal: 230, p: 20, c: 58, f: 14, spoon: 8),
+        N(keys: ["kuvertüre", "zartbitter", "zartbitterschokolade", "dark chocolate"], kcal: 550, p: 7, c: 46, f: 35),
         N(keys: ["rosinen"], kcal: 300, p: 3, c: 79, f: 0.5),
         // Milchprodukte
         N(keys: ["frischkäse"], kcal: 250, p: 6, c: 4, f: 24),
@@ -35,12 +38,16 @@ enum NutritionData {
         N(keys: ["sojamilch", "sojadrink"], kcal: 40, p: 3.3, c: 2, f: 1.8),
         N(keys: ["halloumi"], kcal: 320, p: 22, c: 2, f: 25, piece: 225),
         N(keys: ["bergkäse", "gruyère", "pecorino"], kcal: 410, p: 28, c: 0, f: 33),
-        // Fleisch, Fisch
-        N(keys: ["hähnchenbrust", "putenbrust"], kcal: 110, p: 23, c: 0, f: 1.5, piece: 150),
+        N(keys: ["mandelmilch", "mandeldrink"], kcal: 25, p: 0.6, c: 2, f: 1.5),
+        N(keys: ["schlagcreme"], kcal: 250, p: 1, c: 8, f: 24),
+        N(keys: ["margarine"], kcal: 720, p: 0.2, c: 0.5, f: 80, spoon: 12),
+        N(keys: ["eigelb"], kcal: 322, p: 16, c: 3.6, f: 27, piece: 18),
+        // Fleisch, Fisch (roh)
+        N(keys: ["hähnchenbrust", "hühnerbrust", "hühnchenbrust", "putenbrust", "chicken breast"], kcal: 110, p: 23, c: 0, f: 1.5, piece: 150),
         N(keys: ["schinken", "kochschinken"], kcal: 120, p: 20, c: 1, f: 4, piece: 25),
         N(keys: ["salami", "chorizo"], kcal: 400, p: 22, c: 1, f: 34),
         N(keys: ["wurst", "würstchen", "bratwurst"], kcal: 290, p: 13, c: 1, f: 26, piece: 100),
-        N(keys: ["lamm"], kcal: 250, p: 25, c: 0, f: 17),
+        N(keys: ["lamm"], kcal: 205, p: 19, c: 0, f: 14),
         N(keys: ["kabeljau", "seelachs", "dorsch", "fisch"], kcal: 82, p: 18, c: 0, f: 0.7, piece: 150),
         N(keys: ["forelle"], kcal: 140, p: 20, c: 0, f: 6, piece: 150),
         // Gemüse, Obst
@@ -49,12 +56,12 @@ enum NutritionData {
         N(keys: ["lauch", "porree"], kcal: 31, p: 1.5, c: 7, f: 0.3, piece: 200),
         N(keys: ["frühlingszwiebel"], kcal: 32, p: 1.8, c: 7, f: 0.2, piece: 15),
         N(keys: ["sellerie"], kcal: 16, p: 0.7, c: 3, f: 0.2, piece: 40),
-        N(keys: ["kürbis", "hokkaido"], kcal: 26, p: 1, c: 6.5, f: 0.1),
+        N(keys: ["kürbis", "hokkaido", "butternut"], kcal: 26, p: 1, c: 6.5, f: 0.1),
         N(keys: ["süßkartoffel"], kcal: 86, p: 1.6, c: 20, f: 0.1, piece: 250),
         N(keys: ["blumenkohl"], kcal: 25, p: 1.9, c: 5, f: 0.3),
         N(keys: ["rosenkohl", "kohl", "wirsing", "weißkohl", "rotkohl"], kcal: 30, p: 2, c: 6, f: 0.2),
         N(keys: ["erbsen"], kcal: 81, p: 5.4, c: 14, f: 0.4),
-        N(keys: ["grüne bohnen"], kcal: 31, p: 1.8, c: 7, f: 0.2),
+        N(keys: ["grüne bohnen", "lange bohnen"], kcal: 31, p: 1.8, c: 7, f: 0.2),
         N(keys: ["spargel"], kcal: 20, p: 2.2, c: 3.9, f: 0.1),
         N(keys: ["rote bete"], kcal: 43, p: 1.6, c: 10, f: 0.2, piece: 150),
         N(keys: ["ingwer"], kcal: 80, p: 1.8, c: 18, f: 0.8, piece: 20),
@@ -68,25 +75,32 @@ enum NutritionData {
         N(keys: ["ananas"], kcal: 50, p: 0.5, c: 13, f: 0.1),
         N(keys: ["datteln"], kcal: 280, p: 2.5, c: 75, f: 0.4, piece: 8),
         // Nüsse, Saaten, Hülsen
-        N(keys: ["erdnuss", "erdnussbutter"], kcal: 590, p: 25, c: 16, f: 50),
+        N(keys: ["erdnuss", "erdnüsse"], kcal: 590, p: 25, c: 16, f: 50),
+        N(keys: ["nussbutter", "nussmus", "erdnussbutter", "erdnussmus", "mandelmus", "mandelbutter", "cashewmus",
+                 "nut butter", "peanut butter", "almond butter"], kcal: 610, p: 22, c: 18, f: 50, spoon: 16),
         N(keys: ["haselnüsse", "haselnuss"], kcal: 630, p: 15, c: 17, f: 61),
         N(keys: ["sesam", "tahini"], kcal: 590, p: 18, c: 23, f: 50),
         N(keys: ["chiasamen", "leinsamen"], kcal: 500, p: 17, c: 40, f: 32),
         N(keys: ["kokosraspeln"], kcal: 660, p: 7, c: 24, f: 65),
         // Saucen, Würzen
         N(keys: ["sojasauce", "sojasoße"], kcal: 55, p: 8, c: 5, f: 0.1),
+        N(keys: ["fischsauce", "fischsoße"], kcal: 35, p: 5, c: 4, f: 0),
+        N(keys: ["austernsauce", "austernsoße"], kcal: 50, p: 1.4, c: 11, f: 0.3),
+        N(keys: ["currypaste"], kcal: 110, p: 2.5, c: 13, f: 5),
+        N(keys: ["tomatenmark"], kcal: 80, p: 4.5, c: 15, f: 0.5),
         N(keys: ["mayonnaise", "mayo"], kcal: 680, p: 1, c: 1, f: 75),
         N(keys: ["ketchup"], kcal: 110, p: 1.2, c: 26, f: 0.1),
         N(keys: ["senf"], kcal: 70, p: 4, c: 6, f: 4),
         N(keys: ["pesto"], kcal: 450, p: 5, c: 6, f: 45),
         N(keys: ["brühe", "fond", "gemüsebrühe"], kcal: 5, p: 0.3, c: 0.5, f: 0.2),
-        N(keys: ["essig", "balsamico"], kcal: 30, p: 0, c: 5, f: 0),
-        N(keys: ["zimt", "vanille", "muskat", "nelken", "sternanis", "kardamom", "pfeffer", "salz", "paprikapulver", "curry", "kreuzkümmel", "oregano", "basilikum", "petersilie", "schnittlauch", "thymian", "rosmarin", "dill", "koriander"], kcal: 0, p: 0, c: 0, f: 0, piece: 1),
+        N(keys: ["essig", "apfelessig", "apfelcideressig"], kcal: 25, p: 0, c: 1, f: 0),
+        N(keys: ["balsamico"], kcal: 90, p: 0.5, c: 17, f: 0),
+        N(keys: ["zimt", "vanille", "muskat", "nelken", "sternanis", "kardamom", "pfeffer", "salz", "paprikapulver", "curry", "kreuzkümmel", "oregano", "basilikum", "petersilie", "schnittlauch", "thymian", "rosmarin", "dill", "koriander", "zitronenabrieb"], kcal: 0, p: 0, c: 0, f: 0, piece: 1),
         // Getränke, Alkohol
         N(keys: ["apfelsaft", "orangensaft", "saft"], kcal: 45, p: 0.1, c: 11, f: 0.1),
         N(keys: ["wein", "weißwein", "rotwein"], kcal: 83, p: 0.1, c: 2.6, f: 0),
         N(keys: ["bier"], kcal: 43, p: 0.5, c: 3.6, f: 0),
-        N(keys: ["rum", "wodka", "korn", "schnaps", "weinbrand", "brandy", "whisky", "gin"], kcal: 230, p: 0, c: 0, f: 0),
+        N(keys: ["rum", "wodka", "kornbrand", "schnaps", "weinbrand", "brandy", "whisky", "gin"], kcal: 230, p: 0, c: 0, f: 0),
         N(keys: ["likör", "amaretto", "eierlikör"], kcal: 320, p: 0, c: 35, f: 0),
         N(keys: ["kaffee", "espresso", "tee", "wasser"], kcal: 1, p: 0.1, c: 0, f: 0),
     ]
@@ -141,7 +155,19 @@ extension NutritionData {
 public extension Recipe {
     /// Values from the source, otherwise a rough estimate from the ingredients (built-in table, offline).
     var displayMacros: Macros? {
-        if let m = macros, !m.estimated { return m }
-        return RecipeParser.estimateMacros(ingredients, servings: servings) ?? macros
+        let estimate = RecipeParser.estimateMacros(ingredients, servings: servings)
+        if let m = macros, !m.estimated, m.isPlausible(comparedTo: estimate) { return m }
+        return estimate ?? macros
+    }
+}
+
+extension Macros {
+    /// Recipe sites sometimes publish broken values: calories without any macros, macros with more energy than
+    /// the calories, or almost no fat despite a block of butter.
+    func isPlausible(comparedTo estimate: Macros?) -> Bool {
+        if kcal > 20, protein + carbs + fat == 0 { return false }
+        if 4 * protein + 4 * carbs + 9 * fat > kcal * 1.4 + 20 { return false }
+        if let e = estimate, e.fat >= 5, fat < e.fat / 4 { return false }
+        return true
     }
 }

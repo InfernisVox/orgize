@@ -267,18 +267,18 @@ public enum RecipeParser {
 
     // MARK: Macros (rough)
 
-    struct Nutrient { let keys: [String]; let kcal, p, c, f: Double; var piece: Double = 100 }
+    struct Nutrient { let keys: [String]; let kcal, p, c, f: Double; var piece: Double = 100; var spoon: Double = 15 }
 
-    /// Per 100 g. `piece` = grams per "Stück".
+    /// Per 100 g, meat and fish raw (recipes weigh them raw). `piece` = grams per "Stück", `spoon` = grams per EL.
     static let table: [Nutrient] = baseTable + NutritionData.foods
     static let baseTable: [Nutrient] = [
         Nutrient(keys: ["spaghetti", "nudel", "pasta", "penne", "fusilli", "tagliatelle", "lasagne"], kcal: 355, p: 12, c: 71, f: 1.5),
         Nutrient(keys: ["reis"], kcal: 350, p: 7, c: 78, f: 0.6),
         Nutrient(keys: ["kartoffel"], kcal: 77, p: 2, c: 17, f: 0.1, piece: 150),
-        Nutrient(keys: ["mehl"], kcal: 350, p: 10, c: 72, f: 1),
-        Nutrient(keys: ["zucker"], kcal: 400, p: 0, c: 100, f: 0),
-        Nutrient(keys: ["butter"], kcal: 740, p: 0.7, c: 0.6, f: 82),
-        Nutrient(keys: ["olivenöl", "rapsöl", "sonnenblumenöl", "öl"], kcal: 884, p: 0, c: 0, f: 100),
+        Nutrient(keys: ["mehl"], kcal: 350, p: 10, c: 72, f: 1, spoon: 10),
+        Nutrient(keys: ["zucker"], kcal: 400, p: 0, c: 100, f: 0, spoon: 12),
+        Nutrient(keys: ["butter"], kcal: 740, p: 0.7, c: 0.6, f: 82, spoon: 12),
+        Nutrient(keys: ["olivenöl", "rapsöl", "sonnenblumenöl", "öl"], kcal: 884, p: 0, c: 0, f: 100, spoon: 12),
         Nutrient(keys: ["sahne", "schlagsahne", "kochsahne"], kcal: 290, p: 2.4, c: 3.2, f: 30),
         Nutrient(keys: ["schmand", "crème fraîche", "creme fraiche", "saure sahne"], kcal: 240, p: 2.6, c: 3.5, f: 24),
         Nutrient(keys: ["milch"], kcal: 64, p: 3.4, c: 4.8, f: 3.5),
@@ -289,27 +289,28 @@ public enum RecipeParser {
         Nutrient(keys: ["parmesan", "käse", "gouda", "emmentaler", "cheddar"], kcal: 380, p: 26, c: 0, f: 30),
         Nutrient(keys: ["ei", "eier"], kcal: 155, p: 13, c: 1.1, f: 11, piece: 60),
         Nutrient(keys: ["hackfleisch", "hack"], kcal: 250, p: 20, c: 0, f: 19),
-        Nutrient(keys: ["hähnchen", "hühnchen", "huhn", "pute", "geflügel"], kcal: 165, p: 31, c: 0, f: 3.6, piece: 150),
-        Nutrient(keys: ["rind", "steak"], kcal: 200, p: 26, c: 0, f: 10),
+        Nutrient(keys: ["hähnchen", "hühnchen", "huhn", "pute", "geflügel"], kcal: 120, p: 22, c: 0, f: 3.5, piece: 150),
+        Nutrient(keys: ["rind", "steak"], kcal: 170, p: 21, c: 0, f: 9),
         Nutrient(keys: ["schweinebauch", "pork belly", "bauchfleisch"], kcal: 520, p: 9, c: 0, f: 53),
-        Nutrient(keys: ["schweineschulter", "schweinenacken", "pork shoulder", "pork butt"], kcal: 260, p: 17, c: 0, f: 21),
-        Nutrient(keys: ["schwein", "schweine"], kcal: 240, p: 25, c: 0, f: 15),
+        Nutrient(keys: ["schweineschulter", "schweinenacken", "pork shoulder", "pork butt",
+                        "schweinehinterteil", "schinkenbacken"], kcal: 230, p: 17, c: 0, f: 18),
+        Nutrient(keys: ["schwein", "schweine"], kcal: 160, p: 21, c: 0, f: 8),
         Nutrient(keys: ["eiweiß", "egg white"], kcal: 50, p: 11, c: 0.7, f: 0.2, piece: 33),
         Nutrient(keys: ["speck", "bacon", "pancetta"], kcal: 450, p: 15, c: 1, f: 42),
         Nutrient(keys: ["lachs"], kcal: 200, p: 20, c: 0, f: 13, piece: 125),
         Nutrient(keys: ["thunfisch"], kcal: 130, p: 28, c: 0, f: 1),
-        Nutrient(keys: ["garnele", "shrimp"], kcal: 99, p: 24, c: 0, f: 0.3),
+        Nutrient(keys: ["garnele", "shrimp"], kcal: 85, p: 20, c: 0, f: 0.5),
         Nutrient(keys: ["tofu"], kcal: 120, p: 13, c: 2, f: 7),
         Nutrient(keys: ["zwiebel"], kcal: 40, p: 1.1, c: 9, f: 0.1, piece: 100),
         Nutrient(keys: ["knoblauch"], kcal: 149, p: 6, c: 33, f: 0.5, piece: 5),
-        Nutrient(keys: ["passierte tomaten", "tomatenmark", "gehackte tomaten", "dosentomaten"], kcal: 32, p: 1.5, c: 5, f: 0.2),
+        Nutrient(keys: ["passierte tomaten", "gehackte tomaten", "dosentomaten"], kcal: 32, p: 1.5, c: 5, f: 0.2),
         Nutrient(keys: ["tomate"], kcal: 18, p: 0.9, c: 3.9, f: 0.2, piece: 120),
         Nutrient(keys: ["paprika"], kcal: 30, p: 1, c: 6, f: 0.3, piece: 150),
         Nutrient(keys: ["möhre", "karotte", "möhren", "karotten"], kcal: 41, p: 0.9, c: 10, f: 0.2, piece: 80),
         Nutrient(keys: ["zucchini"], kcal: 17, p: 1.2, c: 3.1, f: 0.3, piece: 200),
         Nutrient(keys: ["brokkoli"], kcal: 34, p: 2.8, c: 7, f: 0.4),
         Nutrient(keys: ["spinat"], kcal: 23, p: 2.9, c: 3.6, f: 0.4),
-        Nutrient(keys: ["champignon", "pilz"], kcal: 22, p: 3.1, c: 3.3, f: 0.3),
+        Nutrient(keys: ["champignon", "pilz"], kcal: 22, p: 3.1, c: 3.3, f: 0.3, piece: 20),
         Nutrient(keys: ["aubergine"], kcal: 25, p: 1, c: 6, f: 0.2, piece: 300),
         Nutrient(keys: ["linsen"], kcal: 350, p: 25, c: 60, f: 1),
         Nutrient(keys: ["kichererbsen"], kcal: 160, p: 9, c: 27, f: 2.6),
@@ -318,8 +319,8 @@ public enum RecipeParser {
         Nutrient(keys: ["brot", "brötchen", "toast"], kcal: 250, p: 9, c: 49, f: 3, piece: 60),
         Nutrient(keys: ["haferflocken"], kcal: 370, p: 13, c: 60, f: 7),
         Nutrient(keys: ["nüsse", "mandeln", "walnüsse", "cashew"], kcal: 600, p: 20, c: 15, f: 55),
-        Nutrient(keys: ["kokosmilch"], kcal: 230, p: 2.3, c: 6, f: 24),
-        Nutrient(keys: ["honig"], kcal: 304, p: 0.3, c: 82, f: 0),
+        Nutrient(keys: ["kokosmilch"], kcal: 190, p: 1.8, c: 3, f: 19),
+        Nutrient(keys: ["honig"], kcal: 304, p: 0.3, c: 82, f: 0, spoon: 20),
         Nutrient(keys: ["apfel", "äpfel"], kcal: 52, p: 0.3, c: 14, f: 0.2, piece: 150),
         Nutrient(keys: ["banane"], kcal: 89, p: 1.1, c: 23, f: 0.3, piece: 120),
         Nutrient(keys: ["zitrone", "limette"], kcal: 29, p: 1.1, c: 9, f: 0.3, piece: 100),
@@ -327,9 +328,19 @@ public enum RecipeParser {
         Nutrient(keys: ["schokolade"], kcal: 540, p: 6, c: 55, f: 32),
     ]
 
+    /// "ca. 250 g", "400 ml, gern auch 2" → 250, 400.
+    static func noteWeight(_ note: String?) -> Double? {
+        guard let note, let r = note.range(of: #"\d+([.,]\d+)?\s*(g|ml)\b"#, options: .regularExpression) else { return nil }
+        return Double(note[r].prefix { $0.isNumber || $0 == "." || $0 == "," }.replacingOccurrences(of: ",", with: "."))
+    }
+
     static func grams(_ i: RecipeIngredient, _ n: Nutrient) -> Double? {
         guard let a = i.amount else { return nil }
         let u = (i.unit ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        // "1 Packung … (ca. 250 g)": the weight in the note beats a guess for the container.
+        if ["dose", "dosen", "becher", "glas", "pck", "päckchen", "packung", "packungen"].contains(u), let w = noteWeight(i.note) {
+            return a * w
+        }
         switch u {
         case "g": return a
         case "kg": return a * 1000
@@ -338,24 +349,23 @@ public enum RecipeParser {
         case "l": return a * 1000
         case "cl": return a * 10
         case "dl": return a * 100
-        case "el": return a * (n.keys.contains("öl") || n.keys.contains("butter") ? 12 : 15)
-        case "tl": return a * 5
+        case "el", "tbsp", "tablespoon", "tablespoons": return a * n.spoon
+        case "tl", "tsp", "teaspoon", "teaspoons": return a * n.spoon / 3
         case "msp", "prise", "prisen": return a * 0.5
         case "dose", "dosen": return a * 400
         case "becher": return a * 200
         case "tasse", "tassen": return a * 150
         case "glas": return a * 300
-        case "pck", "päckchen", "packung": return a * 200
+        // Baking powder, vanilla sugar, mozzarella …: a pack is the known piece.
+        case "pck", "päckchen", "packung", "packungen": return a * (n.piece != 100 && n.piece != 20 ? n.piece : 200)
         case "zehe", "zehen": return a * 5
         case "scheibe", "scheiben": return a * 30
         case "bund", "handvoll": return a * 40
         case "oz": return a * 28.35
         case "lb", "lbs": return a * 453.6
         case "cup", "cups": return a * (n.kcal > 300 && n.f < 50 ? 130 : 240)
-        case "tbsp", "tablespoon", "tablespoons": return a * 15
-        case "tsp", "teaspoon", "teaspoons": return a * 5
         case "stick", "sticks": return a * 113
-        case "stange", "stangen", "schote", "schoten": return a * 3
+        case "stange", "stangen", "schote", "schoten": return a * (n.kcal == 0 ? 3 : n.piece)
         case "", "stück", "stk", "clove", "cloves": return a * n.piece
         case "pfund": return a * 500
         default: return nil
@@ -369,7 +379,9 @@ public enum RecipeParser {
             let words = Set(name.split(whereSeparator: { !$0.isLetter }).map(String.init))
             // Prefer the most specific (longest) matching key.
             return table.compactMap { n -> (Nutrient, Int)? in
-                let k = n.keys.filter { key in key.count <= 3 ? words.contains(key) : name.contains(key) }.map(\.count).max()
+                var k = n.keys.filter { key in key.count <= 3 ? words.contains(key) : name.contains(key) }.map(\.count).max()
+                // "Sesamöl", "Kokosöl": oil, not sesame or coconut.
+                if n.keys.contains("öl"), let oil = words.filter({ $0.hasSuffix("öl") }).map(\.count).max() { k = max(k ?? 0, oil) }
                 return k.map { (n, $0) }
             }.max { $0.1 < $1.1 }?.0
         }

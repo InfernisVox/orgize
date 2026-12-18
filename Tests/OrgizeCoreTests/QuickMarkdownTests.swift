@@ -38,4 +38,24 @@ struct NutritionEstimateTests {
         let t = try #require(RecipeParser.estimateMacros(thai, servings: 2))
         #expect(t.kcal > 500 && t.protein > 30)
     }
+
+    @Test func compoundNamesAreNotMixedUp() throws {
+        func one(_ amount: Double, _ unit: String?, _ name: String, note: String? = nil) throws -> Macros {
+            try #require(RecipeParser.estimateMacros([RecipeIngredient(text: "", amount: amount, unit: unit, name: name, note: note)], servings: 1))
+        }
+        #expect(try one(100, "g", "Nussbutter").protein == 22, "nut butter is not butter")
+        #expect(try one(100, "g", "Vanille-Proteinpulver").protein == 75, "protein powder is not vanilla")
+        #expect(try one(100, "g", "Hühnerbrust").protein == 23)
+        #expect(try one(100, "g", "Sesamöl").fat == 100)
+        #expect(try one(1, "Packung", "Champignons", note: "ca. 250 g").kcal == 55)
+        #expect(try one(1, "Packung", "Backpulver").kcal < 10)
+    }
+
+    @Test func brokenSourceValuesAreReplaced() {
+        var r = Recipe(title: "Kekse", servings: 10, ingredients: [RecipeIngredient(text: "", amount: 100, unit: "g", name: "Butter")])
+        r.macros = Macros(kcal: 525, protein: 0, carbs: 0, fat: 0, estimated: false)
+        #expect(r.displayMacros?.estimated == true)
+        r.macros = Macros(kcal: 80, protein: 0, carbs: 1, fat: 8, estimated: false)
+        #expect(r.displayMacros?.estimated == false)
+    }
 }

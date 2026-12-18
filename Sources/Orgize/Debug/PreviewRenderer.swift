@@ -201,6 +201,26 @@ enum PreviewRenderer {
             render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(share).environment(island),
                    size: expanded ? island.expandedSize : island.collapsedSize, scheme: .dark, to: dir.appendingPathComponent("\(name).png"))
         }
+        // Loading building blocks: spinner, shimmer text, skeleton card, hover icon.
+        render(VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 14) {
+                LoadingSpinner(size: 22)
+                Text("Cluster wird berechnet …").font(.ui(13)).foregroundStyle(Theme.mutedText).shimmer()
+                HoverIcon(symbol: "checkmark.circle", hover: false, size: 16)
+                HoverIcon(symbol: "checkmark.circle", hover: true, size: 16)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                SkeletonBlock(width: 112, height: 84, radius: 10)
+                VStack(alignment: .leading, spacing: 10) {
+                    SkeletonBlock(width: 200, height: 14)
+                    HStack(spacing: 6) { ForEach(0..<3, id: \.self) { _ in SkeletonBlock(width: 54, height: 16, radius: 8) } }
+                    SkeletonLines(count: 2, height: 9)
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border))
+        }.padding(20).background(AppBackdrop()), size: CGSize(width: 520, height: 220), scheme: .dark,
+           to: dir.appendingPathComponent("loading.png"))
         islandShot("island", expanded: true)
         islandShot("island-gradient", expanded: true) { $0.look = .gradient }
         NowPlaying.shared.previewSet(.init(title: "Teardrop", artist: "Massive Attack", playing: true, player: .music))

@@ -41,11 +41,23 @@ struct SwapSheet: View {
                     ForEach(ideas) { swap in option(swap, ing: ing, factor: factor) }
                     if thinking {
                         HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
+                            LoadingSpinner(size: 16)
                             Text("\(SwapAI.engine ?? "") prüft, was die Zutat in „\(recipe?.title ?? "")“ macht …")
-                                .font(.ui(13)).foregroundStyle(Theme.mutedText)
+                                .font(.ui(13)).foregroundStyle(Theme.mutedText).shimmer()
                         }
                         .padding(.vertical, 6)
+                        ForEach(0..<2, id: \.self) { _ in
+                            HStack(spacing: 12) {
+                                SkeletonBlock(width: 18, height: 18, radius: 9)
+                                VStack(alignment: .leading, spacing: 7) {
+                                    SkeletonBlock(width: 160, height: 12)
+                                    SkeletonBlock(width: 240, height: 9)
+                                }
+                                Spacer()
+                            }
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: Theme.controlRadius + 2).fill(Theme.fill.opacity(0.5)))
+                        }
                     } else if all.isEmpty {
                         Text(SwapAI.engine != nil ? "Dafür kenne ich leider keinen guten Ersatz."
                              : "Dafür kenne ich keinen Ersatz. Mit dem lokalen Sprachmodell (Einstellungen › Rezepte) kämen Vorschläge passend zum Gericht dazu.")

@@ -46,7 +46,7 @@ struct CookTogetherBar: View {
                 .overlay(Circle().stroke(Theme.green.opacity(0.35), lineWidth: 4))
                 .frame(width: 22)
         } else if share.status == .starting || (sharingHere && share.status == .reconnecting) {
-            ProgressView().controlSize(.small).frame(width: 22)
+            LoadingSpinner(size: 16).frame(width: 22)
         } else {
             Image(systemName: "person.2.wave.2").font(.system(size: 15)).foregroundStyle(Theme.accent).frame(width: 22)
         }
@@ -210,7 +210,7 @@ struct CookShareSettings: View {
                 SettingRow(title: "Verbindung prüfen",
                            detail: checkResult ?? "Prüft Adresse, Speicher und Schlüssel, ohne etwas anzulegen.") {
                     HStack(spacing: Theme.s) {
-                        if checking { ProgressView().controlSize(.small) }
+                        if checking { LoadingSpinner(size: 16) }
                         if checkResult != nil && !checking {
                             Badge(text: checkOK ? "Bereit" : "Fehler", style: .soft(checkOK ? Theme.green : Theme.red))
                         }

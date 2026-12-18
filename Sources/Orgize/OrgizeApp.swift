@@ -50,6 +50,7 @@ struct OrgizeApp: App {
                 .environment(macCalendars)
                 .environment(cookShare)
                 .frame(minWidth: 980, minHeight: 620)
+                .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1320, height: 840)
         .windowStyle(.hiddenTitleBar)
@@ -130,6 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var reminders: RemindersInbox?
     @MainActor static var macCalendars: MacCalendarSync?
     @MainActor static var cookShare: CookShareSession?
+
+    /// Orgize is dark-only: every window, the menu bar window and popovers use the dark appearance.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { NSApp.appearance = NSAppearance(named: .darkAqua) }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {

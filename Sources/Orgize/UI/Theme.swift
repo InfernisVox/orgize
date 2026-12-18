@@ -755,3 +755,107 @@ enum Grain {
                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
     }()
 }
+
+// MARK: - Loading, skeletons, hover icons
+
+/// Lime arc that spins; replaces the system spinner so loading matches the brand.
+struct LoadingSpinner: View {
+    var size: CGFloat = 14
+    var color: Color = Theme.accent
+    var body: some View {
+        TimelineView(.animation) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            ZStack {
+                Circle().stroke(color.opacity(0.18), lineWidth: max(1.5, size * 0.14))
+                Circle().trim(from: 0, to: 0.28 + 0.22 * (sin(t * 2.4) + 1) / 2)
+                    .stroke(color, style: StrokeStyle(lineWidth: max(1.5, size * 0.14), lineCap: .round))
+                    .rotationEffect(.radians(t * 5.2))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityLabel("Lädt")
+    }
+}
+
+/// A soft highlight band that sweeps across the view (skeletons, "thinking" text).
+struct Shimmer: ViewModifier {
+    var active = true
+    func body(content: Content) -> some View {
+        content.overlay {
+            if active {
+                TimelineView(.animation) { tl in
+                    GeometryReader { g in
+                        let w = g.size.width
+                        let p = CGFloat(tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.5) / 1.5)
+                        LinearGradient(colors: [.clear, Theme.Beige.s50.opacity(0.10), .clear],
+                                       startPoint: .leading, endPoint: .trailing)
+                            .frame(width: max(w * 0.5, 80))
+                            .offset(x: -max(w * 0.5, 80) + p * (w + max(w * 0.5, 80)))
+                    }
+                }
+                .mask(content)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+extension View {
+    func shimmer(_ active: Bool = true) -> some View { modifier(Shimmer(active: active)) }
+}
+
+/// Grey placeholder block with a shimmer, for content that is still loading.
+struct SkeletonBlock: View {
+    var width: CGFloat? = nil
+    var height: CGFloat = 12
+    var radius: CGFloat = 6
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(Theme.fill)
+            .frame(width: width, height: height)
+            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+            .shimmer()
+    }
+}
+
+/// A few text-line placeholders; the last one is shorter, like a paragraph.
+struct SkeletonLines: View {
+    var count = 3
+    var height: CGFloat = 10
+    var body: some View {
+        GeometryReader { g in
+            VStack(alignment: .leading, spacing: height * 0.8) {
+                ForEach(0..<count, id: \.self) { i in
+                    SkeletonBlock(width: g.size.width * (i == count - 1 ? 0.55 : (i % 2 == 0 ? 1 : 0.85)), height: height, radius: height / 2)
+                }
+            }
+        }
+        .frame(height: CGFloat(count) * height * 1.8 - height * 0.8)
+    }
+}
+
+/// SF Symbol that grows a little and bounces when `hover` turns on.
+struct HoverIcon: View {
+    let symbol: String
+    var hover: Bool
+    var size: CGFloat = 15
+    var tint: Color = Theme.mutedText
+    /// Draws the symbol on a small tinted tile (home cards and stat tiles).
+    var tile = true
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size, weight: .medium))
+            .foregroundStyle(hover ? (tint == Theme.mutedText ? Theme.accent : tint) : tint)
+            .symbolEffect(.bounce.up.byLayer, value: hover)
+            .frame(width: size + 15, height: size + 15)
+            .background {
+                if tile {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill((tint == Theme.mutedText ? Theme.accent : tint).opacity(hover ? 0.16 : 0.08))
+                }
+            }
+            .scaleEffect(hover ? 1.1 : 1)
+            .rotationEffect(.degrees(hover ? -6 : 0))
+            .animation(.spring(duration: 0.35, bounce: 0.5), value: hover)
+    }
+}

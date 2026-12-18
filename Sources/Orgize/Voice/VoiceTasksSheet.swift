@@ -225,7 +225,7 @@ struct VoiceTasksSheet: View {
 
     private var thinking: some View {
         VStack(spacing: 12) {
-            ProgressView().controlSize(.small)
+            LoadingSpinner(size: 16)
             Text("\(DictationSplitter.engine ?? "Orgize") teilt das Diktat in Aufgaben auf …")
                 .font(.ui(13.5)).foregroundStyle(Theme.mutedText)
             Text(text).font(.ui(12.5)).foregroundStyle(Theme.mutedText.opacity(0.8)).lineLimit(3).multilineTextAlignment(.center)

@@ -131,14 +131,27 @@ struct NoteEditor: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
                         Label("Vorschläge", systemImage: "sparkles").font(.ui(14, .semibold))
-                        if aiBusy { ProgressView().controlSize(.mini) }
+                        if aiBusy { LoadingSpinner(size: 12) }
                         Spacer()
                         Button { withAnimation(.spring(duration: 0.3)) { drawerOpen = false } } label: {
                             Image(systemName: "chevron.right.2")
                         }
                         .buttonStyle(GhostButtonStyle(padding: 4)).font(.ui(11))
                     }
-                    if count == 0 {
+                    if aiBusy {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(0..<2, id: \.self) { _ in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    SkeletonBlock(width: 140, height: 12)
+                                    SkeletonLines(count: 2, height: 9)
+                                }
+                                .padding(12)
+                                .background(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.border))
+                            }
+                        }
+                        .transition(.opacity)
+                    }
+                    if count == 0 && !aiBusy {
                         Text("Keine neuen Vorschläge. Schreib z. B. „Folien vorbereiten bis Freitag“ oder „Milch kaufen“.")
                             .font(.ui(13)).foregroundStyle(.secondary)
                     }

@@ -118,7 +118,7 @@ private struct GoogleCalendarSettings: View {
                      subtitle: "Die Anmeldung läuft in deinem Browser direkt bei Google. Orgize sieht dein Passwort nie und bekommt nur das Recht, Kalender aufzulisten und Termine zu lesen und zu schreiben.") {
             HStack(spacing: Theme.m) {
                 if sync.status == .connecting {
-                    ProgressView().controlSize(.small)
+                    LoadingSpinner(size: 16)
                     Text("Warte auf die Anmeldung im Browser …").font(.ui(13)).foregroundStyle(Theme.mutedText)
                     Spacer()
                     Button("Abbrechen") { sync.cancelConnect() }.buttonStyle(OutlineButtonStyle())
@@ -189,7 +189,7 @@ private struct GoogleCalendarSettings: View {
             SettingRow(title: "Letzte Synchronisierung",
                        detail: s.lastSync.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "noch nie") {
                 HStack(spacing: Theme.s) {
-                    if sync.isBusy { ProgressView().controlSize(.small) }
+                    if sync.isBusy { LoadingSpinner(size: 16) }
                     Button("Jetzt synchronisieren") { Task { await sync.sync() } }
                         .buttonStyle(OutlineButtonStyle()).disabled(sync.isBusy)
                 }
@@ -330,7 +330,7 @@ private struct PhoneSettings: View {
                                         s.importedCount > 0 ? "\(s.importedCount) insgesamt übernommen" : nil]
                                    .compactMap { $0 }.joined(separator: " · ")) {
                         HStack(spacing: Theme.s) {
-                            if inbox.status == .working { ProgressView().controlSize(.small) }
+                            if inbox.status == .working { LoadingSpinner(size: 16) }
                             Button("Jetzt abholen") { inbox.importNow() }.buttonStyle(OutlineButtonStyle())
                         }
                     }

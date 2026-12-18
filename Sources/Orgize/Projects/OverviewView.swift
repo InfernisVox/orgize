@@ -290,7 +290,13 @@ struct ClusterView: View {
         .overlay(alignment: .bottomLeading) { if !compact { legend.padding(Theme.l) } }
         .overlay(alignment: .bottomTrailing) { (compact ? AnyView(compactControls) : AnyView(controls)).padding(compact ? Theme.s : Theme.l) }
         .overlay {
-            if computing && positions.isEmpty { ProgressView().controlSize(.small) }
+            if computing && positions.isEmpty {
+                VStack(spacing: Theme.s) {
+                    LoadingSpinner(size: 22)
+                    Text("Cluster wird berechnet …").font(.ui(12)).foregroundStyle(Theme.mutedText).shimmer()
+                }
+                .transition(.opacity)
+            }
             if store.data.tasks.isEmpty {
                 EmptyState(symbol: "circle.hexagongrid", title: "Noch keine Aufgaben",
                            text: "Lege ein Projekt an und füge Aufgaben hinzu. Hier siehst du dann alle Projekte als Cluster.") { EmptyView() }

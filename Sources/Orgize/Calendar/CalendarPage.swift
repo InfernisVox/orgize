@@ -63,13 +63,28 @@ struct CalendarPage: View {
             hourGrid
             HStack(spacing: 0) {
                 Color.clear.frame(width: Self.gutter)
-                ForEach(days, id: \.self) { day in
+                ForEach(Array(days.enumerated()), id: \.element) { i, day in
                     dayColumn(day, events: timed.filter { Cal.shared.isDate($0.start, inSameDayAs: day) })
+                        .overlay(alignment: .topLeading) { if sync.isBusy && timed.isEmpty { skeletonDay(i) } }
                 }
             }
             nowLine
         }
         .frame(height: Self.hourHeight * 24)
+    }
+
+    /// Placeholder events while the first sync is still loading (fixed pattern per weekday).
+    private func skeletonDay(_ i: Int) -> some View {
+        let slots: [(CGFloat, CGFloat)] = [[(9, 1), (13, 1.5)], [(10, 2)], [(8.5, 1), (15, 1)], [(11, 1.5)],
+                                           [(9.5, 1), (14, 2)], [(12, 1)], [(10.5, 1.5)]][i % 7]
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(slots.enumerated()), id: \.offset) { _, s in
+                SkeletonBlock(height: s.1 * Self.hourHeight - 4, radius: 6)
+                    .padding(.horizontal, 4)
+                    .offset(y: s.0 * Self.hourHeight + 2)
+            }
+        }
+        .transition(.opacity)
     }
 
     private func sameDay(_ e: CalendarEvent) -> Bool {

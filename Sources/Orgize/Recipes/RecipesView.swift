@@ -850,6 +850,20 @@ struct ImportForm: View {
                         }
                     }
             }
+            if busy {
+                // Skeleton of the recipe that is being read.
+                HStack(alignment: .top, spacing: Theme.m) {
+                    SkeletonBlock(width: 112, height: 84, radius: 10)
+                    VStack(alignment: .leading, spacing: 10) {
+                        SkeletonBlock(width: 200, height: 14)
+                        HStack(spacing: 6) { ForEach(0..<3, id: \.self) { _ in SkeletonBlock(width: 54, height: 16, radius: 8) } }
+                        SkeletonLines(count: 2, height: 9)
+                    }
+                }
+                .padding(Theme.m)
+                .background(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.border))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.ui(13)).foregroundStyle(Theme.red)
@@ -864,7 +878,7 @@ struct ImportForm: View {
                 if showCancel { Button("Abbrechen", action: onDone).buttonStyle(OutlineButtonStyle(height: 36)).keyboardShortcut(.cancelAction) }
                 Button(action: run) {
                     HStack(spacing: 6) {
-                        if busy { ProgressView().controlSize(.small).tint(Theme.beige) }
+                        if busy { LoadingSpinner(size: 14, color: Theme.onAccent) }
                         Text(busy ? "Lese Rezept …" : mode == .link ? "Importieren" : "Übernehmen")
                     }
                 }
@@ -875,6 +889,7 @@ struct ImportForm: View {
         }
         .animation(Theme.snappy, value: mode)
         .animation(Theme.snappy, value: error)
+        .animation(Theme.snappy, value: busy)
         .onAppear { focused = true }
     }
 

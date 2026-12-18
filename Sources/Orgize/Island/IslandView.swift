@@ -331,7 +331,7 @@ struct IslandView: View {
                 ZStack {
                     Circle().fill(Theme.lime.opacity(empty ? 0.35 : 1))
                     if converting {
-                        ProgressView().controlSize(.mini).tint(Theme.brandGreen)
+                        LoadingSpinner(size: 12, color: Theme.brandGreen)
                     } else {
                         Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.brandGreen)
                     }

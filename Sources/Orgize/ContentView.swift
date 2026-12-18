@@ -147,6 +147,7 @@ extension Notification.Name {
 struct IconRail: View {
     @Environment(AppStore.self) private var store
     @Namespace private var ns
+    @ViewState private var hovered: AppSection?
 
     var body: some View {
         VStack(spacing: Theme.xs) {
@@ -177,8 +178,11 @@ struct IconRail: View {
         return Button { store.section = s } label: {
             Image(systemName: s.symbol)
                 .font(.system(size: 17, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? Theme.foreground : Theme.mutedText)
+                .foregroundStyle(on ? Theme.foreground : (hovered == s ? Theme.foreground.opacity(0.85) : Theme.mutedText))
                 .symbolEffect(.bounce, value: on)
+                .symbolEffect(.bounce.up, value: hovered == s)
+                .scaleEffect(hovered == s && !on ? 1.08 : 1)
+                .animation(.spring(duration: 0.3, bounce: 0.45), value: hovered)
                 .frame(width: 44, height: 44)
                 .background {
                     if on {
@@ -198,6 +202,7 @@ struct IconRail: View {
                 .overlay(alignment: .topTrailing) { badge(s) }
                 .contentShape(Rectangle())
                 .modifier(HoverHighlight(enabled: !on))
+                .onHover { h in if h { hovered = s } else if hovered == s { hovered = nil } }
         }
         .buttonStyle(.plain)
         .help(AppSection.rail.firstIndex(of: s).map { "\(s.label) (⌘\($0 + 1))" } ?? s.label)

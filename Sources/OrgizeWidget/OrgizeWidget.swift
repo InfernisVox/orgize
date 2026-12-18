@@ -76,7 +76,7 @@ struct ShoppingEntryView: View {
 struct FocusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "de.orgize.focus", provider: Provider()) { entry in
-            FocusEntryView(entry: entry).containerBackground(.fill.tertiary, for: .widget)
+            FocusEntryView(entry: entry).environment(\.colorScheme, .dark).containerBackground(for: .widget) { WidgetBackdrop() }
         }
         .configurationDisplayName("Aktuelle Aufgabe")
         .description("Die wichtigste oder fokussierte Aufgabe mit ihren Subtasks.")
@@ -87,7 +87,7 @@ struct FocusWidget: Widget {
 struct WeekWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "de.orgize.week", provider: Provider()) { entry in
-            WeekEntryView(entry: entry).containerBackground(.fill.tertiary, for: .widget)
+            WeekEntryView(entry: entry).environment(\.colorScheme, .dark).containerBackground(for: .widget) { WidgetBackdrop() }
         }
         .configurationDisplayName("Diese Woche")
         .description("Alle Aufgaben, die für diese Woche getimeboxt sind.")
@@ -98,7 +98,7 @@ struct WeekWidget: Widget {
 struct ShoppingWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "de.orgize.shopping", provider: Provider()) { entry in
-            ShoppingEntryView(entry: entry).containerBackground(.fill.tertiary, for: .widget)
+            ShoppingEntryView(entry: entry).environment(\.colorScheme, .dark).containerBackground(for: .widget) { WidgetBackdrop() }
         }
         .configurationDisplayName("Einkaufsliste")
         .description("Offene Einträge deiner Einkaufsliste.")
@@ -112,5 +112,15 @@ struct OrgizeWidgets: WidgetBundle {
         FocusWidget()
         WeekWidget()
         ShoppingWidget()
+    }
+}
+
+/// Dark-only widget background: Orgize's green → black gradient, like the app window.
+struct WidgetBackdrop: View {
+    var body: some View {
+        LinearGradient(stops: [.init(color: Color(hex: "#041A0B"), location: 0),
+                               .init(color: Color(hex: "#020B05"), location: 0.4),
+                               .init(color: Color(hex: "#050505"), location: 0.85)],
+                       startPoint: .bottomLeading, endPoint: .topTrailing)
     }
 }

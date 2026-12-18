@@ -210,28 +210,38 @@ struct HomeView: View {
     }
 }
 
-/// iOS-style card: orange symbol + headline, content in 44 pt rows.
+/// iOS-style card: symbol on a small tile + headline, content in 44 pt rows. The symbol bounces while the card is hovered.
 @ViewBuilder
 func card<Content: View>(_ title: String, symbol: String, tint: Color = .secondary,
                          action: (String, () -> Void)? = nil,
                          @ViewBuilder content: () -> Content) -> some View {
-    VStack(alignment: .leading, spacing: Theme.xs) {
-        HStack(spacing: Theme.s) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(tint == .secondary ? Theme.mutedText : tint)
-                .frame(width: 20)
-            Text(title).font(Typo.headline)
-            Spacer()
-            if let action {
-                Button(action.0, action: action.1)
-                    .buttonStyle(OutlineButtonStyle(height: 28))
+    HoverCard(title: title, symbol: symbol, tint: tint == .secondary ? Theme.mutedText : tint, action: action, content: content())
+}
+
+struct HoverCard<Content: View>: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    let action: (String, () -> Void)?
+    let content: Content
+    @ViewState private var hover = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.xs) {
+            HStack(spacing: Theme.s) {
+                HoverIcon(symbol: symbol, hover: hover, size: 16, tint: tint)
+                Text(title).font(Typo.headline)
+                Spacer()
+                if let action {
+                    Button(action.0, action: action.1)
+                        .buttonStyle(OutlineButtonStyle(height: 28))
+                }
             }
+            .padding(.bottom, Theme.s)
+            content
         }
-        .padding(.bottom, Theme.s)
-        content()
+        .pageCard()
+        .onHover { hover = $0 }
     }
-    .pageCard()
 }
 
 /// Equal-width columns with a fixed gutter (children fill one column each, top-aligned).
@@ -278,6 +288,7 @@ struct StatTile: View {
     let symbol: String
     var tint: Color? = nil
     var action: (() -> Void)? = nil
+    @ViewState private var hover = false
     var body: some View {
         if let action {
             Button(action: action) { tile }.buttonStyle(.plain).contentShape(Rectangle())
@@ -291,7 +302,7 @@ struct StatTile: View {
             HStack {
                 Text(title).font(.ui(13, .medium)).foregroundStyle(Theme.mutedText)
                 Spacer()
-                Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(tint ?? Theme.mutedText)
+                HoverIcon(symbol: symbol, hover: hover, size: 16, tint: tint ?? Theme.mutedText)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(value).font(.ui(28, .semibold)).monospacedDigit().contentTransition(.numericText())
@@ -301,5 +312,6 @@ struct StatTile: View {
         }
         .pageCard(padding: Theme.l)
         .hoverLift()
+        .onHover { hover = $0 }
     }
 }

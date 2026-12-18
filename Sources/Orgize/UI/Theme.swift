@@ -637,17 +637,17 @@ extension Theme {
     }
 }
 
-/// App background. Dark mode: the app icon's gradient, darker and running bottom → top
-/// (deep logo green at the bottom fading to black), with film grain. Light mode: beige.
+/// App background. Dark mode: the app icon's gradient, darker and running diagonally
+/// (deep logo green at the bottom left fading to black at the top right), with film grain. Light mode: beige.
 struct AppBackdrop: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         if scheme == .dark {
             ZStack {
-                LinearGradient(stops: [.init(color: Color(hex: "#04170A"), location: 0),
-                                       .init(color: Color(hex: "#020B05"), location: 0.4),
-                                       .init(color: .black, location: 0.85)],
-                               startPoint: .bottom, endPoint: .top)
+                LinearGradient(stops: [.init(color: Color(hex: "#021006"), location: 0),
+                                       .init(color: Color(hex: "#010703"), location: 0.35),
+                                       .init(color: .black, location: 0.75)],
+                               startPoint: .bottomLeading, endPoint: .topTrailing)
                 Image(decorative: Grain.tile, scale: 2)
                     .resizable(resizingMode: .tile)
                     .blendMode(.screen)

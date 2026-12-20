@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes Metadata.appintents for "Zu Orgize hinzufügen" and the Siri action "Aufgabe in Orgize anlegen".
+"""Writes Metadata.appintents for "Zu orguys hinzufügen" and the Siri action "Aufgabe in orguys anlegen".
 
 Xcode normally generates this with appintentsmetadataprocessor, which the Command Line
 Tools do not ship. The format mirrors what Xcode 27 emits for a simple AppIntent with
@@ -17,25 +17,25 @@ STRING = {"primitive": {"wrapper": {"typeIdentifier": 0}}}
 action = {
     "actionConfiguration": {"actionSummary": {"wrapper": {
         "otherParameterIdentifiers": [],
-        "summaryString": {"formatString": "${text} zu Orgize hinzufügen", "parameterIdentifiers": ["text"]},
+        "summaryString": {"formatString": "${text} zu orguys hinzufügen", "parameterIdentifiers": ["text"]},
     }}},
     "assistantDefinedSchemas": [],
     "assistantDefinedSchemaTraits": [],
     "authenticationPolicy": 0,
     "availabilityAnnotations": AVAIL,
     "descriptionMetadata": {
-        "descriptionText": s("Legt Text als Notiz im Orgize-Eingang ab. Aufgaben darin werden als Knoten vorgeschlagen."),
+        "descriptionText": s("Legt Text als Notiz im orguys-Eingang ab. Aufgaben darin werden als Knoten vorgeschlagen."),
         "searchKeywords": [s("orgize"), s("notiz"), s("aufgabe"), s("todo"), s("einkauf")],
     },
     "effectiveBundleIdentifiers": [],
-    "fullyQualifiedTypeName": "Orgize.AddToOrgizeIntent",
+    "fullyQualifiedTypeName": "Orguys.AddToOrgizeIntent",
     "identifier": "AddToOrgizeIntent",
     "isAuthPolExplicit": False,
     "isDiscoverable": True,
-    "mangledTypeName": "6Orgize17AddToOrgizeIntentV",
+    "mangledTypeName": "6Orguys17AddToOrgizeIntentV",
     "mangledTypeNameByBundleIdentifier": {},
     "mangledTypeNameByBundleIdentifierV2": {},
-    "mangledTypeNameV2": "6Orgize17AddToOrgizeIntentV",
+    "mangledTypeNameV2": "6Orguys17AddToOrgizeIntentV",
     "openAppWhenRun": True,
     "outputFlags": 0,
     "parameters": [{
@@ -56,7 +56,7 @@ action = {
     "systemProtocolMetadata": [],
     "systemProtocolMetadataV2": [],
     "systemProtocols": [],
-    "title": s("Zu Orgize hinzufügen"),
+    "title": s("Zu orguys hinzufügen"),
     "typeSpecificMetadata": [],
     "visibilityMetadata": {"assistantOnly": False, "isDiscoverable": True},
 }
@@ -65,7 +65,7 @@ def make_action(identifier, mangled, title, summary, desc, param_title, keywords
     a = json.loads(json.dumps(action))
     a["actionConfiguration"]["actionSummary"]["wrapper"]["summaryString"]["formatString"] = summary
     a["descriptionMetadata"] = {"descriptionText": s(desc), "searchKeywords": [s(k) for k in keywords]}
-    a["fullyQualifiedTypeName"] = "Orgize." + identifier
+    a["fullyQualifiedTypeName"] = "Orguys." + identifier
     a["identifier"] = identifier
     a["mangledTypeName"] = a["mangledTypeNameV2"] = mangled
     a["title"] = s(title)
@@ -73,12 +73,12 @@ def make_action(identifier, mangled, title, summary, desc, param_title, keywords
     return a
 
 task_action = make_action(
-    "AddTaskIntent", "6Orgize13AddTaskIntentV", "Aufgabe in Orgize anlegen", "${text} in Orgize anlegen",
-    "Diktierte Aufgabe: Orgize nimmt Titel, Termin, Priorität, Personen, Projekt und Subtasks heraus und legt sie an.",
+    "AddTaskIntent", "6Orguys13AddTaskIntentV", "Aufgabe in orguys anlegen", "${text} in orguys anlegen",
+    "Diktierte Aufgabe: orguys nimmt Titel, Termin, Priorität, Personen, Projekt und Subtasks heraus und legt sie an.",
     "Aufgabe", ["orgize", "aufgabe", "task", "todo", "siri", "erinnern"])
 
 quick_action = make_action(
-    "QuickTaskIntent", "6Orgize15QuickTaskIntentV", "Aufgabe", "Aufgabe ${text}",
+    "QuickTaskIntent", "6Orguys15QuickTaskIntentV", "Aufgabe", "Aufgabe ${text}",
     "Aufgabe direkt eintippen: Termin, Wichtigkeit, Personen und Projekt werden herausgelesen.",
     "Aufgabe", ["org", "orgize", "aufgabe", "task", "todo"])
 
@@ -105,7 +105,7 @@ data = {
         "actionIdentifier": "AddToOrgizeIntent",
         "availabilityAnnotations": AVAIL,
         "phraseTemplates": [s("Zu ${applicationName} hinzufügen"), s("In ${applicationName} notieren")],
-        "shortTitle": s("Zu Orgize hinzufügen"),
+        "shortTitle": s("Zu orguys hinzufügen"),
         "systemImageName": "tray.and.arrow.down",
     }],
     "entities": {},

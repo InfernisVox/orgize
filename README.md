@@ -1,4 +1,4 @@
-# Orgize
+# orguys.
 
 Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Board für Aufgaben und ihre Abhängigkeiten, ein Gantt-Zeitplan, Notizen mit Aufgaben- und Produkterkennung, eine Einkaufsliste, eine Island an der Notch, die aktuelle Aufgabe in der Menüleiste, Widgets und eine optionale Anbindung an Google Kalender.
 
@@ -20,10 +20,10 @@ Private Zeit- und Aufgabenorganisation für macOS: eine Startseite, ein Node-Boa
 
 **Zeitplan-Leiste:** Unter dem Board (und unter der Übersicht) liegt der Zeitplan als Leiste wie in Lightroom. Den Griff ziehst du nach oben oder unten; ganz nach unten gezogen, per Doppelklick, Pfeil oder `⌘J` verschwindet sie. Dann bleibt unten ein kleiner Griff „Zeitplan“, den du hochziehst oder anklickst. In der Übersicht sind die Balken nach Projekt gruppiert und eingefärbt, so dass man sieht, was gleichzeitig läuft.
 
-**Rezepte:** Gleich hohe Karten mit Bild, Dauer, Kalorien, Portionen und den ersten Zutaten; „Zutaten & Makros“ klappt Mengen und eine grobe Makro-Rechnung (Eiweiß, Kohlenhydrate, Fett pro Portion) auf. „Rezept“ oben rechts nimmt einen Link (z. B. Chefkoch) oder eingefügten Text an. Orgize liest Zutaten, Zeiten, Nährwerte und Schritte aus den Rezeptdaten der Seite (schema.org) und kürzt die Schritte auf einen Satz pro Schritt, Füllwörter und „Guten Appetit“ fallen weg. Mit eingeschaltetem Apple Intelligence formuliert das On-Device-Modell die Schritte zusätzlich kürzer. In der Kochansicht stehen links Bild, Zutaten mit Portionsrechner und „Auf Einkaufsliste“, rechts die Schritte groß zum Abhaken; der aktuelle Schritt ist hervorgehoben. Fehlen Nährwerte auf der Seite, schätzt Orgize sie aus einer kleinen Nährwerttabelle („grob geschätzt“).
+**Rezepte:** Gleich hohe Karten mit Bild, Dauer, Kalorien, Portionen und den ersten Zutaten; „Zutaten & Makros“ klappt Mengen und eine grobe Makro-Rechnung (Eiweiß, Kohlenhydrate, Fett pro Portion) auf. „Rezept“ oben rechts nimmt einen Link (z. B. Chefkoch) oder eingefügten Text an. orguys liest Zutaten, Zeiten, Nährwerte und Schritte aus den Rezeptdaten der Seite (schema.org) und kürzt die Schritte auf einen Satz pro Schritt, Füllwörter und „Guten Appetit“ fallen weg. Mit eingeschaltetem Apple Intelligence formuliert das On-Device-Modell die Schritte zusätzlich kürzer. In der Kochansicht stehen links Bild, Zutaten mit Portionsrechner und „Auf Einkaufsliste“, rechts die Schritte groß zum Abhaken; der aktuelle Schritt ist hervorgehoben. Fehlen Nährwerte auf der Seite, schätzt orguys sie aus einer kleinen Nährwerttabelle („grob geschätzt“).
 Jedes Rezept hat eine Kategorie (Hauptgericht, Vorspeise, Suppe, Beilage, Dessert, Backen, Frühstück, Snack, Getränk, Eingemachtes, Soße & Dip). Sie kommt aus den Rezeptdaten der Seite oder wird aus dem Titel geraten und lässt sich auf der Karte (⋯) oder in der Kochansicht ändern. Im Seitenpanel filterst du nach Kategorie und nach Zutaten: Die Zutaten-Chips zeigen nur Rezepte, die alle gewählten Zutaten enthalten.
 
-**Start:** Kennzahlen (offen, läuft heute, erledigt, Konflikte), Fokus, die nächsten Aufgaben, Projekte mit Fortschritt, das letzte Rezept, Terminkonflikte mit Ein-Klick-Lösung, heutige Termine, letzte Notizen und die Einkaufsliste. Kennzahlen und Karten liegen auf einem gemeinsamen Raster. `⌘1` … `⌘6` wechseln zwischen Start, Projekte, Kalender, Notizen, Rezepte und Einkaufsliste, `⌘,` öffnet die Einstellungen.
+**Start:** Kennzahlen (offen, läuft heute, erledigt, Konflikte), Fokus, die nächsten Aufgaben, Projekte mit Fortschritt, das letzte Rezept, Terminkonflikte mit Ein-Klick-Lösung, heutige Termine, letzte Notizen und die Einkaufsliste. Kennzahlen und Karten liegen auf einem gemeinsamen Raster. `⌘1` … `⌘7` wechseln zwischen Start, Projekte, Kalender, Notizen, Rezepte, Einkaufsliste und Belege, `⌘,` öffnet die Einstellungen.
 
 **Kalender:** Deine Google-Kalenderwoche mit ganztägigen Terminen oben, überlappende Termine nebeneinander und eine Linie für jetzt. Klick wählt einen Termin, `⌘`-Klick mehrere. `⌘C` kopiert sie, `⌘V` im Board eines Projekts legt daraus Aufgaben an (Art „Termin“, mit Datum, Uhrzeit, Ort und Beschreibung in den Notizen). Alternativ „Als Aufgabe in …“ in der Leiste unten oder per Rechtsklick. Solche Aufgaben bleiben mit dem Termin verknüpft: Verschiebst du ihn in Google, wandert die Aufgabe beim nächsten Abgleich mit, und der Termin erscheint im Zeitplan nicht doppelt. Jedem Projekt kannst du eine Google-Farbe zuordnen (Seitenpanel des Kalenders, Einstellungen oder Rechtsklick aufs Projekt): Termine in dieser Farbe landen im Zeitplan des Projekts und beim Einfügen im Projekt, das Projekt übernimmt die Farbe in Board, Zeitplan und Cluster.
 
@@ -46,39 +46,49 @@ Jedes Rezept hat eine Kategorie (Hauptgericht, Vorspeise, Suppe, Beilage, Desser
 
 **Terminkonflikte:** Endet ein Subtask nach seiner Überaufgabe, beginnt er vor ihr oder startet eine Aufgabe, bevor ihre Voraussetzung fertig ist, werden Knoten, Kante und Zeitplan-Balken rot markiert. Auf der Kante steht ein kleines Etikett mit der Abweichung, z. B. „Zeitlicher Konflikt · −1 Tag“. Ein Klick auf den Hinweis bietet die passende Korrektur an (z. B. „Überaufgabe verlängern“ oder „Subtask vorziehen“).
 
-**Notizen:** Funktionieren wie Apple Notizen (erste Zeile ist der Titel, anheften, suchen). Beim Schreiben erkennt Orgize Aufgaben („Folien vorbereiten bis Freitag !“, „- [ ] Mama anrufen“, Datumsangaben wie „morgen“, „am 3.1.“, „in 2 Wochen“) und Produkte („Milch und Schrauben kaufen“). Die Vorschläge stehen in einer einklappbaren Leiste rechts: Aufgaben werden per Klick zum Knoten (mit Rücklink zur Notiz), Produkte landen mit einer von ein bis zwei vorgeschlagenen Kategorien auf der Einkaufsliste. Die Erkennung läuft regelbasiert und lokal. Optional verfeinert das On-Device-Modell von Apple Intelligence die Vorschläge (Einstellungen → Allgemein, standardmäßig aus).
+**Notizen:** Funktionieren wie Apple Notizen (erste Zeile ist der Titel, anheften, suchen). Beim Schreiben erkennt orguys Aufgaben („Folien vorbereiten bis Freitag !“, „- [ ] Mama anrufen“, Datumsangaben wie „morgen“, „am 3.1.“, „in 2 Wochen“) und Produkte („Milch und Schrauben kaufen“). Die Vorschläge stehen in einer einklappbaren Leiste rechts: Aufgaben werden per Klick zum Knoten (mit Rücklink zur Notiz), Produkte landen mit einer von ein bis zwei vorgeschlagenen Kategorien auf der Einkaufsliste. Die Erkennung läuft regelbasiert und lokal. Optional verfeinert das On-Device-Modell von Apple Intelligence die Vorschläge (Einstellungen → Allgemein, standardmäßig aus).
 
-**Einkaufsliste:** Kacheln wie bei Bring, gruppiert nach Lebensmitteln, Haushalt & Drogerie, DIY & Garten, Technik & Büro. Antippen hakt ab, „Zuletzt gekauft“ holt Artikel mit einem Klick zurück. „Kopieren“ legt die offene Liste nach Kategorien mit Überschriften und Punkten in die Zwischenablage, so dass sie beim Einfügen in Notizen formatiert bleibt. „In Notizen“ legt in Apple Notizen die Notiz „Einkaufsliste“ an oder aktualisiert sie und öffnet sie (macOS fragt beim ersten Mal, ob Orgize Notizen steuern darf). Daneben gibt es „Teilen …“.
+**Einkaufsliste:** Kacheln wie bei Bring, gruppiert nach Lebensmitteln, Haushalt & Drogerie, DIY & Garten, Technik & Büro. Antippen hakt ab, „Zuletzt gekauft“ holt Artikel mit einem Klick zurück. „Kopieren“ legt die offene Liste nach Kategorien mit Überschriften und Punkten in die Zwischenablage, so dass sie beim Einfügen in Notizen formatiert bleibt. „In Notizen“ legt in Apple Notizen die Notiz „Einkaufsliste“ an oder aktualisiert sie und öffnet sie (macOS fragt beim ersten Mal, ob orguys Notizen steuern darf). Abgehakte Artikel fehlen beim nächsten „In Notizen“ dann auch dort. Daneben öffnet der Teilen-Knopf das macOS-Menü.
 
-**Siri:** „Hey Siri, neue Aufgabe in Orgize“ (oder „Aufgabe in Orgize anlegen“). Siri fragt, was eingetragen werden soll, und du kannst frei reden, auch eine Minute lang. Orgize macht daraus eine kurze Aufgabe: Titel in wenigen Worten, Termin („bis Freitag“, „ab Montag … bis zum 20.12.“), Priorität („dringend“, „wichtig“, „keine Eile“), bekannte Personen, das genannte Projekt und Subtasks bei Aufzählungen („erstens …, zweitens …“). Übrige wichtige Details landen als Stichpunkte in den Notizen der Aufgabe, Füllwörter und Begründungen fallen weg. Siri bestätigt kurz, was angelegt wurde. Mit eingeschaltetem Apple Intelligence fasst das On-Device-Modell zusammen, sonst läuft die Erkennung regelbasiert. Beides bleibt auf dem Mac. Der Befehl steht auch in der Kurzbefehle-App.
+**Tags für Notizen:** Unter dem Titel bekommt jede Notiz Tags wie DIY, Langzeitprojekt oder eigene. In der Seitenleiste filterst du danach. Wählst du bei einer Schnellnotiz in der Island eine Kategorie, wird sie Titel und Tag der Notiz.
 
-**iPhone (über Erinnerungen):** In *Einstellungen → iPhone* verbindest du Orgize mit der Erinnerungen-Liste „Orgize“ (wird bei Bedarf im iCloud-Konto angelegt). Was du auf dem iPhone dort einträgst, holt Orgize ab, sobald iCloud es auf den Mac bringt, beim Aktivieren der App und alle 5 Minuten. Danach wird der Eintrag in Erinnerungen abgehakt.
-- „Hey Siri, erinnere mich in Orgize an Folien vorbereiten bis Freitag“ → Aufgabe mit Termin.
-- „Hey Siri, füge Milch und Eier zu Orgize hinzu“, „Einkauf: Milch, Eier“ oder „Schrauben kaufen“ → Einkaufsliste.
+**Belege:** Kassenzettel als Foto oder PDF hineinziehen oder auswählen. Die Texterkennung von macOS liest lokal Geschäft, Datum und Betrag und schlägt eine Steuerkategorie vor (Arbeitsmittel, Gesundheit, …). „Exportieren“ legt einen Ordner pro Jahr mit den Belegen nach Kategorie und einer CSV-Tabelle an. Das ist eine Ablage, keine Steuerberatung: Erkannte Werte bitte prüfen.
+
+**Rezept teilen:** „Teilen“ im Rezept gibt ein PDF mit Bild, Zutaten und Schritten oder kopierbaren Text aus.
+
+**Board-Tasten:** `⌘C`, `⌘X`, `⌘V` für Aufgaben nutzen eine eigene Zwischenablage von orguys, die des Systems bleibt unberührt. `⌫` löscht die Auswahl, `⌘Z` und `⇧⌘Z` machen rückgängig und wiederholen.
+
+**Leistung:** *Einstellungen → Leistung* zeigt als Graph, wie viel Strom orguys im Hinter- und Vordergrund zieht. Die Messwerte bleiben lokal in `power.json`.
+
+**Siri:** „Hey Siri, neue Aufgabe in orguys“ (oder „Aufgabe in orguys anlegen“). Siri fragt, was eingetragen werden soll, und du kannst frei reden, auch eine Minute lang. orguys macht daraus eine kurze Aufgabe: Titel in wenigen Worten, Termin („bis Freitag“, „ab Montag … bis zum 20.12.“), Priorität („dringend“, „wichtig“, „keine Eile“), bekannte Personen, das genannte Projekt und Subtasks bei Aufzählungen („erstens …, zweitens …“). Übrige wichtige Details landen als Stichpunkte in den Notizen der Aufgabe, Füllwörter und Begründungen fallen weg. Siri bestätigt kurz, was angelegt wurde. Mit eingeschaltetem Apple Intelligence fasst das On-Device-Modell zusammen, sonst läuft die Erkennung regelbasiert. Beides bleibt auf dem Mac. Der Befehl steht auch in der Kurzbefehle-App.
+
+**iPhone (über Erinnerungen):** In *Einstellungen → iPhone* verbindest du orguys mit der Erinnerungen-Liste „orguys“ (wird bei Bedarf im iCloud-Konto angelegt). Was du auf dem iPhone dort einträgst, holt orguys ab, sobald iCloud es auf den Mac bringt, beim Aktivieren der App und alle 5 Minuten. Danach wird der Eintrag in Erinnerungen abgehakt.
+- „Hey Siri, erinnere mich in orguys an Folien vorbereiten bis Freitag“ → Aufgabe mit Termin.
+- „Hey Siri, füge Milch und Eier zu orguys hinzu“, „Einkauf: Milch, Eier“ oder „Schrauben kaufen“ → Einkaufsliste.
 - Datum wird zum Zeitraum, `!!!` zu „dringend“, Uhrzeit und Notizen werden Stichpunkte. Nennst du ein Projekt („… für Masterarbeit“), landet die Aufgabe dort, sonst im gewählten Projekt.
-Orgize baut dafür keine eigene Verbindung auf und liest nur diese Liste.
+orguys baut dafür keine eigene Verbindung auf und liest nur diese Liste.
 
-**Gemeinsam kochen:** Im Rezept „Link erstellen“. Orgize kopiert einen Link, den du per Nachricht schickst. Freunde öffnen ihn im Browser, geben das 6-stellige Passwort ein (gilt 30 Minuten, „Neues Passwort“ für Nachzügler), sehen Zutaten und Schritte und haken live mit; Haken und Portionen gleichen sich in beide Richtungen ab. Rezept und Haken sind Ende-zu-Ende verschlüsselt, der Schlüssel steht nur im Link hinter dem `#`. Dafür läuft ein kleines eigenes Vercel-Projekt ([orgize-share](https://github.com/InfernisVox/orgize-share)) als Weiterleitung; Einrichtung in *Einstellungen → Gemeinsam kochen*. Sitzungen enden nach 24 Stunden oder mit „Beenden“.
+**Gemeinsam kochen:** Im Rezept „Link erstellen“. orguys kopiert einen Link, den du per Nachricht schickst. Freunde öffnen ihn im Browser, geben das 6-stellige Passwort ein (gilt 30 Minuten, „Neues Passwort“ für Nachzügler), sehen Zutaten und Schritte und haken live mit; Haken und Portionen gleichen sich in beide Richtungen ab. Rezept und Haken sind Ende-zu-Ende verschlüsselt, der Schlüssel steht nur im Link hinter dem `#`. Dafür läuft ein kleines eigenes Vercel-Projekt ([orgize-share](https://github.com/InfernisVox/orgize-share)) als Weiterleitung; Einrichtung in *Einstellungen → Gemeinsam kochen*. Sitzungen enden nach 24 Stunden oder mit „Beenden“.
 
-**Spotlight:** `⌘ Leertaste`, „Zu Orgize hinzufügen“ eintippen, Text eingeben. Der Text landet in der angehefteten Notiz „Eingang“, erkannte Aufgaben erscheinen dort als Vorschläge. Alternativ `orgize://capture?text=…`.
+**Spotlight:** `⌘ Leertaste`, „Zu orguys hinzufügen“ eintippen, Text eingeben. Der Text landet in der angehefteten Notiz „Eingang“, erkannte Aufgaben erscheinen dort als Vorschläge. Alternativ `orguys://capture?text=…` (das alte `orgize://` geht weiter).
 
-**Island:** Beim Überfahren der Notch (ohne Notch: oben mittig in der Menüleiste) klappt eine schwarze Island auf. Zugeklappt zeigt sie links nur die Zahl der offenen Aufgaben dieser Woche. Sie wächst aus der Notch nach unten auf und zieht sich beim Verlassen wieder hinein. Aufgeklappt zeigt sie die nächsten Aufgaben zum Abhaken, Subtasks eingerückt unter ihrer Aufgabe, und vier Schnellnotizen, die du über Dreieck, Kreis, Raute und Rechteck wechselst. Der orange Senden-Knopf unten rechts im Feld macht daraus eine vollständige Notiz mit Stichpunkten. Ein Klick auf eine Aufgabe öffnet sie in Orgize. Abschaltbar in den Einstellungen.
+**Island:** Beim Überfahren der Notch (ohne Notch: oben mittig in der Menüleiste) klappt eine schwarze Island auf. Zugeklappt zeigt sie links nur die Zahl der offenen Aufgaben dieser Woche. Sie wächst aus der Notch nach unten auf und zieht sich beim Verlassen wieder hinein. Aufgeklappt zeigt sie die nächsten Aufgaben zum Abhaken, Subtasks eingerückt unter ihrer Aufgabe, und vier Schnellnotizen, die du über Dreieck, Kreis, Raute und Rechteck wechselst. Der Senden-Knopf unten rechts im Feld macht daraus eine vollständige Notiz mit Stichpunkten. Ein Klick auf eine Aufgabe öffnet sie in orguys. Abschaltbar in den Einstellungen.
 
 **Zeitplan:** Gestaltet nach der Figma-Vorlage. Gesamtaufgaben sind lila, Subtasks gelb bzw. hellgelb, Reviews orange, Abgaben rot, Termine grün. Meilensteine erscheinen als rote Raute, Präsentationen als blaue. Die Kopfzeile zeigt nur die Tageszahlen; Wochenenden sind etwas heller hinterlegt, Feiertage in Baden-Württemberg zartrot, Phasen lila. Einen Balken verschiebst du durch Ziehen, die rechte Kante ändert die Dauer. Ziehen in einer leeren Zeile setzt einen Zeitraum.
 
 **Menüleiste:** Zeigt die Fokus-Aufgabe (oder automatisch die wichtigste), die Aufgaben dieser Woche mit ihren Subtasks (eingerückt), die heutigen Kalendertermine und eine Schnelleingabe. Alles lässt sich direkt abhaken.
 
-**Widgets:** „Aktuelle Aufgabe“, „Diese Woche“ und „Einkaufsliste“, jeweils in klein, mittel und groß. Ein Klick öffnet die Aufgabe in der App. Hinzufügen: Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „Orgize“. Die Einstellungen zeigen eine Vorschau und den Weg dorthin.
+**Widgets:** „Aktuelle Aufgabe“, „Diese Woche“ und „Einkaufsliste“, jeweils in klein, mittel und groß. Ein Klick öffnet die Aufgabe in der App. Hinzufügen: Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“ → „orguys“. Die Einstellungen zeigen eine Vorschau und den Weg dorthin.
 
-**Google Kalender:** Orgize liest Termine aus den gewählten Kalendern und schreibt Aufgaben mit „In Google Kalender eintragen“ als ganztägige Termine in einer Farbe deiner Wahl. Ändert sich die Aufgabe, wird der Termin aktualisiert; wird sie gelöscht, verschwindet er auch im Kalender.
+**Google Kalender:** orguys liest Termine aus den gewählten Kalendern und schreibt Aufgaben mit „In Google Kalender eintragen“ als ganztägige Termine in einer Farbe deiner Wahl. Ändert sich die Aufgabe, wird der Termin aktualisiert; wird sie gelöscht, verschwindet er auch im Kalender.
 
 ## Datenschutz und Netzwerk
 
-Alle Daten liegen in `~/Library/Application Support/Orgize/data.json` (Ordner `0700`, Datei `0600`, also nur für deinen Benutzer lesbar). Beim Start legt Orgize daneben eine Sicherungskopie `data.backup.json` an. Die App baut von sich aus nur Verbindungen zu `oauth2.googleapis.com` und `www.googleapis.com` auf und auch das nur, wenn der Kalender verbunden ist. Einzige Ausnahme: Fügst du bei den Rezepten einen Link ein, lädt Orgize genau diese Seite und ihr Foto.
+Alle Daten liegen in `~/Library/Application Support/Orgize/data.json` (der Ordner behält den alten Namen, Belege liegen daneben in `receipts`) (Ordner `0700`, Datei `0600`, also nur für deinen Benutzer lesbar). Beim Start legt orguys daneben eine Sicherungskopie `data.backup.json` an. Die App baut von sich aus nur Verbindungen zu `oauth2.googleapis.com` und `www.googleapis.com` auf und auch das nur, wenn der Kalender verbunden ist. Einzige Ausnahme: Fügst du bei den Rezepten einen Link ein, lädt orguys genau diese Seite und ihr Foto.
 
 - **Nur HTTPS, TLS 1.2+.** Zertifikate prüft macOS. `http://` wird auf `https://` gehoben.
 - **Google (`GoogleHTTP`):** jede Anfrage gegen die Host-Liste geprüft, keine Weiterleitungen, flüchtige Sitzung ohne Cookies, Cache und gespeicherte Zugangsdaten, Antworten höchstens 8 MB. Anmeldung mit PKCE und `state`, Rückleitung nur an `127.0.0.1`. Rechte: Kalenderliste lesen, Termine lesen/schreiben, sonst nichts. Token und Client-Secret liegen im Schlüsselbund (`WhenUnlockedThisDeviceOnly`, kein iCloud-Abgleich). „Trennen“ widerruft den Zugang bei Google.
-- **iPhone:** läuft über die Erinnerungen-Liste „Orgize“, die Apple per iCloud abgleicht. Orgize liest sie lokal über EventKit, nur diese Liste, und hakt übernommene Einträge ab.
+- **iPhone:** läuft über die Erinnerungen-Liste „orguys“, die Apple per iCloud abgleicht. orguys liest sie lokal über EventKit, nur diese Liste, und hakt übernommene Einträge ab.
 - **Gemeinsam kochen:** nur während einer Koch-Sitzung und nur zur eingetragenen Adresse deines eigenen Vercel-Projekts, HTTPS mit TLS 1.2+, ohne Weiterleitungen, Cookies oder Cache. Übertragen werden Titel, Zutaten, Schritte, Portionen und Haken, verschlüsselt mit AES-256-GCM; kein Foto, keine Quelle. Der Schlüssel zum Anlegen von Sitzungen liegt im Schlüsselbund.
 - **Rezept-Links:** keine Adressen im lokalen Netz (localhost, 10.x, 192.168.x, `.local` …), Weiterleitungen nur zu anderen öffentlichen HTTPS-Adressen, Seite höchstens 5 MB, Bild 12 MB, Inhaltstyp wird geprüft, keine Cookies. Fotos werden verkleinert neu kodiert unter `images/` gespeichert, Metadaten des Originals fallen weg.
 
@@ -87,18 +97,18 @@ Alle Daten liegen in `~/Library/Application Support/Orgize/data.json` (Ordner `0
 1. In der [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen und die **Google Calendar API** aktivieren.
 2. Den OAuth-Zustimmungsbildschirm auf „Extern“ stellen und dich selbst als Testnutzer eintragen.
 3. Unter *Anmeldedaten* eine **OAuth-Client-ID** vom Typ **Desktop-App** erstellen.
-4. In Orgize unter *Einstellungen → Google Kalender* Client-ID und Client-Secret eintragen und „Mit Google anmelden“ klicken. Die Anmeldung läuft im Browser, die Antwort kommt über `127.0.0.1` zurück.
+4. In orguys unter *Einstellungen → Google Kalender* Client-ID und Client-Secret eintragen und „Mit Google anmelden“ klicken. Die Anmeldung läuft im Browser, die Antwort kommt über `127.0.0.1` zurück.
 
 ## Bauen
 
 Xcode ist nicht nötig, die Command Line Tools reichen (macOS 26 oder neuer).
 
 ```bash
-scripts/build.sh            # baut build/Orgize.app samt Widget-Extension
+scripts/build.sh            # baut build/orguys.app samt Widget-Extension
 scripts/build.sh --install  # zusätzlich nach /Applications kopieren und starten
 ```
 
-Danach findest du die Widgets über einen Rechtsklick auf den Schreibtisch → *Widgets bearbeiten* → *Orgize*.
+Danach findest du die Widgets über einen Rechtsklick auf den Schreibtisch → *Widgets bearbeiten* → *orguys*.
 
 Tests (Swift Testing aus den Command Line Tools):
 
@@ -106,25 +116,25 @@ Tests (Swift Testing aus den Command Line Tools):
 F=/Library/Developer/CommandLineTools/Library/Developer/Frameworks; swift test --build-system native -Xswiftc -F$F -Xlinker -F$F -Xlinker -rpath -Xlinker $F
 ```
 
-Vorschaubilder der Views ohne Bildschirmaufnahme: `.build/debug/Orgize --render-previews <ordner>`
+Vorschaubilder der Views ohne Bildschirmaufnahme: `.build/debug/Orguys --render-previews <ordner>`
 
 ### Hinweise zum Build ohne Xcode
 
 - Im macOS-27-SDK ist `@State` ein Compiler-Makro, dessen Plugin nur mit Xcode ausgeliefert wird. Das Projekt nutzt deshalb `@ViewState`, einen Alias auf den klassischen Property-Wrapper (`UI/Theme.swift`).
 - `--build-system native` ist nötig, weil das neue SwiftPM-Buildsystem ohne Xcode nicht startet.
-- Die App ist ad hoc signiert. Nach einem neuen Build fragt macOS deshalb unter Umständen einmal nach, ob Orgize auf den Schlüsselbund-Eintrag zugreifen darf.
+- Die App ist ad hoc signiert. Nach einem neuen Build fragt macOS deshalb unter Umständen einmal nach, ob orguys auf den Schlüsselbund-Eintrag zugreifen darf.
 - Die Metadaten für die Spotlight-Aktion erzeugt Xcode normalerweise mit `appintentsmetadataprocessor`, der in den Command Line Tools fehlt. `scripts/make-intents-metadata.py` schreibt sie stattdessen im selben Format.
 - Das Widget läuft in der Sandbox und liest die Datendatei über eine schreibgeschützte Ausnahme (`Packaging/Widget.entitlements`), daher ist keine App Group mit Developer-Account nötig. Mit `ORGIZE_SIGN_IDENTITY="Developer ID Application: …"` signiert das Skript mit deinem eigenen Zertifikat.
 
 ## Aufbau
 
 ```
-Sources/OrgizeCore     Modell, Speicher, Planung (Fokus, Woche, Blockaden, Konflikte, Feiertage), Quick-Add-Parser,
+Sources/OrguysCore     Modell, Speicher, Planung (Fokus, Woche, Blockaden, Konflikte, Feiertage), Quick-Add-Parser,
                        Notiz-Erkennung, Produktkatalog, Rezept-Parser, Cluster-Layout, Widget-Ansichten, Farben
-Sources/Orgize         App: Shell/, Home/, Projects/ (Übersicht, Cluster, Zeitplan-Leiste), Board/, Gantt/, Notes/,
+Sources/Orguys         App: Shell/, Home/, Projects/ (Übersicht, Cluster, Zeitplan-Leiste), Board/, Gantt/, Notes/,
                        Recipes/ (Import, Karten, Kochansicht), Shopping/, Island/, Intents/, Inspector/, MenuBar/,
                        Calendar/ (OAuth + REST), Settings/
-Sources/OrgizeWidget   WidgetKit-Extension
+Sources/OrguysWidget   WidgetKit-Extension
 Packaging/             Info.plists und Entitlements
 scripts/               build.sh, make-icon.swift, make-intents-metadata.py
 ```

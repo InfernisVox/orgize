@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>de</string>
-	<key>CFBundleExecutable</key><string>OrgizeWidget</string>
+	<key>CFBundleExecutable</key><string>OrguysWidget</string>
 	<key>CFBundleIdentifier</key><string>de.orgize.app.widget</string>
-	<key>CFBundleName</key><string>Orgize Widgets</string>
-	<key>CFBundleDisplayName</key><string>Orgize</string>
+	<key>CFBundleName</key><string>orguys Widgets</string>
+	<key>CFBundleDisplayName</key><string>orguys.</string>
 	<key>CFBundlePackageType</key><string>XPC!</string>
 	<key>CFBundleShortVersionString</key><string>__VERSION__</string>
 	<key>CFBundleVersion</key><string>__BUILD__</string>

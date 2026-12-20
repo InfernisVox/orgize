@@ -1,7 +1,7 @@
 #!/bin/zsh
-# Builds Orgize.app (with the embedded widget extension) using only the Xcode Command Line Tools.
+# Builds orguys.app (with the embedded widget extension) using only the Xcode Command Line Tools.
 #
-#   scripts/build.sh            build into ./build/Orgize.app
+#   scripts/build.sh            build into ./build/orguys.app
 #   scripts/build.sh --install  also copy to /Applications (or ~/Applications) and launch
 set -euo pipefail
 
@@ -11,7 +11,7 @@ VERSION="0.1.0"
 BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 CONFIG="release"
 OUT="$ROOT/build"
-APP="$OUT/Orgize.app"
+APP="$OUT/orguys.app"
 # Signing: ORGIZE_SIGN_IDENTITY wins; otherwise the first Apple Development / Developer ID certificate in the
 # keychain; otherwise ad-hoc ("-"). Spotlight and Siri actions (App Intents) only run with an Apple certificate:
 # macOS' linkd refuses apps without a team ID ("Kurzbefehle konnte keine Kommunikation mit der App herstellen").
@@ -23,18 +23,18 @@ fi
 if [[ -z "$SIGN_ID" ]]; then SIGN_ID="-"; fi
 
 echo "› Compiling ($CONFIG)…"
-swift build --build-system native -c "$CONFIG" --product Orgize
-swift build --build-system native -c "$CONFIG" --product OrgizeWidget
+swift build --build-system native -c "$CONFIG" --product Orguys
+swift build --build-system native -c "$CONFIG" --product OrguysWidget
 BIN="$(swift build --build-system native -c "$CONFIG" --show-bin-path)"
 
 echo "› Assembling bundle…"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/PlugIns"
-APPEX="$APP/Contents/PlugIns/OrgizeWidget.appex"
+APPEX="$APP/Contents/PlugIns/OrguysWidget.appex"
 mkdir -p "$APPEX/Contents/MacOS"
 
-cp "$BIN/Orgize" "$APP/Contents/MacOS/Orgize"
-cp "$BIN/OrgizeWidget" "$APPEX/Contents/MacOS/OrgizeWidget"
+cp "$BIN/Orguys" "$APP/Contents/MacOS/Orguys"
+cp "$BIN/OrguysWidget" "$APPEX/Contents/MacOS/OrguysWidget"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Packaging/Info.plist > "$APP/Contents/Info.plist"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Packaging/Widget-Info.plist > "$APPEX/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
@@ -70,10 +70,10 @@ if [[ "${1:-}" == "--install" ]]; then
   mkdir -p "$DEST"
   osascript -e 'tell application id "de.orgize.app" to quit' >/dev/null 2>&1 || true
   sleep 1
-  rm -rf "$DEST/Orgize.app"
+  rm -rf "$DEST/orguys.app" "$DEST/Orgize.app"   # Orgize.app: the name before the app was renamed
   cp -R "$APP" "$DEST/"
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST/Orgize.app" || true
-  pluginkit -a "$DEST/Orgize.app/Contents/PlugIns/OrgizeWidget.appex" || true
-  open "$DEST/Orgize.app"
-  echo "✓ Installed to $DEST/Orgize.app"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST/orguys.app" || true
+  pluginkit -a "$DEST/orguys.app/Contents/PlugIns/OrguysWidget.appex" || true
+  open "$DEST/orguys.app"
+  echo "✓ Installed to $DEST/orguys.app"
 fi

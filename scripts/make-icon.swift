@@ -1,4 +1,4 @@
-// Renders the Orgize app icon (assets/Logo.svg on a dark green → black grain background) into an .iconset folder.
+// Renders the orguys app icon (assets/Logo.svg on a dark green → black grain background) into an .iconset folder.
 // Usage: swift scripts/make-icon.swift <out.iconset>
 import AppKit
 

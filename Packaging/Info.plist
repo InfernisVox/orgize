@@ -3,10 +3,15 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>de</string>
-	<key>CFBundleExecutable</key><string>Orgize</string>
+	<key>CFBundleExecutable</key><string>Orguys</string>
 	<key>CFBundleIdentifier</key><string>de.orgize.app</string>
-	<key>CFBundleName</key><string>Orgize</string>
-	<key>CFBundleDisplayName</key><string>Orgize</string>
+	<key>CFBundleName</key><string>orguys.</string>
+	<key>CFBundleDisplayName</key><string>orguys.</string>
+	<!-- The old name keeps working with Siri and Spotlight. -->
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict><key>INAlternativeAppName</key><string>Orgize</string></dict>
+	</array>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>__VERSION__</string>
 	<key>CFBundleVersion</key><string>__BUILD__</string>
@@ -20,15 +25,15 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key><string>de.orgize.app</string>
-			<key>CFBundleURLSchemes</key><array><string>orgize</string></array>
+			<key>CFBundleURLSchemes</key><array><string>orguys</string><string>orgize</string></array>
 		</dict>
 	</array>
-	<key>NSRemindersFullAccessUsageDescription</key><string>Orgize übernimmt Einträge aus deiner Erinnerungen-Liste „Orgize“ (z. B. vom iPhone) als Aufgaben und hakt sie danach ab. Andere Listen liest Orgize nicht.</string>
-	<key>NSRemindersUsageDescription</key><string>Orgize übernimmt Einträge aus deiner Erinnerungen-Liste „Orgize“ (z. B. vom iPhone) als Aufgaben und hakt sie danach ab. Andere Listen liest Orgize nicht.</string>
-	<key>NSCalendarsFullAccessUsageDescription</key><string>Orgize zeigt Termine aus den Kalendern, die du in Orgize auswählst (Apple Kalender, Outlook, iCloud …). Orgize liest sie nur auf diesem Mac und schreibt nichts hinein.</string>
-	<key>NSCalendarsUsageDescription</key><string>Orgize zeigt Termine aus den Kalendern, die du in Orgize auswählst (Apple Kalender, Outlook, iCloud …). Orgize liest sie nur auf diesem Mac und schreibt nichts hinein.</string>
-	<key>NSMicrophoneUsageDescription</key><string>Orgize hört nur zu, solange du beim Diktieren von Aufgaben das Mikrofon eingeschaltet hast. Die Erkennung läuft auf diesem Mac, nichts wird hochgeladen.</string>
-	<key>NSSpeechRecognitionUsageDescription</key><string>Orgize wandelt deine diktierten Aufgaben auf diesem Mac in Text um. Nichts wird hochgeladen.</string>
-	<key>NSAppleEventsUsageDescription</key><string>Orgize legt deine Einkaufsliste als Notiz in Apple Notizen an und steuert in der Island die Wiedergabe von Musik oder Spotify, wenn du das einschaltest.</string>
+	<key>NSRemindersFullAccessUsageDescription</key><string>orguys übernimmt Einträge aus deiner Erinnerungen-Liste für orguys (z. B. vom iPhone) als Aufgaben und hakt sie danach ab. Andere Listen liest orguys nicht.</string>
+	<key>NSRemindersUsageDescription</key><string>orguys übernimmt Einträge aus deiner Erinnerungen-Liste für orguys (z. B. vom iPhone) als Aufgaben und hakt sie danach ab. Andere Listen liest orguys nicht.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key><string>orguys zeigt Termine aus den Kalendern, die du in orguys auswählst (Apple Kalender, Outlook, iCloud …). orguys liest sie nur auf diesem Mac und schreibt nichts hinein.</string>
+	<key>NSCalendarsUsageDescription</key><string>orguys zeigt Termine aus den Kalendern, die du in orguys auswählst (Apple Kalender, Outlook, iCloud …). orguys liest sie nur auf diesem Mac und schreibt nichts hinein.</string>
+	<key>NSMicrophoneUsageDescription</key><string>orguys hört nur zu, solange du beim Diktieren von Aufgaben das Mikrofon eingeschaltet hast. Die Erkennung läuft auf diesem Mac, nichts wird hochgeladen.</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>orguys wandelt deine diktierten Aufgaben auf diesem Mac in Text um. Nichts wird hochgeladen.</string>
+	<key>NSAppleEventsUsageDescription</key><string>orguys legt deine Einkaufsliste als Notiz in Apple Notizen an und steuert in der Island die Wiedergabe von Musik oder Spotify, wenn du das einschaltest.</string>
 </dict>
 </plist>

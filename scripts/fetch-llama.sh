@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fetches the pinned llama.cpp XCFramework into Vendor/ (needed to build; not in git).
 # The language model itself is not part of the build: it lives in
-# ~/Library/Application Support/Orgize/Models and Orgize never downloads it.
+# ~/Library/Application Support/Orgize/Models and orguys never downloads it.
 set -euo pipefail
 TAG=b13394
 SHA=b9e8cd8ee1b30eeb571d98eee4150153511728a23ff3aced012233bbf1b6f753

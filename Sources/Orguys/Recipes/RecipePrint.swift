@@ -46,8 +46,9 @@ enum RecipeExport {
 
     // MARK: Pages
 
-    // Grid like a book page: a narrow column (ingredients, more photos) and a wide one (steps),
-    // a running line on top (page · section · source), serif title, monospaced captions [b1] ….
+    // Two parts on a book-page grid: page one is the dish (photos, facts, ingredients in three columns),
+    // from page two the method (narrow column: step number and what it needs; wide column: what to do).
+    // Running line on top (page · section · source), serif titles, monospaced captions [b1] ….
     static let page = CGSize(width: 595, height: 842) // A4 in points
     static let margin: CGFloat = 36
     static let narrow: CGFloat = 156
@@ -63,8 +64,8 @@ enum RecipeExport {
         var before: CGFloat
     }
 
-    /// Both columns flow on their own; a block (a line of ingredients, a paragraph of a step, a photo)
-    /// never breaks across two pages. Only a block taller than a whole page is shrunk to fit.
+    /// A block (a paragraph of a step, a row of photos) never breaks across two pages.
+    /// What does not fit is shrunk: the ingredients on page one, or a single block taller than a page.
     @discardableResult
     static func writePDF(_ r: Recipe, servings: Int, to url: URL) -> Bool {
         let s = shared(r)
@@ -72,62 +73,62 @@ enum RecipeExport {
         let host = r.sourceHost
         let hero = RecipeImages.image(r.imageFile)
         let photos = (r.galleryFiles ?? []).compactMap { RecipeImages.image($0) }
-        let strip = Array(photos.prefix(3)), more = Array(photos.dropFirst(3))
-        var figure = hero == nil ? 1 : 2
+        let room = page.height - bodyTop - margin
 
-        let header = PrintHeader(recipe: r, shared: s, servings: servings, hero: hero, strip: strip, host: host)
-        figure += strip.count
-
-        // Narrow column: ingredients, then the photos that did not fit the strip.
-        var left: [Block] = []
-        let ingLines = s.ingredients.map { AnyView(PrintIngredientRow(ing: $0, factor: factor)) }
-        left.append(Block(view: AnyView(VStack(alignment: .leading, spacing: 0) {
-            PrintColumnHead(title: "Zutaten", sub: "für \(servings) \(servings == 1 ? "Portion" : "Portionen")")
-            if let first = ingLines.first { first }
-        }), before: 0))
-        for v in ingLines.dropFirst() { left.append(Block(view: v, before: 0)) }
-        for img in more {
-            left.append(Block(view: AnyView(PrintFigure(image: img, caption: caption(figure, host), height: 104)), before: 18))
-            figure += 1
+        // Page one: header with the photo strip, then the ingredients. Too long a list first drops the strip
+        // (its photos move behind the method), then is shrunk.
+        let ingredients = AnyView(PrintIngredientGrid(items: s.ingredients, factor: factor, servings: servings))
+        let ingHeight = measure(ingredients, width: content)
+        var strip = Array(photos.prefix(3))
+        var header = PrintHeader(recipe: r, shared: s, servings: servings, hero: hero, strip: strip, host: host)
+        var headerHeight = measure(AnyView(header), width: content)
+        if !strip.isEmpty, headerHeight + headerGap + ingHeight > room {
+            strip = []
+            header = PrintHeader(recipe: r, shared: s, servings: servings, hero: hero, strip: [], host: host)
+            headerHeight = measure(AnyView(header), width: content)
         }
+        let ingRoom = room - headerHeight - headerGap
+        let ingScale = min(1, ingRoom / max(ingHeight, 1))
+        let more = Array(photos.dropFirst(strip.count))
+        var figure = (hero == nil ? 1 : 2) + strip.count
 
-        // Wide column: the steps, one block per paragraph.
-        var right: [Block] = []
+        // From page two: the method, then the photos that are not on page one, three to a row.
+        var method: [Block] = []
         let stepCount = s.steps.count
         let sub = [stepCount == 1 ? "1 Schritt" : "\(stepCount) Schritte", s.minutes.map(RecipeFormat.duration)].compactMap { $0 }.joined(separator: " · ")
         for i in s.steps.indices {
-            let parts = PrintStep.parts(recipe: s, index: i, factor: factor)
-            for (k, part) in parts.enumerated() {
-                let v = i == 0 && k == 0
-                    ? AnyView(VStack(alignment: .leading, spacing: 0) { PrintColumnHead(title: "Zubereitung", sub: sub); part })
-                    : part
-                right.append(Block(view: v, before: k == 0 ? (i == 0 ? 0 : 16) : 5))
-            }
+            let row = PrintStep.row(recipe: s, index: i, factor: factor)
+            let v = i == 0 ? AnyView(VStack(alignment: .leading, spacing: 0) { PrintSectionHead(title: "Zubereitung", sub: sub); row }) : row
+            method.append(Block(view: v, before: i == 0 ? 0 : 20))
         }
-
-        let headerHeight = measure(AnyView(header), width: content)
-        let room = page.height - bodyTop - margin
-        let firstRoom = room - headerHeight - headerGap
-        let leftPages = paginate(left, width: narrow, first: firstRoom, rest: room)
-        let rightPages = paginate(right, width: wide, first: firstRoom, rest: room)
-        let count = max(leftPages.count, rightPages.count, 1)
+        for start in stride(from: 0, to: more.count, by: 3) {
+            let row = Array(more[start..<min(start + 3, more.count)])
+            let first = figure
+            method.append(Block(view: AnyView(PrintPhotoRow(images: row, first: first, host: host)), before: 26))
+            figure += row.count
+        }
+        let methodPages = s.steps.isEmpty && more.isEmpty ? [] : paginate(method, width: content, first: room, rest: room)
 
         var box = CGRect(origin: .zero, size: page)
         guard let ctx = CGContext(url as CFURL, mediaBox: &box, [kCGPDFContextTitle: r.title, kCGPDFContextCreator: "orguys."] as CFDictionary) else { return false }
-        let section = r.category?.label ?? "Rezept"
-        for n in 0..<count {
-            let l = n < leftPages.count ? leftPages[n] : []
-            let rr = n < rightPages.count ? rightPages[n] : []
+        let pages = 1 + methodPages.count
+        for n in 0..<pages {
             let view = ZStack(alignment: .topLeading) {
-                PrintRunningHead(number: n + 1, section: section, host: host)
+                PrintRunningHead(number: n + 1, section: n == 0 ? (r.category?.label ?? "Rezept") : "Zubereitung", host: host)
                     .frame(width: content).offset(y: 30)
-                VStack(alignment: .leading, spacing: 0) {
-                    if n == 0 { header.frame(width: content, alignment: .leading).padding(.bottom, headerGap) }
-                    HStack(alignment: .top, spacing: gutter) {
-                        column(l).frame(width: narrow, alignment: .topLeading)
-                        column(rr).frame(width: wide, alignment: .topLeading)
+                Group {
+                    if n == 0 {
+                        VStack(alignment: .leading, spacing: 0) {
+                            header.frame(width: content, alignment: .leading).padding(.bottom, headerGap)
+                            ingredients.frame(width: content, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                                .scaleEffect(ingScale, anchor: .topLeading)
+                                .frame(width: content, height: ingHeight * ingScale, alignment: .topLeading)
+                        }
+                    } else {
+                        column(methodPages[n - 1])
                     }
                 }
+                .frame(width: content, alignment: .topLeading)
                 .offset(y: bodyTop)
             }
             .padding(.horizontal, margin)
@@ -281,7 +282,7 @@ private extension String {
 
 /// Icon, then a short monospaced list, with a hairline on the left.
 private struct PrintFactColumn: View {
-    static let width: CGFloat = 76
+    static let width: CGFloat = 86
     let icon: String
     let lines: [String]
     var body: some View {
@@ -341,40 +342,92 @@ private struct PrintIngredientRow: View {
     }
 }
 
-/// A step as paragraphs: 01 · the ingredients it needs (monospaced) · the text · time, marked in lime.
+/// A step across the grid: narrow column = 01 and the ingredients it needs (monospaced, one per line),
+/// wide column = what to do, the time marked in lime.
 private enum PrintStep {
-    static let indent: CGFloat = 30
-
-    static func parts(recipe: SharedRecipe, index: Int, factor: Double) -> [AnyView] {
+    /// One row per step, so the paragraphs follow each other however long the list of ingredients is.
+    static func row(recipe: SharedRecipe, index: Int, factor: Double) -> AnyView {
         let d = recipe.stepDetails.flatMap { $0.indices.contains(index) ? $0[index] : nil }
         let ings = (d?.ings ?? []).compactMap { recipe.ingredients.indices.contains($0) ? recipe.ingredients[$0] : nil }
         let lines = d?.lines ?? [recipe.steps[index]]
-        let ingText = ings.map { i in
+        let ingLines = ings.map { i in
             (RecipeText.amount(i, factor: factor).map { $0 + " " } ?? "") + (i.name.isEmpty ? i.text : i.name)
-        }.joined(separator: " · ")
-        var out: [AnyView] = []
-        for (k, line) in lines.enumerated() {
-            out.append(AnyView(HStack(alignment: .top, spacing: 0) {
-                Text(k == 0 ? String(format: "%02d", index + 1) : "").font(Print.mono(9, .semibold)).foregroundStyle(Print.green)
-                    .frame(width: indent, alignment: .leading).padding(.top, 1)
-                VStack(alignment: .leading, spacing: 5) {
-                    if k == 0, !ingText.isEmpty {
-                        Text(ingText).font(Print.mono(7.5)).foregroundStyle(Print.muted).lineSpacing(1.5)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Text(line).font(.ui(10.5)).lineSpacing(2.5).fixedSize(horizontal: false, vertical: true)
-                }
-            }))
         }
         let marks = [d?.minutes.map(RecipeFormat.duration), d?.passive == true ? "läuft nebenbei" : nil].compactMap { $0 }
-        if !marks.isEmpty {
-            out.append(AnyView(HStack(spacing: 0) {
-                Color.clear.frame(width: indent, height: 1)
-                Text(marks.joined(separator: " · ")).font(.ui(9, .medium))
-                    .padding(.horizontal, 2).padding(.vertical, 1).background(Print.marker)
-            }))
+        return AnyView(HStack(alignment: .top, spacing: RecipeExport.gutter) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(String(format: "%02d", index + 1)).font(Print.mono(10, .semibold)).foregroundStyle(Print.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(ingLines, id: \.self) {
+                        Text($0).font(Print.mono(7.5)).foregroundStyle(Print.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .frame(width: RecipeExport.narrow, alignment: .leading)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line).font(.ui(11)).lineSpacing(2.5).fixedSize(horizontal: false, vertical: true)
+                }
+                if !marks.isEmpty {
+                    Text(marks.joined(separator: " · ")).font(.ui(9, .medium))
+                        .padding(.horizontal, 2).padding(.vertical, 1).background(Print.marker)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        })
+    }
+}
+
+/// Section title of the method: serif like the recipe title, smaller, with a monospaced line under it.
+private struct PrintSectionHead: View {
+    let title: String
+    let sub: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(Print.serif(22))
+            Text(sub).font(Print.mono(7.5)).foregroundStyle(Print.muted)
         }
-        return out
+        .padding(.bottom, 26)
+    }
+}
+
+/// Page one: the ingredients in three columns of the grid, filled top to bottom.
+private struct PrintIngredientGrid: View {
+    let items: [SharedIngredient]
+    let factor: Double
+    let servings: Int
+    var body: some View {
+        let per = max(1, (items.count + 2) / 3)
+        VStack(alignment: .leading, spacing: 0) {
+            PrintColumnHead(title: "Zutaten", sub: "für \(servings) \(servings == 1 ? "Portion" : "Portionen") · \(items.count) Zutaten")
+            HStack(alignment: .top, spacing: 18) {
+                ForEach(0..<3, id: \.self) { c in
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(items.enumerated().dropFirst(c * per).prefix(per)), id: \.offset) { _, ing in
+                            PrintIngredientRow(ing: ing, factor: factor)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) { Rectangle().fill(Print.rule).frame(width: 0.75) }
+                }
+            }
+        }
+    }
+}
+
+/// Up to three photos side by side, on the thirds of the grid.
+private struct PrintPhotoRow: View {
+    let images: [NSImage]
+    let first: Int
+    let host: String?
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            ForEach(Array(images.enumerated()), id: \.offset) { i, img in
+                PrintFigure(image: img, caption: RecipeExport.caption(first + i, host), height: 104)
+            }
+            ForEach(0..<(3 - images.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+        }
     }
 }
 

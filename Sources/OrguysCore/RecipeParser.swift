@@ -14,13 +14,19 @@ public enum RecipeParser {
     public struct Page: Sendable {
         public var recipe: Recipe
         public var imageURL: URL?
+        /// More photos of the recipe (step photos, further shots), without the main one; at most `maxGallery`.
+        public var galleryURLs: [URL] = []
     }
 
     // MARK: HTML / JSON-LD
 
     public static func parse(html: String, url: URL?) throws -> Page {
         for obj in jsonLDObjects(in: html) {
-            if let r = findRecipe(obj) { return page(from: r, url: url) }
+            if let r = findRecipe(obj) {
+                var p = page(from: r, url: url)
+                p.galleryURLs = galleryURLs(recipe: r, html: html, main: p.imageURL, base: url)
+                return p
+            }
         }
         throw ParseError.noRecipe
     }
@@ -88,6 +94,107 @@ public enum RecipeParser {
         else if let d = any as? [String: Any] { s = d["url"] as? String ?? d["contentUrl"] as? String }
         guard let s else { return nil }
         return URL(string: s, relativeTo: base)?.absoluteURL
+    }
+
+    // MARK: More photos
+
+    public static let maxGallery = 6
+
+    /// More photos for the recipe, best first: further entries of `image`, photos of the steps, then
+    /// pictures in the page that sit in the same image folder as the main photo (other shots of this dish).
+    /// Size variants of one photo (…/crop-960x720/…, -300x200.jpg) count once.
+    public static func galleryURLs(html: String, url: URL?) -> [URL] {
+        for obj in jsonLDObjects(in: html) {
+            if let r = findRecipe(obj) {
+                return galleryURLs(recipe: r, html: html, main: imageURL(r["image"], base: url), base: url)
+            }
+        }
+        return []
+    }
+
+    static func galleryURLs(recipe r: [String: Any], html: String, main: URL?, base: URL?) -> [URL] {
+        var candidates = allImageURLs(r["image"], base: base)
+        candidates += stepImageURLs(r["recipeInstructions"], base: base)
+        if let main { candidates += pageImages(html: html, near: main, base: base) }
+        var seen = Set<String>(), out: [URL] = []
+        if let main { seen.insert(photoKey(main)) }
+        for u in candidates where u.scheme?.lowercased().hasPrefix("http") == true && !looksLikeDecoration(u) {
+            guard seen.insert(photoKey(u)).inserted else { continue }
+            out.append(u)
+            if out.count == maxGallery { break }
+        }
+        return out
+    }
+
+    static func allImageURLs(_ any: Any?, base: URL?) -> [URL] {
+        if let a = any as? [Any] { return a.flatMap { allImageURLs($0, base: base) } }
+        return imageURL(any, base: base).map { [$0] } ?? []
+    }
+
+    /// `image` of HowToStep entries (also inside HowToSection).
+    static func stepImageURLs(_ any: Any?, base: URL?) -> [URL] {
+        guard let arr = any as? [Any] else { return [] }
+        var out: [URL] = []
+        for x in arr {
+            guard let d = x as? [String: Any] else { continue }
+            if let items = d["itemListElement"] { out += stepImageURLs(items, base: base) }
+            out += allImageURLs(d["image"], base: base)
+        }
+        return out
+    }
+
+    /// <img>/<source> addresses (src, data-src, srcset …) in the same folder as the main photo, also when an
+    /// image CDN serves them (i0.wp.com/www.site.com/wp-content/…). Thumbnails under 400 px are left out.
+    static func pageImages(html: String, near main: URL, base: URL?) -> [URL] {
+        let dirs = main.pathComponents.filter { $0 != "/" }.dropLast().map { $0.lowercased() }
+        // Chefkoch: /rezepte/<id>/bilder/<photo>/crop-960x720/name.jpg → /rezepte/<id>/bilder/ holds all photos of the dish.
+        // WordPress: /wp-content/uploads/2023/10/ → that month's folder.
+        let shared = dirs.count >= 5 ? Array(dirs.dropLast(2)) : Array(dirs)
+        guard shared.count >= 2, let host = main.host?.lowercased() else { return [] }
+        let folder = "/" + shared.joined(separator: "/") + "/"
+        let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let pattern = #"(?:src|data-src|data-lazy-src|data-original|srcset|data-srcset)\s*=\s*["']([^"']+)["']"#
+        guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return [] }
+        var out: [URL] = []
+        for m in re.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let r = Range(m.range(at: 1), in: html) else { continue }
+            // srcset: "a.jpg 300w, b.jpg 960w" → the last (largest) entry.
+            let raw = html[r].split(separator: ",").last.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+            let first = raw.split(separator: " ").first.map(String.init) ?? raw
+            let s = first.replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&#038;", with: "&")
+            guard let u = URL(string: s, relativeTo: base)?.absoluteURL else { continue }
+            let text = u.absoluteString.lowercased()
+            guard text.contains(site), text.contains(folder), !isThumbnail(text) else { continue }
+            out.append(u)
+        }
+        return out
+    }
+
+    /// Size hints in the address (-150x150.jpg, resize=380%2C380, w=300) below 400 px.
+    static func isThumbnail(_ s: String) -> Bool {
+        let patterns = [#"(\d{2,4})x(\d{2,4})"#, #"resize=(\d{2,4})%2c(\d{2,4})"#, #"[?&]w=(\d{2,4})()"#]
+        for p in patterns {
+            guard let re = try? NSRegularExpression(pattern: p),
+                  let m = re.matches(in: s, range: NSRange(s.startIndex..., in: s)).last else { continue }
+            let nums = (1...2).compactMap { Range(m.range(at: $0), in: s).flatMap { Int(s[$0]) } }
+            if let big = nums.max() { return big < 400 }
+        }
+        return false
+    }
+
+    /// The same photo in other sizes or through an image CDN gives the same key.
+    static func photoKey(_ u: URL) -> String {
+        let parts = u.pathComponents.filter { $0 != "/" }.map { $0.lowercased() }
+            .filter { $0.range(of: #"^((crop-|resize-)?\d{2,4}x\d{2,4}|[wh]\d{2,4})$"#, options: .regularExpression) == nil }
+        return parts.suffix(3).joined(separator: "/")
+            .replacingOccurrences(of: #"-\d{2,4}x\d{2,4}(?=\.)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"-(scaled|large|medium|thumb|thumbnail)(?=\.)"#, with: "", options: .regularExpression)
+    }
+
+    static func looksLikeDecoration(_ u: URL) -> Bool {
+        let p = u.path.lowercased()
+        if p.hasSuffix(".svg") || p.hasSuffix(".gif") || p.hasSuffix(".ico") { return true }
+        return ["logo", "icon", "avatar", "sprite", "placeholder", "profil", "author", "badge", "emoji"].contains { p.contains($0) }
     }
 
     static func yield(_ any: Any?) -> Int? {

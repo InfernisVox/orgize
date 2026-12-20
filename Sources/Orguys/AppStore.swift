@@ -774,6 +774,7 @@ final class AppStore {
     func deleteRecipe(_ id: UUID) {
         checkpoint("Rezept löschen", .recipes)
         if let file = recipe(id)?.imageFile { RecipeImages.remove(file) }
+        for file in recipe(id)?.galleryFiles ?? [] { RecipeImages.remove(file) }
         data.recipes.removeAll { $0.id == id }
         if openRecipeID == id { openRecipeID = nil }
         changed(tasks: false)

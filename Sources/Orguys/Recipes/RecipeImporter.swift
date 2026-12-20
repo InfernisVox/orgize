@@ -92,6 +92,7 @@ enum RecipeImporter {
         if let img = page.imageURL, let file = await downloadImage(img, id: page.recipe.id) {
             page.recipe.imageFile = file
         }
+        page.recipe.galleryFiles = await downloadGallery(page.galleryURLs, id: page.recipe.id, main: page.recipe.imageFile)
         if simplifyWithAI, let steps = await simplify(page.recipe.steps.map(\.text)) {
             page.recipe.steps = steps.map { RecipeStep(text: $0) }
         }
@@ -102,6 +103,51 @@ enum RecipeImporter {
         var r = RecipeParser.parse(text: text)
         if simplifyWithAI, let steps = await simplify(r.steps.map(\.text)) { r.steps = steps.map { RecipeStep(text: $0) } }
         return r
+    }
+
+    /// More photos for a recipe saved before orguys kept them: loads its page once more.
+    /// nil = could not look (offline, not allowed, page gone); [] = the page has no further photos.
+    static func loadGallery(for r: Recipe) async -> [String]? {
+        guard NetworkPolicy.allows(.recipeImport), let s = r.sourceURL, let url = normalized(s),
+              let (data, _) = try? await fetch(url, limit: maxPageBytes, accept: "text/html,application/xhtml+xml"),
+              let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+        else { return nil }
+        return await downloadGallery(RecipeParser.galleryURLs(html: html, url: url), id: r.id, main: r.imageFile)
+    }
+
+    /// Downloads the photos side by side; drops tiny pictures and ones that look like the main photo
+    /// or an earlier one (the same shot in another crop).
+    static func downloadGallery(_ urls: [URL], id: UUID, main: String?) async -> [String] {
+        guard !urls.isEmpty else { return [] }
+        let loaded = await withTaskGroup(of: (Int, Data?).self) { group in
+            for (i, u) in urls.enumerated() { group.addTask { (i, await downloadData(u)) } }
+            var out: [Int: Data] = [:]
+            for await (i, d) in group { if let d { out[i] = d } }
+            return out
+        }
+        var hashes = [RecipeImages.image(main).flatMap(RecipeImages.fingerprint)].compactMap { $0 }
+        var files: [String] = []
+        for i in urls.indices {
+            guard let data = loaded[i], let img = NSImage(data: data),
+                  let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil), cg.width >= 320, cg.height >= 200,
+                  let h = RecipeImages.fingerprint(img), !hashes.contains(where: { RecipeImages.similar($0, h) }),
+                  let file = RecipeImages.store(data, name: "\(id.uuidString)-\(files.count + 1)") else { continue }
+            hashes.append(h)
+            files.append(file)
+        }
+        return files
+    }
+
+    private static func downloadData(_ url: URL) async -> Data? {
+        var url = url
+        if url.scheme?.lowercased() == "http", var c = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            c.scheme = "https"; url = c.url ?? url
+        }
+        guard isPublicHTTPS(url),
+              let (data, response) = try? await fetch(url, limit: maxImageBytes, accept: "image/*"),
+              (response.value(forHTTPHeaderField: "Content-Type") ?? "image/").lowercased().hasPrefix("image/")
+        else { return nil }
+        return data
     }
 
     private static func downloadImage(_ url: URL, id: UUID) async -> String? {
@@ -150,10 +196,12 @@ enum RecipeImages {
     static var folder: URL { DataFile.folder.appendingPathComponent("images", isDirectory: true) }
     private static let cache = NSCache<NSString, NSImage>()
 
-    static func store(_ data: Data, id: UUID) -> String? {
+    static func store(_ data: Data, id: UUID) -> String? { store(data, name: id.uuidString) }
+
+    static func store(_ data: Data, name base: String) -> String? {
         guard let src = NSImage(data: data), let jpeg = downscaled(src, maxSide: 960) else { return nil }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = "\(id.uuidString).jpg"
+        let name = "\(base).jpg"
         do { try jpeg.write(to: folder.appendingPathComponent(name), options: .atomic) } catch { return nil }
         DataFile.protect(folder.appendingPathComponent(name))
         return name
@@ -171,6 +219,21 @@ enum RecipeImages {
         cache.removeObject(forKey: file as NSString)
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(file))
     }
+
+    /// 8×8 brightness pattern (difference hash): the same photo in another size or crop gives nearly the same bits.
+    static func fingerprint(_ img: NSImage) -> UInt64? {
+        guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let ctx = CGContext(data: nil, width: 9, height: 8, bitsPerComponent: 8, bytesPerRow: 9,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 9, height: 8))
+        guard let px = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        var h: UInt64 = 0
+        for y in 0..<8 { for x in 0..<8 { h = h << 1 | (px[y * 9 + x] > px[y * 9 + x + 1] ? 1 : 0) } }
+        return h
+    }
+
+    static func similar(_ a: UInt64, _ b: UInt64) -> Bool { (a ^ b).nonzeroBitCount <= 10 }
 
     private static func downscaled(_ img: NSImage, maxSide: CGFloat) -> Data? {
         guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }

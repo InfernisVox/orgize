@@ -22,7 +22,7 @@ public enum NetworkFeature: String, CaseIterable, Codable, Sendable, Identifiabl
     public var detail: String {
         switch self {
         case .googleCalendar: "Termine lesen und Aufgaben eintragen. Nur oauth2.googleapis.com und www.googleapis.com."
-        case .recipeImport: "Nur die Seite, deren Link du einfügst, und ihr Foto. Nichts im lokalen Netz."
+        case .recipeImport: "Nur die Seite, deren Link du einfügst, und ihre Fotos. Nichts im lokalen Netz."
         case .cookShare: "Nur zur Adresse deines eigenen Vercel-Projekts und nur während einer Koch-Sitzung."
         }
     }

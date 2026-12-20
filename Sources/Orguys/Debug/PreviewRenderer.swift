@@ -15,7 +15,19 @@ enum PreviewRenderer {
             let st = AppStore(sample: true)
             let stShare = CookShareSession(store: st) // never connects in previews
             for r in real.recipes.reversed() { st.addRecipe(r) }
-            for r in real.recipes {
+            // ORGIZE_REAL_GALLERY: look for more photos on each source page first (use with a copied ORGIZE_DATA_DIR).
+            var recipes = real.recipes
+            if ProcessInfo.processInfo.environment["ORGIZE_REAL_GALLERY"] != nil {
+                var net = NetworkSettings(); net.recipeImport = true; NetworkPolicy.update(net)
+                var done = false
+                Task { @MainActor in
+                    for i in recipes.indices { recipes[i].galleryFiles = await RecipeImporter.loadGallery(for: recipes[i]) }
+                    done = true
+                }
+                while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+                for r in recipes { print(r.title, r.galleryFiles ?? ["–"]) }
+            }
+            for r in recipes {
                 st.openRecipeID = r.id
                 RecipeExport.writePDF(r, servings: r.servings, to: dir.appendingPathComponent("real-\(r.id.uuidString.prefix(4)).pdf"))
                 render(RecipesView(scrolls: false).environment(st).environment(stShare), size: CGSize(width: 1200, height: 900),

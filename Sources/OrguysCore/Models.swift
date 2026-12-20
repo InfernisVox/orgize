@@ -701,6 +701,9 @@ public struct Recipe: Codable, Hashable, Sendable, Identifiable {
     public var sourceURL: String?
     /// File name inside the app's images folder.
     public var imageFile: String?
+    /// More photos from the source page (step photos, further shots), same folder as `imageFile`.
+    /// nil = not looked for yet; [] = the page had none.
+    public var galleryFiles: [String]? = nil
     public var servings: Int
     public var prepMinutes: Int?
     public var cookMinutes: Int?

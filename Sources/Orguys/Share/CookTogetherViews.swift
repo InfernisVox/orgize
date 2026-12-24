@@ -18,15 +18,21 @@ struct CookTogetherBar: View {
     var body: some View {
         let configured = store.data.share.server != nil
         VStack(alignment: .leading, spacing: Theme.m) {
-            HStack(alignment: .center, spacing: Theme.m) {
-                icon
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.ui(14, .medium))
-                    Text(detail(configured: configured)).font(.ui(13)).foregroundStyle(Theme.mutedText)
-                        .fixedSize(horizontal: false, vertical: true)
+            // In a narrow column the buttons go below the text instead of squeezing it.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: Theme.m) {
+                    icon
+                    words(configured: configured).frame(minWidth: 220, idealWidth: 220, maxWidth: .infinity, alignment: .leading)
+                    controls(configured: configured).fixedSize()
                 }
-                Spacer(minLength: Theme.m)
-                controls(configured: configured)
+                HStack(alignment: .top, spacing: Theme.m) {
+                    icon
+                    VStack(alignment: .leading, spacing: Theme.s) {
+                        words(configured: configured)
+                        controls(configured: configured)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             if sharingHere, let pin = share.pin {
                 Rectangle().fill(Theme.green.opacity(0.25)).frame(height: 1)
@@ -55,6 +61,14 @@ struct CookTogetherBar: View {
                 translateError = "Übersetzen hat nicht geklappt (\(error.localizedDescription)). Ohne „Auch auf Englisch“ geht es nur auf Deutsch."
             }
             translation = nil
+        }
+    }
+
+    private func words(configured: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.ui(14, .medium))
+            Text(detail(configured: configured)).font(.ui(13)).foregroundStyle(Theme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -20,6 +20,9 @@ public struct IngredientTotal: Hashable, Sendable {
     /// Rough weight of all of it (grams), for the order; nil when it cannot be told.
     public var grams: Double? = nil
 
+    /// The note for `factor` times the servings ("16 g, geschält" → "32 g, geschält").
+    public func scaledNote(factor: Double) -> String? { note.map { ServingText.scaleNote($0, unit: amounts.first?.unit, by: factor) } }
+
     public func amountText(factor: Double) -> String? {
         amounts.isEmpty ? nil : amounts.map { RecipeFormat.amount($0.value * factor, unit: $0.unit) }.joined(separator: " + ")
     }

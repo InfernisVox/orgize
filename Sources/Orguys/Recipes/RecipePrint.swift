@@ -103,9 +103,15 @@ enum RecipeExport {
         let stepCount = s.steps.count
         let sub = [stepCount == 1 ? "1 Schritt" : "\(stepCount) Schritte", s.minutes.map(RecipeFormat.duration)].compactMap { $0 }.joined(separator: " · ")
         for i in s.steps.indices {
+            let part = s.section(at: i).flatMap { $0.start == i ? $0.title : nil }
             let row = PrintStep.row(recipe: s, index: i, factor: factor)
-            let v = i == 0 ? AnyView(VStack(alignment: .leading, spacing: 0) { PrintSectionHead(title: "Zubereitung", sub: sub); row }) : row
-            method.append(Block(view: v, before: i == 0 ? 0 : 20))
+            // The divider belongs to its first step, so it never stands alone at the end of a page.
+            let v = i > 0 && part == nil ? row : AnyView(VStack(alignment: .leading, spacing: 0) {
+                if i == 0 { PrintSectionHead(title: "Zubereitung", sub: sub) }
+                if let part { PrintPartHead(title: part) }
+                row
+            })
+            method.append(Block(view: v, before: i == 0 ? 0 : part == nil ? 20 : 28))
         }
         for start in stride(from: 0, to: more.count, by: 3) {
             let row = Array(more[start..<min(start + 3, more.count)])
@@ -341,7 +347,7 @@ private struct PrintIngredientRow: View {
                 .frame(width: 50, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
                 Text(ing.name).font(.ui(9.5)).fixedSize(horizontal: false, vertical: true)
-                if let note = ing.note { Text(note).font(.ui(8)).foregroundStyle(Print.muted).fixedSize(horizontal: false, vertical: true) }
+                if let note = ing.scaledNote(factor: factor) { Text(note).font(.ui(8)).foregroundStyle(Print.muted).fixedSize(horizontal: false, vertical: true) }
             }
         }
         .padding(.vertical, 3)
@@ -355,7 +361,7 @@ private enum PrintStep {
     static func row(recipe: SharedRecipe, index: Int, factor: Double) -> AnyView {
         let d = recipe.stepDetails.flatMap { $0.indices.contains(index) ? $0[index] : nil }
         let ings = (d?.ings ?? []).compactMap { recipe.ingredients.indices.contains($0) ? recipe.ingredients[$0] : nil }
-        let lines = d?.lines ?? [recipe.steps[index]]
+        let lines = RecipeText.stepLines(recipe, index, factor: factor, counts: ServingText.countedNames(recipe))
         let ingLines = ings.map { i in
             (RecipeText.amount(i, factor: factor).map { $0 + " " } ?? "") + (i.name.isEmpty ? i.text : i.name)
         }
@@ -394,6 +400,18 @@ private struct PrintSectionHead: View {
             Text(sub).font(Print.mono(7.5)).foregroundStyle(Print.muted)
         }
         .padding(.bottom, 26)
+    }
+}
+
+/// Divider between the parts of the method: "Glasur" and a hairline.
+private struct PrintPartHead: View {
+    let title: String
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title).font(.ui(9.5, .semibold)).foregroundStyle(Print.green)
+            Rectangle().fill(Print.rule).frame(height: 0.75)
+        }
+        .padding(.bottom, 14)
     }
 }
 
@@ -457,6 +475,7 @@ struct RecipeShareMenu: View {
 
     var body: some View {
         Menu {
+            Group {
             Button { withPhotos { if let u = RecipeExport.temporaryPDF($0, servings: servings) { anchor.share([u]) } } } label: {
                 Label("PDF teilen …", systemImage: "doc.richtext")
             }
@@ -468,6 +487,8 @@ struct RecipeShareMenu: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { withAnimation(Theme.snappy) { copied = false } }
             } label: { Label("Als Text kopieren", systemImage: "doc.on.doc") }
             Button { anchor.share([RecipeExport.text(recipe, servings: servings)]) } label: { Label("Text teilen …", systemImage: "text.alignleft") }
+            }
+            .labelStyle(.titleAndIcon) // also when the button itself only shows its symbol
         } label: {
             if loading { Label("Bilder laden …", systemImage: "photo.on.rectangle") }
             else { Label(copied ? "Kopiert" : "Teilen", systemImage: copied ? "checkmark" : "square.and.arrow.up") }

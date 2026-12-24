@@ -44,6 +44,8 @@ enum Theme {
     static let conflict = red
     static let border = dynamic(light: "#E4E4E7", dark: "#27272A")
     static let borderStrong = dynamic(light: "#D4D4D8", dark: "#3F3F46")
+    /// Outline of an empty checkbox: 3 : 1 against cards, so the box can be seen.
+    static let control = dynamic(light: "#8A8A93", dark: "#71717A")
     static let muted = dynamic(light: "#F4F4F5", dark: "#18181B")
     static let fill = dynamic(light: "#F4F4F5", dark: "#232326")
     static let mutedText = dynamic(light: "#71717A", dark: "#A3A391")
@@ -483,7 +485,7 @@ struct ProgressLine: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.fill)
+                Capsule().fill(Theme.borderStrong)
                 Capsule().fill(color)
                     .frame(width: total == 0 ? 0 : g.size.width * CGFloat(done) / CGFloat(total))
             }
@@ -498,7 +500,7 @@ struct CheckCircle: View {
     let done: Bool
     var color: Color = Theme.accent
     var size: CGFloat = 20
-    var ring: Color = Theme.borderStrong
+    var ring: Color = Theme.control
     var tick: Color = Theme.onAccent
     var body: some View {
         ZStack {
@@ -514,6 +516,8 @@ struct CheckCircle: View {
         .frame(width: size, height: size)
         .contentShape(Rectangle().inset(by: -6))
         .animation(.spring(duration: 0.3, bounce: 0.35), value: done)
+        // Fallback name for buttons that only consist of the box.
+        .accessibilityElement().accessibilityLabel(done ? "Erledigt" : "Offen")
     }
 }
 

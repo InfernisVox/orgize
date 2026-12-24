@@ -111,7 +111,7 @@ struct NodeView: View {
                 Image(systemName: "lock.fill").font(.ui(11)).foregroundStyle(.secondary).help("Blockiert")
             }
             Button { store.toggleDone(task.id) } label: {
-                CheckCircle(done: task.isDone, size: 20)
+                CheckCircle(done: task.isDone, size: 20).accessibilityLabel(checkLabel(task))
             }
             .buttonStyle(.plain)
             .help(task.isDone ? "Wieder öffnen" : "Erledigt")

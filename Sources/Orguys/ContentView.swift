@@ -346,15 +346,7 @@ struct TopBar: View {
                 Rectangle().fill(Theme.border).frame(width: 1, height: 16).padding(.horizontal, 2)
             }
             breadcrumb
-            if FocusTimer.shared.isActive {
-                HStack(spacing: 6) {
-                    Image(systemName: "timer").foregroundStyle(Theme.accent)
-                    if let t = store.task(FocusTimer.shared.taskID) { Text(t.title).font(.ui(13)).lineLimit(1).frame(maxWidth: 160) }
-                    FocusTimerControls()
-                }
-                .padding(.horizontal, 10).frame(height: 32).background(Capsule().fill(Theme.muted))
-            }
-            CookTimerChips()
+            RunningTimers()
             Spacer()
             trailing
         }

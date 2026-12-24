@@ -188,4 +188,30 @@ struct SharedOverviewTests {
         let back = try JSONDecoder().decode(SharedRecipe.self, from: JSONEncoder().encode(en))
         #expect(back.overview == s.overview)
     }
+
+    @Test func timersTravelWithTheirEnd() throws {
+        let key = try CookShareCrypto.key(CookShareCrypto.newKey())
+        let end = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 + 300).rounded())
+        for t in [SharedTimer(id: "abc-1", step: 3, minutes: 5, end: end), SharedTimer(id: "abc-2", title: "Reis", minutes: 1.5, end: end), SharedTimer(id: "abc-1", end: nil)] {
+            #expect(try CookShareCrypto.open(try CookShareCrypto.seal(.timer(t, by: "Igel"), key: key), key: key) == .timer(t, by: "Igel"))
+        }
+        func read(_ json: String) throws -> CookEvent { try JSONDecoder().decode(CookEvent.self, from: Data(json.utf8)) }
+        // Nothing that cannot be a timer: no id, no end, days away.
+        #expect(try read(#"{"t":"timer","k":"x","end":1}"#) == .unknown)
+        #expect(try read(#"{"t":"timer","k":"abcd"}"#) == .unknown)
+        #expect(try read(#"{"t":"timer","k":"abcd","end":4e15}"#) == .unknown)
+    }
+
+    @Test func partsAreSharedAndTranslated() {
+        var r = Recipe(title: "T", servings: 2, ingredients: [RecipeIngredient(text: "", amount: 1, name: "Mehl", note: "Teig"), RecipeIngredient(text: "", amount: 16, unit: "g", name: "Zucker", note: "Glasur")],
+                       steps: [RecipeStep(text: "Teig: Mehl sieben."), RecipeStep(text: "Glasur: 16 g Zucker rühren.")])
+        r = RecipeStructure.apply(r)
+        let s = SharedRecipe(r)
+        #expect(s.sections == [StepSection(title: "Teig", start: 0), StepSection(title: "Glasur", start: 1)])
+        #expect(s.translatableTexts.contains("Glasur"))
+        #expect(s.withEnglish(["Teig": "Dough", "Glasur": "Glaze"]).en?.sections == ["Dough", "Glaze"])
+        let text = RecipeText.plain(s, servings: 4)
+        #expect(text.contains("— Glasur —\n2. 32 g Zucker rühren"))
+        #expect(!text.contains("16 g"))
+    }
 }

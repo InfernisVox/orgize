@@ -10,7 +10,7 @@ import OrguysCore
 final class EnergyMonitor {
     static let shared = EnergyMonitor()
 
-    /// Decorative motion is allowed: the app is in front, a window can be seen, no low power mode.
+    /// Decorative motion is allowed: the app is in front, a window can be seen, no low power mode, no "Bewegung reduzieren".
     private(set) var animate = true
     private(set) var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     private(set) var history = PowerHistory()
@@ -44,13 +44,15 @@ final class EnergyMonitor {
         for name in [NSApplication.didChangeOcclusionStateNotification, .NSProcessInfoPowerStateDidChange] {
             observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { EnergyMonitor.shared.refresh() } })
         }
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil,
+            queue: .main) { _ in MainActor.assumeIsolated { EnergyMonitor.shared.refresh() } })
         refresh()
     }
 
     private func refresh() {
         let low = ProcessInfo.processInfo.isLowPowerModeEnabled
         if low != lowPower { lowPower = low }
-        let on = NSApp.isActive && NSApp.occlusionState.contains(.visible) && !low
+        let on = NSApp.isActive && NSApp.occlusionState.contains(.visible) && !low && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if on != animate { animate = on }
     }
 

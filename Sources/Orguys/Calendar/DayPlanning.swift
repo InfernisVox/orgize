@@ -47,7 +47,7 @@ struct DayTaskColumn: View {
     }
     private func card(_ t: TaskItem) -> some View {
         HStack(spacing: Theme.s) {
-            Button { store.toggleDone(t.id) } label: { CheckCircle(done: t.isDone, size: 16) }.buttonStyle(.plain).accessibilityLabel("Erledigt")
+            Button { store.toggleDone(t.id) } label: { CheckCircle(done: t.isDone, size: 16) }.buttonStyle(.plain).accessibilityLabel(checkLabel(t))
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title.isEmpty ? "Ohne Titel" : t.title).font(.ui(13, .medium)).lineLimit(2)
                 if let p = store.project(t.projectID) { Text(p.name).font(.ui(11)).foregroundStyle(Theme.mutedText) }
@@ -76,7 +76,7 @@ struct SlotBlock: View {
         let c = task.accent(in: store.planner)
         let height = max(CGFloat(slot.minutes) / 60 * hourHeight + stretch, 14)
         HStack(alignment: .top, spacing: 5) {
-            Button { store.toggleDone(task.id) } label: { CheckCircle(done: task.isDone, size: 13) }.buttonStyle(.plain).accessibilityLabel("Erledigt")
+            Button { store.toggleDone(task.id) } label: { CheckCircle(done: task.isDone, size: 13) }.buttonStyle(.plain).accessibilityLabel(checkLabel(task))
             VStack(alignment: .leading, spacing: 1) {
                 Text(task.title.isEmpty ? "Ohne Titel" : task.title).font(.ui(12, .medium)).strikethrough(task.isDone).lineLimit(height < 40 ? 1 : 2)
                 if height >= 36 { Text("\(Fmt.time.string(from: slot.start))–\(Fmt.time.string(from: slot.start.addingTimeInterval(minutes * 60)))").font(.ui(11)).monospacedDigit().opacity(0.75) }

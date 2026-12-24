@@ -11,6 +11,10 @@ struct HomeView: View {
         let planner = store.planner
         let conflicts = planner.allConflicts
         let overdue = DayPlan.overdue(store.data)
+        // The focus task and its subtasks have their own card on top, so the lists below leave them out.
+        let focus = planner.focus
+        let shown = Set([focus?.id].compactMap { $0 } + (focus.map { planner.kids($0.id).prefix(6).map(\.id) } ?? []))
+        let late = overdue.filter { !shown.contains($0.id) }
         MaybeScroll(scrolls: scrolls) {
             VStack(alignment: .leading, spacing: Theme.gutter) {
                 header(planner)
@@ -18,16 +22,17 @@ struct HomeView: View {
                 // Same 4-column gutter grid as the tiles above: each column spans two tiles.
                 ColumnGrid(columns: 2, spacing: Theme.gutter) {
                     VStack(spacing: Theme.gutter) {
-                        if let focus = planner.focus {
-                            card("Fokus", symbol: "star.fill") {
-                                FocusCard(task: focus, planner: planner) { reveal(focus.id) }
+                        if store.data.tasks.isEmpty { startCard }
+                        if let focus {
+                            card(focus.isFocus ? "Fokus" : "Wichtigste Aufgabe", symbol: focus.isFocus ? "star.fill" : "scope", tint: Theme.accent) {
+                                FocusCard(task: focus, planner: planner, inCard: true) { reveal(focus.id) }
                             }
                         }
-                        if !overdue.isEmpty { overdueCard(overdue, planner) }
-                        card("Als Nächstes", symbol: "arrow.forward.circle") {
+                        if !late.isEmpty { overdueCard(late, count: overdue.count, planner) }
+                        if !store.data.tasks.isEmpty { card("Als Nächstes", symbol: "arrow.forward.circle") {
                             // Overdue tasks have their own card, what ends today stands under "Heute".
                             let next = planner.upcoming(limit: .max).filter { t in
-                                t.id != planner.focus?.id && t.interval.map { $0.end >= Cal.add(days: 1, to: Cal.day(Date())) } == true
+                                !shown.contains(t.id) && t.interval.map { $0.end >= Cal.add(days: 1, to: Cal.day(Date())) } == true
                             }.prefix(5)
                             if next.isEmpty {
                                 empty(store.data.tasks.contains { !$0.isDone } ? "Nach heute ist nichts geplant."
@@ -36,7 +41,7 @@ struct HomeView: View {
                             ForEach(next) { t in
                                 TaskLine(task: t, planner: planner, style: .large) { reveal(t.id) }
                             }
-                        }
+                        } }
                         if !conflicts.isEmpty {
                             card("Terminkonflikte", symbol: "exclamationmark.triangle.fill", tint: Theme.conflict) {
                                 ConflictList(conflicts: Array(conflicts.prefix(4)))
@@ -50,16 +55,14 @@ struct HomeView: View {
                         }
                         notesCard
                         // Without the overdue card this column is the short one.
-                        if overdue.isEmpty { shoppingCard }
+                        if late.isEmpty { shoppingCard }
                     }
 
                     VStack(spacing: Theme.gutter) {
-                        todayCard(planner)
-                        let due = store.reviewsDue
-                        if !due.isEmpty { ReviewCard(due: due) }
-                        projectsCard(planner)
+                        todayCard(planner, shown: shown)
+                        if !store.data.projects.isEmpty { projectsCard(planner) }
                         if let r = store.data.recipes.max(by: { ($0.lastCookedAt ?? .distantPast) < ($1.lastCookedAt ?? .distantPast) }), r.lastCookedAt != nil { recipeCard(r) }
-                        if !overdue.isEmpty { shoppingCard }
+                        if !late.isEmpty { shoppingCard }
                     }
                 }
             }
@@ -89,16 +92,50 @@ struct HomeView: View {
     }
 
     /// Everything past its date, the longest first. It stands above what comes next, so it does not crowd that out.
-    private func overdueCard(_ late: [TaskItem], _ planner: Planner) -> some View {
-        card("Überfällig", symbol: "clock.badge.exclamationmark", tint: Theme.red, action: ("Alle \(late.count)", openList)) {
+    private func overdueCard(_ late: [TaskItem], count: Int, _ planner: Planner) -> some View {
+        card("Überfällig", symbol: "clock.badge.exclamationmark", tint: Theme.red, action: ("Alle \(count)", { openList(.overdue) })) {
             ForEach(late.prefix(5)) { t in
                 TaskLine(task: t, planner: planner, style: .large, showsDelay: true) { reveal(t.id) }
             }
         }
     }
 
-    /// The list of all projects; its bar moves overdue tasks together.
-    private func openList() { store.openProject(nil); store.taskView = .list }
+    /// The list of all projects with just the tasks a number stands for; the filter there shows what is set.
+    private func openList(_ due: TaskFilter.Due = .any, _ statuses: Set<TaskStatus> = []) {
+        var f = TaskFilter()
+        f.due = due
+        f.statuses = statuses
+        store.taskFilter = f
+        store.openProject(nil)
+        store.taskView = .list
+    }
+    private var unfinished: Set<TaskStatus> { Set(TaskStatus.allCases).subtracting([.done]) }
+
+    /// Nothing planned yet: the three ways to begin.
+    private var startCard: some View {
+        card("Loslegen", symbol: "sparkles", tint: Theme.accent) {
+            Text("Hier steht später, was heute zählt. So kommt etwas hinein:").font(Typo.callout).foregroundStyle(Theme.mutedText).padding(.bottom, Theme.xs)
+            startRow("square.stack.3d.up", "Projekt anlegen", "Aufgaben mit Zeitraum, Board und Zeitplan") { store.openProject(store.addProject()) }
+            startRow("note.text", "Notiz schreiben", "orguys findet Aufgaben und Einkäufe darin") { store.newNote(); store.section = .notes }
+            startRow("calendar", "Kalender ansehen", "Termine verbinden und Aufgaben einplanen") { store.section = .calendar }
+        }
+    }
+
+    private func startRow(_ symbol: String, _ title: String, _ text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Theme.m) {
+                Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accent).frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.ui(14, .medium))
+                    Text(text).font(.ui(12)).foregroundStyle(Theme.mutedText)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.mutedText)
+            }
+            .frame(minHeight: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
     /// Slim number tiles.
     private func statRow(_ planner: Planner, conflicts: Int, overdue: Int) -> some View {
@@ -106,13 +143,13 @@ struct HomeView: View {
         let doneWeek = store.data.tasks.filter { $0.completedAt.map { Cal.days(from: $0, to: Date()) < 7 } == true }.count
         return ColumnGrid(columns: 4, spacing: Theme.gutter) {
             StatTile(title: "Offen", value: "\(open)", note: "in \(store.data.projects.count) Projekten", symbol: "circle.dashed") {
-                store.openProject(nil)
+                openList(.any, unfinished)
             }
             StatTile(title: "Läuft heute", value: "\(planner.runningToday.count)", note: "parallel", symbol: "play.circle") {
-                if let t = planner.runningToday.first { store.reveal(t.id) } else { store.section = .calendar }
+                openList(.today, unfinished)
             }
             StatTile(title: "Erledigt (7 Tage)", value: "\(doneWeek)", note: "Aufgaben", symbol: "checkmark.circle") {
-                store.openProject(nil)
+                openList(.any, [.done])
             }
             if conflicts > 0 {
                 StatTile(title: "Konflikte", value: "\(conflicts)", note: "Termine prüfen", symbol: "exclamationmark.triangle", tint: Theme.conflict) {
@@ -120,13 +157,27 @@ struct HomeView: View {
                 }
             } else {
                 StatTile(title: "Überfällig", value: "\(overdue)", note: overdue == 0 ? "alles im Plan" : "in der Liste verschieben",
-                         symbol: "clock.badge.exclamationmark", tint: overdue > 0 ? Theme.red : nil, action: openList)
+                         symbol: "clock.badge.exclamationmark", tint: overdue > 0 ? Theme.red : nil) { openList(.overdue) }
             }
         }
     }
 
     private func projectsCard(_ planner: Planner) -> some View {
-        card("Projekte", symbol: "square.stack.3d.up", action: ("Übersicht", { store.openProject(nil) })) {
+        let due = store.reviewsDue
+        return card("Projekte", symbol: "square.stack.3d.up", action: ("Übersicht", { store.openProject(nil); store.taskView = .board })) {
+            // The review belongs to this list instead of repeating it in a card of its own.
+            if !due.isEmpty {
+                HStack(spacing: Theme.s) {
+                    Image(systemName: "eye").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.accent)
+                    Text(due.count == 1 ? "1 Projekt wartet auf einen Rückblick" : "\(due.count) Projekte warten auf einen Rückblick")
+                        .font(.ui(13)).lineLimit(1)
+                    Spacer(minLength: Theme.s)
+                    Button("Starten") { store.sheet = .review(due.map(\.id)) }.buttonStyle(OutlineButtonStyle(height: 26))
+                }
+                .padding(.leading, Theme.m).padding(.trailing, 6).frame(height: 38)
+                .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.fill))
+                .padding(.bottom, Theme.xs)
+            }
             ForEach(store.data.projects) { p in
                 let tasks = store.data.tasks.filter { $0.projectID == p.id }
                 let done = tasks.filter(\.isDone).count
@@ -134,6 +185,11 @@ struct HomeView: View {
                     HStack(spacing: Theme.m) {
                         ProjectDot(color: Color(hex: p.colorHex))
                         Text(p.name).font(Typo.body).lineLimit(1)
+                        if due.count < store.data.projects.count, due.contains(where: { $0.id == p.id }) {
+                            let seen = p.reviewedAt.map { "zuletzt vor \(Cal.days(from: $0, to: Date())) Tagen" } ?? "bisher noch keiner"
+                            Image(systemName: "eye").font(.system(size: 11)).foregroundStyle(Theme.accent)
+                                .help("Rückblick fällig, \(seen)").accessibilityLabel("Rückblick fällig, \(seen)")
+                        }
                         Spacer()
                         ProgressLine(done: done, total: tasks.count, color: Color(hex: p.colorHex), height: 4).frame(width: 80)
                         Text("\(done)/\(tasks.count)").font(.ui(12)).monospacedDigit().foregroundStyle(Theme.mutedText)
@@ -166,11 +222,11 @@ struct HomeView: View {
         }
     }
 
-    private func todayCard(_ planner: Planner) -> some View {
+    private func todayCard(_ planner: Planner, shown: Set<UUID>) -> some View {
         card("Heute", symbol: "calendar") {
             let events = planner.events(on: Date())
-            let due = planner.data.tasks.filter { !$0.isDone && $0.interval.map { Cal.shared.isDateInToday($0.end) } == true }
-            if events.isEmpty && due.isEmpty { empty("Keine Termine und nichts fällig.") }
+            let due = planner.data.tasks.filter { !$0.isDone && !shown.contains($0.id) && $0.interval.map { Cal.shared.isDateInToday($0.end) } == true }
+            if events.isEmpty && due.isEmpty { empty("Keine Termine und \(planner.focus == nil ? "" : "sonst ")nichts fällig.") }
             if !events.isEmpty {
                 // Wakes up only when an appointment begins or ends.
                 TimelineView(.explicit([Date()] + DayAgenda.changes(events, on: Date()))) { _ in
@@ -219,6 +275,7 @@ struct HomeView: View {
                             Label("\(c)", systemImage: "sparkles").font(.ui(12)).foregroundStyle(Theme.accent)
                         }
                     }
+                    .frame(minHeight: 32)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

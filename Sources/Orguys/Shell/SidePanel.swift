@@ -168,7 +168,7 @@ struct ProjectsPanel: View {
                 expanded.insert(p.id)
             }
             .onTapGesture(count: 2) { startRename(p.id) }
-            .contextMenu { projectMenu(p) }
+            .contextMenu { ProjectMenu(project: p) { startRename(p.id) } }
             if isOpen {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(roots) { t in
@@ -227,30 +227,6 @@ struct ProjectsPanel: View {
             }
         }
         .scrollIndicators(.never)
-    }
-
-    @ViewBuilder
-    private func projectMenu(_ p: Project) -> some View {
-        Button("Öffnen") { store.openProject(p.id) }
-        Button("Umbenennen") { startRename(p.id) }
-        Menu("Farbe") {
-            ForEach(Project.palette.indices, id: \.self) { i in
-                Button(colorName(i)) { store.recolorProject(p.id, i) }
-            }
-        }
-        GoogleColorMenu(project: p)
-        Menu("Rückblick") {
-            Button("Jetzt durchsehen …") { store.sheet = .review([p.id]) }
-            Divider()
-            ReviewIntervalMenu(project: p)
-        }
-        Button("Als Vorlage sichern …") { store.sheet = .saveTemplate(p.id) }
-        Divider()
-        Button("Projekt löschen", role: .destructive) { store.deleteProject(p.id) }
-    }
-
-    private func colorName(_ i: Int) -> String {
-        ["Blau", "Grün", "Gelb", "Pink", "Violett", "Türkis", "Rot", "Grau"][i % 8]
     }
 
     private func toggle(_ id: UUID) {
@@ -527,6 +503,32 @@ struct RecipesPanel: View {
 
 extension Notification.Name {
     static let orgizeAddRecipe = Notification.Name("orgize.addRecipe")
+}
+
+/// Right-click on a project, the same in the sidebar and on its card in the overview.
+struct ProjectMenu: View {
+    @Environment(AppStore.self) private var store
+    let project: Project
+    let rename: () -> Void
+    private static let colors = ["Blau", "Grün", "Gelb", "Pink", "Violett", "Türkis", "Rot", "Grau"]
+    var body: some View {
+        Button("Öffnen") { store.openProject(project.id) }
+        Button("Umbenennen", action: rename)
+        Menu("Farbe") {
+            ForEach(Project.palette.indices, id: \.self) { i in
+                Button(Self.colors[i % Self.colors.count]) { store.recolorProject(project.id, i) }
+            }
+        }
+        GoogleColorMenu(project: project)
+        Menu("Rückblick") {
+            Button("Jetzt durchsehen …") { store.sheet = .review([project.id]) }
+            Divider()
+            ReviewIntervalMenu(project: project)
+        }
+        Button("Als Vorlage sichern …") { store.sheet = .saveTemplate(project.id) }
+        Divider()
+        Button("Projekt löschen", role: .destructive) { store.deleteProject(project.id) }
+    }
 }
 
 /// Context menu: which Google Calendar colour belongs to this project folder.

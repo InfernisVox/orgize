@@ -57,8 +57,11 @@ struct MenuBarView: View {
             } else {
                 Text("Keine offenen Aufgaben 🎉").foregroundStyle(.secondary).font(Typo.callout)
             }
-            if FocusTimer.shared.isActive {
-                HStack { Label(store.task(FocusTimer.shared.taskID)?.title ?? "Fokus", systemImage: "timer").font(.ui(13, .medium)).lineLimit(1); Spacer(); FocusTimerControls() }
+            ForEach(FocusTimer.shared.rounds) { r in
+                HStack { Label(store.task(r.id)?.title ?? "Fokus", systemImage: "timer").font(.ui(13, .medium)).lineLimit(1); Spacer(); FocusTimerControls(round: r) }
+            }
+            ForEach(CookTimers.shared.ordered) { t in
+                HStack { Label(t.title, systemImage: t.rang ? "bell.fill" : "frying.pan").font(.ui(13, .medium)).lineLimit(1); Spacer(); CookCountdown(timer: t).font(.ui(14, .semibold)); CookTimerStop(timer: t) }
             }
             weekSection(planner)
             todaySection(planner)
@@ -193,23 +196,27 @@ struct FocusCard: View {
     @Environment(AppStore.self) private var store
     let task: TaskItem
     let planner: Planner
+    /// Inside a card that already says "Fokus": no second title and no second background.
+    var inCard = false
     let open: () -> Void
 
     var body: some View {
         let kids = planner.kids(task.id)
         let progress = planner.progress(of: task.id)
         VStack(alignment: .leading, spacing: Theme.m) {
-            HStack(spacing: Theme.s) {
-                Image(systemName: task.isFocus ? "star.fill" : "scope").font(.ui(12, .semibold))
-                Text(task.isFocus ? "FOKUS" : "WICHTIGSTE AUFGABE").font(.ui(12, .semibold)).tracking(0.4)
-                Spacer()
-                if task.priority != .normal { PriorityBadge(priority: task.priority) }
+            if !inCard {
+                HStack(spacing: Theme.s) {
+                    Image(systemName: task.isFocus ? "star.fill" : "scope").font(.ui(12, .semibold))
+                    Text(task.isFocus ? "FOKUS" : "WICHTIGSTE AUFGABE").font(.ui(12, .semibold)).tracking(0.4)
+                    Spacer()
+                    if task.priority != .normal { PriorityBadge(priority: task.priority) }
+                }
+                .foregroundStyle(Theme.accent)
             }
-            .foregroundStyle(Theme.accent)
             HStack(alignment: .top, spacing: Theme.m) {
                 Button { store.toggleDone(task.id) } label: { CheckCircle(done: task.isDone, size: 24) }
                     .buttonStyle(.plain)
-                    .help("Erledigt")
+                    .help("Abhaken").accessibilityLabel(checkLabel(task))
                 Button(action: open) {
                     Text(task.title.isEmpty ? "Ohne Titel" : task.title)
                         .font(.ui(18, .semibold))
@@ -218,11 +225,12 @@ struct FocusCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+                if inCard && task.priority != .normal { PriorityBadge(priority: task.priority) }
             }
             HStack(spacing: Theme.s) {
                 if let i = task.interval {
                     Badge(text: Fmt.range(i), systemImage: "calendar")
-                    Text(Fmt.due(i.end)).font(Typo.caption).foregroundStyle(i.end < Cal.day(Date()) ? .red : .secondary)
+                    Text(Fmt.due(i.end)).font(Typo.caption).foregroundStyle(i.end < Cal.day(Date()) ? Theme.red : Theme.mutedText)
                 }
                 Spacer()
                 AvatarStack(task.people.compactMap(planner.person), size: 22)
@@ -237,8 +245,25 @@ struct FocusCard: View {
                 }
             }
         }
-        .padding(Theme.l)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.accent.opacity(0.1)))
+        .padding(inCard ? 0 : Theme.l)
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.accent.opacity(inCard ? 0 : 0.1)))
+    }
+}
+
+/// What the checkbox of a task does, for VoiceOver.
+@MainActor func checkLabel(_ t: TaskItem) -> String {
+    "\(t.title.isEmpty ? "Ohne Titel" : t.title) \(t.isDone ? "wieder öffnen" : "abhaken")"
+}
+
+/// Mark in front of a task: the colour is always its project's, the shape tells milestones and appointments apart.
+struct TaskMark: View {
+    @Environment(AppStore.self) private var store
+    let task: TaskItem
+    var size: CGFloat = 8
+    var body: some View {
+        let p = store.project(task.projectID)
+        KindGlyph(kind: task.kind, color: p.map { Color(hex: $0.colorHex) } ?? Theme.mutedText, size: size)
+            .help(p?.name ?? "Ohne Projekt").accessibilityHidden(true)
     }
 }
 
@@ -267,11 +292,11 @@ struct TaskLine: View {
                 CheckCircle(done: task.isDone, size: sub ? 18 : (style == .large ? 22 : 20))
             }
             .buttonStyle(.plain)
-            .help(task.isDone ? "Wieder öffnen" : "Abhaken")
-            if !sub { KindGlyph(kind: task.kind, color: task.accent(in: planner), size: 8) }
+            .help(task.isDone ? "Wieder öffnen" : "Abhaken").accessibilityLabel(checkLabel(task))
+            if !sub { TaskMark(task: task) }
             Button(action: open) {
                 Text(task.title.isEmpty ? "Ohne Titel" : task.title)
-                    .font(.system(size: sub ? 13 : (style == .large ? 15 : 14)))
+                    .font(.ui(sub ? 13 : (style == .large ? 15 : 14)))
                     .strikethrough(task.isDone, color: .secondary)
                     .foregroundStyle(task.isDone ? .secondary : .primary)
                     .lineLimit(1)
@@ -279,14 +304,16 @@ struct TaskLine: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if planner.isBlocked(task.id) { Image(systemName: "lock.fill").font(.ui(11)).foregroundStyle(.secondary) }
-            if task.priority == .urgent { Image(systemName: "flame.fill").font(.ui(11)).foregroundStyle(.red) }
+            if planner.isBlocked(task.id) { Image(systemName: "lock.fill").font(.ui(11)).foregroundStyle(.secondary).help("Wartet auf eine andere Aufgabe").accessibilityLabel("Wartet auf eine andere Aufgabe") }
+            if task.priority == .urgent { Image(systemName: "flame.fill").font(.ui(11)).foregroundStyle(Theme.red).help("Dringend").accessibilityLabel("Dringend") }
             if let i = task.interval {
                 if showsDelay {
                     Text(Fmt.delay(i.end)).font(Typo.caption).monospacedDigit().foregroundStyle(Theme.red).fixedSize()
                         .help("Fällig am \(Fmt.dayMonth.string(from: i.end))")
                 } else {
-                    Text(Fmt.dayMonth.string(from: i.end)).font(Typo.caption).monospacedDigit().foregroundStyle(.secondary)
+                    let late = !task.isDone && i.end < Cal.day(Date())
+                    Text(Fmt.dayMonth.string(from: i.end)).font(Typo.caption).monospacedDigit().foregroundStyle(late ? Theme.red : Theme.mutedText)
+                        .help(late ? "Überfällig" : "")
                 }
             }
         }

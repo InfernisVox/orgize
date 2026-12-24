@@ -61,28 +61,30 @@ struct IslandShelfRow: View {
 struct IslandTimers: View {
     @Environment(AppStore.self) private var store
     var body: some View {
-        let focus = FocusTimer.shared, cook = CookTimers.shared.items
-        if focus.isActive || !cook.isEmpty {
-            HStack(spacing: 12) {
-                if focus.isActive {
-                    Image(systemName: "timer").foregroundStyle(Theme.lime)
-                    Text(store.task(focus.taskID)?.title ?? "Fokus").font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
-                    FocusTimerControls().fixedSize()
-                }
-                ForEach(cook.prefix(focus.isActive ? 1 : 3)) { t in
-                    HStack(spacing: 5) {
-                        Image(systemName: t.rang ? "bell.fill" : "frying.pan").foregroundStyle(t.rang ? Theme.lime : Theme.beige.opacity(0.6))
-                        Text(t.title).lineLimit(1).frame(maxWidth: 110)
-                        if t.rang { Text("fertig") } else {
-                            TimelineView(.periodic(from: .now, by: 1)) { c in Text(clockText(max(0, t.end.timeIntervalSince(c.date)))).monospacedDigit() }
+        let focus = FocusTimer.shared.rounds, cook = CookTimers.shared.ordered
+        if !focus.isEmpty || !cook.isEmpty {
+            // More than fit: scroll sideways.
+            ScrollView(.horizontal) {
+                HStack(spacing: 14) {
+                    ForEach(focus) { r in
+                        HStack(spacing: 6) {
+                            Image(systemName: "timer").foregroundStyle(Theme.lime)
+                            Text(store.task(r.id)?.title ?? "Fokus").font(.system(size: 12.5, weight: .semibold)).lineLimit(1).frame(maxWidth: 160)
+                            FocusTimerControls(round: r).fixedSize()
                         }
-                        Button { CookTimers.shared.remove(t.id) } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
-                            .buttonStyle(.plain).accessibilityLabel("Timer entfernen")
                     }
-                    .font(.system(size: 12))
+                    ForEach(cook) { t in
+                        HStack(spacing: 5) {
+                            Image(systemName: t.rang ? "bell.fill" : "frying.pan").foregroundStyle(t.rang ? Theme.lime : Theme.beige.opacity(0.6))
+                            Text(t.title).lineLimit(1).frame(maxWidth: 130)
+                            CookCountdown(timer: t)
+                            CookTimerStop(timer: t)
+                        }
+                        .font(.system(size: 12))
+                    }
                 }
-                Spacer(minLength: 0)
             }
+            .scrollIndicators(.never)
             .padding(.horizontal, 8).frame(height: 36)
             .background(RoundedRectangle(cornerRadius: 12).fill(Theme.beige.opacity(0.06)))
         }

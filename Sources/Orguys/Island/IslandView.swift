@@ -462,7 +462,7 @@ struct IslandTaskRow: View {
             .help("Abhaken")
             Button(action: open) {
                 HStack(spacing: 8) {
-                    if !sub { KindGlyph(kind: task.kind, color: task.accent(in: planner), size: 8) }
+                    if !sub { TaskMark(task: task) }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(task.title.isEmpty ? "Ohne Titel" : task.title)
                             .font(.system(size: sub ? 12 : 12.5, weight: sub ? .regular : .medium)).lineLimit(1)

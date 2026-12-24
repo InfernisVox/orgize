@@ -11,9 +11,9 @@ struct TaskViewBar: View {
     var body: some View {
         @Bindable var store = store
         HStack(spacing: Theme.s) {
-            SegmentedTabs(items: [(TaskViewMode.board, "Board"), (.list, "Liste"), (.kanban, "Kanban")], selection: $store.taskView, fill: false)
+            SegmentedTabs(items: [(TaskViewMode.board, store.currentProjectID == nil ? "Übersicht" : "Board"), (.list, "Liste"), (.kanban, "Kanban")], selection: $store.taskView, fill: false)
                 .fixedSize()
-                .help("Aufgaben als Knoten, als Liste oder in Spalten zeigen")
+                .help(store.currentProjectID == nil ? "Alle Projekte als Karten, alle Aufgaben als Liste oder in Spalten" : "Aufgaben als Knoten, als Liste oder in Spalten zeigen")
             if store.taskView != .board || store.currentProjectID != nil {
                 SearchField(prompt: "Aufgaben filtern …", text: $store.taskFilter.text)
                     .frame(maxWidth: 260)
@@ -248,7 +248,7 @@ struct TaskRow: View {
         let selected = store.selection == task.id
         let overdue = !task.isDone && (task.interval.map { $0.end < Cal.day(Date()) } ?? false)
         HStack(spacing: Theme.m) {
-            Button { store.toggleDone(task.id) } label: { CheckCircle(done: task.isDone, size: 18) }
+            Button { store.toggleDone(task.id) } label: { CheckCircle(done: task.isDone, size: 18) }.accessibilityLabel(checkLabel(task))
                 .buttonStyle(.plain)
                 .help(task.isDone ? "Wieder öffnen" : "Erledigt")
             KindGlyph(kind: task.kind, color: task.accent(in: planner), size: 9)

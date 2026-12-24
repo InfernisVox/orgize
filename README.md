@@ -58,7 +58,7 @@ Jedes Rezept hat eine Kategorie (Hauptgericht, Vorspeise, Suppe, Beilage, Desser
 
 **Rezept aus Foto:** Beim Hinzufügen eines Rezepts *Foto* wählen und Kochbuchseiten (Fotos, Scans, PDF) hineinziehen. Die Texterkennung von macOS liest sie auf dem Mac, danach steht der Text zum Prüfen neben dem Bild. Das Foto selbst wird nicht gespeichert.
 
-**Beim Kochen:** Timer aus den Schritten, Bildschirm bleibt an, dazu Sterne, eigene Notiz und „zuletzt gekocht“.
+**Beim Kochen:** Timer aus den Schritten und eigene dazu, so viele gleichzeitig wie nötig; beim gemeinsamen Kochen laufen sie auf allen Geräten gleich. Mengen in Schritten und Hinweisen ändern sich mit den Portionen, und zwischen den Teilen eines Rezepts (Päckchen, Glasur, Salat) stehen Trenner. Bildschirm bleibt an, dazu Sterne, eigene Notiz und „zuletzt gekocht“.
 
 **Planen:** Wiederkehrende Aufgaben („jeden Montag“), Checklisten, Dateien an Aufgaben, „Irgendwann“, gespeicherte Filter, Überfälliges gesammelt verschieben, Kanban als dritte Ansicht und ein 25-Minuten-Fokus-Timer. Im Kalender gibt es Tag, Woche und Monat; in der Tagesansicht ziehst du Aufgaben auf eine Uhrzeit. Termine lassen sich anlegen, ändern und verschieben, Videotermine haben „Beitreten“. Im Zeitplan markiert „Kritischer Pfad“ die Kette, die das Ende bestimmt, und „Plan festhalten“ zeigt spätere Abweichungen als Linie unter den Balken.
 

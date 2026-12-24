@@ -4,7 +4,7 @@ import Foundation
 // "Gemeinsam kochen": end-to-end encrypted cooking sessions shared by link.
 // Wire format matches orgize-share/public/crypto.js:
 //   blob = base64url( 12-byte nonce | AES-256-GCM ciphertext | 16-byte tag )  (= CryptoKit's `combined`)
-//   plaintext = JSON event {t: "recipe" | "step" | "servings" | "hello" | "end", …, by}
+//   plaintext = JSON event {t: "recipe" | "step" | "servings" | "timer" | "hello" | "end", …, by}
 // The key travels only in the link's #fragment, so the relay server never sees it.
 
 public struct ShareSettings: Codable, Hashable, Sendable {
@@ -97,6 +97,8 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
     /// The ingredient list with each ingredient once (indices into `ingredients`) and what it is for
     /// ("Päckchen, Glasur"), like orguys shows it. nil from older orguys versions: one line per ingredient.
     public var overview: [SharedTotal]?
+    /// The parts of the method ("Päckchen", "Glasur", "Salat"), shown as dividers between the steps.
+    public var sections: [StepSection]?
 
     /// Only what cooking together needs: no photo, no source link, no notes, no IDs.
     /// `bullets`: steps as short lines like orguys shows them (off = whole text, „Schritte als ganzer Text“).
@@ -120,7 +122,12 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
                        timer: RecipeStructure.timerMinutes(s.text))
         }
         overview = IngredientTotals.of(self).map { SharedTotal(ings: $0.indices, note: $0.note, condiment: $0.condiment ? true : nil) }
+        let parts = RecipeStructure.sections(r)
+        sections = parts.isEmpty ? nil : parts
     }
+
+    /// Heading of the part step `i` belongs to.
+    public func section(at i: Int) -> StepSection? { sections?.last { $0.start <= i } }
 
     /// Every text a translation has to cover (title, ingredients, steps and their short lines), each once.
     public var translatableTexts: [String] {
@@ -132,6 +139,7 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
         add(title)
         for i in ingredients { add(i.name); add(i.note); add(i.text) }
         overview?.forEach { add($0.note) }
+        sections?.forEach { add($0.title) }
         steps.forEach(add)
         stepDetails?.forEach { $0.lines.forEach(add) }
         return out
@@ -150,7 +158,8 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
             },
             steps: steps.map(t),
             lines: stepDetails?.map { $0.lines.map(t) },
-            overview: overview?.map { $0.note.map(t) })
+            overview: overview?.map { $0.note.map(t) },
+            sections: sections?.map { t($0.title) })
         return r
     }
 
@@ -199,6 +208,8 @@ public struct SharedTranslation: Codable, Hashable, Sendable {
     public var lines: [[String]]?
     /// What each line of `SharedRecipe.overview` is for, same order.
     public var overview: [String?]? = nil
+    /// Titles of `SharedRecipe.sections`, same order.
+    public var sections: [String]? = nil
 }
 
 /// One line of the shared ingredient list: the ingredients it adds up and what they are for.
@@ -210,10 +221,32 @@ public struct SharedTotal: Codable, Hashable, Sendable {
     public init(ings: [Int], note: String?, condiment: Bool? = nil) { self.ings = ings; self.note = note; self.condiment = condiment }
 }
 
+/// A kitchen timer everybody in the session sees. It is sent once with the moment it ends, so all devices count
+/// down to the same second; stopping or confirming it anywhere removes it everywhere.
+public struct SharedTimer: Equatable, Sendable {
+    /// Chosen by whoever starts it; a stopped one never comes back under the same id.
+    public var id: String
+    /// Index of the recipe step it belongs to; nil = a free timer.
+    public var step: Int?
+    public var title: String
+    public var minutes: Double
+    /// nil = stopped.
+    public var end: Date?
+    public init(id: String, step: Int? = nil, title: String = "", minutes: Double = 0, end: Date?) {
+        self.id = id; self.step = step; self.title = title; self.minutes = minutes; self.end = end
+    }
+
+    public static let maxCount = 20
+    public static func isID(_ s: String) -> Bool {
+        (4...40).contains(s.count) && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+}
+
 public enum CookEvent: Equatable, Sendable {
     case recipe(SharedRecipe, done: [Bool], by: String)
     case step(index: Int, done: Bool, by: String)
     case servings(Int, by: String)
+    case timer(SharedTimer, by: String)
     /// Someone joined, or (with `was`) changed their name from `was` to `by`.
     /// `ref` names their browser's sign-in (hash of its token), so orguys can remove them.
     case hello(by: String, was: String? = nil, ref: String? = nil)
@@ -224,14 +257,14 @@ public enum CookEvent: Equatable, Sendable {
 
     public var by: String {
         switch self {
-        case .recipe(_, _, let by), .step(_, _, let by), .servings(_, let by), .hello(let by, _, _), .leave(_, let by): by
+        case .recipe(_, _, let by), .step(_, _, let by), .servings(_, let by), .timer(_, let by), .hello(let by, _, _), .leave(_, let by): by
         case .end, .unknown: ""
         }
     }
 }
 
 extension CookEvent: Codable {
-    enum CodingKeys: String, CodingKey { case t, recipe, done, i, n, by, was, ref, who }
+    enum CodingKeys: String, CodingKey { case t, recipe, done, i, n, by, was, ref, who, k, title, end, min, off }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -245,6 +278,17 @@ extension CookEvent: Codable {
             self = .step(index: try c.decode(Int.self, forKey: .i), done: (try? c.decode(Bool.self, forKey: .done)) ?? false, by: by)
         case "servings":
             self = .servings(try c.decode(Int.self, forKey: .n), by: by)
+        case "timer":
+            let k = (try? c.decode(String.self, forKey: .k)) ?? ""
+            let off = (try? c.decodeIfPresent(Bool.self, forKey: .off)) ?? false
+            let end = (try? c.decodeIfPresent(Double.self, forKey: .end)) ?? nil
+            // A day at most in either direction, so a broken clock or a forged event cannot leave one running forever.
+            let date = end.flatMap { $0.isFinite ? Date(timeIntervalSince1970: $0 / 1000) : nil }
+            guard SharedTimer.isID(k), off || date.map({ abs($0.timeIntervalSinceNow) <= 25 * 3600 }) == true else { self = .unknown; return }
+            let title = String(((try? c.decodeIfPresent(String.self, forKey: .title)) ?? "").prefix(60)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let min = (try? c.decodeIfPresent(Double.self, forKey: .min)) ?? 0
+            self = .timer(SharedTimer(id: k, step: (try? c.decodeIfPresent(Int.self, forKey: .i)) ?? nil, title: title,
+                                      minutes: Swift.max(0, Swift.min(24 * 60, min)), end: off ? nil : date), by: by)
         case "hello":
             let was = String(((try? c.decodeIfPresent(String.self, forKey: .was)) ?? "").prefix(40))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -269,6 +313,12 @@ extension CookEvent: Codable {
             try c.encode("step", forKey: .t); try c.encode(i, forKey: .i); try c.encode(done, forKey: .done); try c.encode(by, forKey: .by)
         case .servings(let n, let by):
             try c.encode("servings", forKey: .t); try c.encode(n, forKey: .n); try c.encode(by, forKey: .by)
+        case .timer(let t, let by):
+            try c.encode("timer", forKey: .t); try c.encode(t.id, forKey: .k); try c.encode(by, forKey: .by)
+            guard let end = t.end else { try c.encode(true, forKey: .off); break }
+            try c.encodeIfPresent(t.step, forKey: .i)
+            if !t.title.isEmpty { try c.encode(t.title, forKey: .title) }
+            try c.encode((end.timeIntervalSince1970 * 1000).rounded(), forKey: .end); try c.encode(t.minutes, forKey: .min)
         case .hello(let by, let was, let ref):
             try c.encode("hello", forKey: .t); try c.encode(by, forKey: .by); try c.encodeIfPresent(was, forKey: .was)
             try c.encodeIfPresent(ref, forKey: .ref)

@@ -37,7 +37,16 @@ struct OverviewView: View {
                     }
                 }
                 .font(Typo.callout).lineLimit(1).frame(height: 28)
-                MaybeScroll(scrolls: clusterPreset == nil) {
+                if store.data.projects.isEmpty {
+                    EmptyState(symbol: "square.stack.3d.up", title: "Noch keine Projekte",
+                               text: "Ein Projekt sammelt Aufgaben, die zusammengehören, mit Fristen, Board und Zeitplan.") {
+                        HStack(spacing: Theme.s) {
+                            Button("Projekt anlegen") { store.openProject(store.addProject()) }.buttonStyle(PrimaryButtonStyle(height: 32))
+                            Button("Aus Vorlage …") { store.sheet = .templates }.buttonStyle(OutlineButtonStyle(height: 32))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else { MaybeScroll(scrolls: clusterPreset == nil) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: Theme.m, alignment: .topLeading)],
                               alignment: .leading, spacing: Theme.m) {
                         ForEach(Array(DayPlan.attentionFirst(store.data.projects, overdue: overdue).enumerated()), id: \.element.id) { i, p in
@@ -60,7 +69,7 @@ struct OverviewView: View {
                     }
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                } }
             }
             .padding(.horizontal, Theme.xl)
             .padding(.top, Theme.m)
@@ -89,7 +98,7 @@ struct OverviewView: View {
                     Image(systemName: "sidebar.right").font(.system(size: 13, weight: .medium))
                 }
                 .buttonStyle(GhostButtonStyle(padding: 6)).foregroundStyle(Theme.mutedText)
-                .help("Seitenleiste schließen")
+                .help("Seitenleiste schließen").accessibilityLabel("3D-Cluster schließen")
             }
             SegmentedTabs(items: [(false, "Alle"), (true, "Heute")], selection: $todayOnly)
             Group {
@@ -113,12 +122,13 @@ struct OverviewView: View {
                         Spacer()
                         Text("\(open)").font(.ui(12)).monospacedDigit().foregroundStyle(Theme.mutedText)
                     }
+                    .accessibilityElement(children: .ignore).accessibilityLabel("\(p.name), \(open) offen")
                 }
                 HStack(spacing: 6) {
                     Circle().strokeBorder(Theme.green, lineWidth: 1.5).frame(width: 10, height: 10)
                     Text("läuft heute · \(planner.runningToday.count)").font(.ui(12)).foregroundStyle(Theme.mutedText)
                     Spacer()
-                    Text("Ziehen dreht · ⌥ verschiebt").font(.ui(11)).foregroundStyle(Theme.mutedText.opacity(0.8))
+                    Text("Ziehen dreht · ⌥ verschiebt").font(.ui(11)).foregroundStyle(Theme.mutedText)
                 }
                 .padding(.top, 2)
             }
@@ -138,6 +148,8 @@ struct ProjectCard: View {
     let project: Project
     let running: Int
     let overdue: Int
+    @ViewState private var renaming = false
+    @ViewState private var draft = ""
 
     var body: some View {
         let tasks = store.data.tasks.filter { $0.projectID == project.id }
@@ -151,11 +163,13 @@ struct ProjectCard: View {
                     Text(project.name).font(.ui(14, .semibold)).lineLimit(1).help(project.name)
                     Spacer(minLength: 0)
                     if running > 0 {
+                        // Same sign and word as the tile "Läuft heute" on the home page.
                         HStack(spacing: 4) {
-                            Circle().fill(Theme.green).frame(width: 6, height: 6)
-                            Text("\(running)").font(.ui(12, .medium)).monospacedDigit()
+                            Image(systemName: "play.circle").font(.system(size: 11, weight: .medium))
+                            Text("\(running) heute").font(.ui(12)).monospacedDigit()
                         }
-                        .help("\(running) laufen heute")
+                        .foregroundStyle(Theme.mutedText).fixedSize()
+                        .help(running == 1 ? "1 Aufgabe läuft heute" : "\(running) Aufgaben laufen heute")
                     }
                 }
                 Text("\(tasks.count - done) offen · \(done) erledigt").font(.ui(12)).foregroundStyle(Theme.mutedText)
@@ -179,9 +193,15 @@ struct ProjectCard: View {
         .buttonStyle(.plain)
         .hoverLift()
         .contextMenu {
-            Button("Öffnen") { store.openProject(project.id) }
-            Divider()
-            Button("Projekt löschen", role: .destructive) { store.deleteProject(project.id) }
+            ProjectMenu(project: project) { draft = project.name; renaming = true }
+        }
+        .alert("Projekt umbenennen", isPresented: $renaming) {
+            TextField("Name", text: $draft)
+            Button("Umbenennen") {
+                let n = draft.trimmingCharacters(in: .whitespaces)
+                if !n.isEmpty { store.renameProject(project.id, n) }
+            }
+            Button("Abbrechen", role: .cancel) {}
         }
         .accessibilityLabel([project.name, "\(tasks.count - done) offen", "\(done) erledigt", overdue > 0 ? "\(overdue) überfällig" : nil,
                              running > 0 ? "\(running) laufen heute" : nil, deadline(next)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
@@ -215,6 +235,9 @@ struct ClusterView: View {
     @ViewState private var size: CGSize = .zero
     @ViewState private var computing = false
     @ViewState private var spinAnchor = Date()
+    /// Zoomed or moved by hand: from then on the view no longer fits itself to a new size.
+    @ViewState private var adjusted = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("cluster.spin") private var spin = true
     private let staticRender: Bool
 
@@ -231,7 +254,7 @@ struct ClusterView: View {
         if let preset, let presetSize {
             _positions = State(initialValue: preset)
             _size = State(initialValue: presetSize)
-            _zoom = State(initialValue: Self.fittingZoom(preset, in: presetSize))
+            _zoom = State(initialValue: Self.fittingZoom(preset, groups: [], in: presetSize))
         }
     }
 
@@ -257,14 +280,41 @@ struct ClusterView: View {
         max(120, positions.values.map { sqrt($0.x * $0.x + $0.y * $0.y + $0.z * $0.z) }.max() ?? 120)
     }
 
-    static func fittingZoom(_ positions: [UUID: Point3], in size: CGSize) -> CGFloat {
-        let r = radius(positions) + 60
-        return max(0.25, min(1.6, min(size.width, size.height) / CGFloat(r * 2.1)))
+    /// The zoom at which every task, every project sphere and its name stays inside the view during a whole turn.
+    private static func fittingZoom(_ positions: [UUID: Point3], groups: [Halo], in size: CGSize, pitch: Double = 0.42) -> CGFloat {
+        let balls = groups.map { ($0.centre, $0.radius) } + positions.values.map { ($0, 12) }
+        var w: CGFloat = 1, h: CGFloat = 1
+        let distance = radius(positions) * 3.2
+        for k in 0..<36 {
+            let cam = Camera(yaw: Double(k) / 36 * 2 * .pi, pitch: pitch, zoom: 1, pan: .zero, size: .zero, distance: distance)
+            for (c, r) in balls {
+                let (p, f, _) = cam.project(c)
+                w = max(w, abs(p.x) + CGFloat(r) * f)
+                h = max(h, abs(p.y) + CGFloat(r) * f)
+            }
+        }
+        // Names stand above the spheres, the buttons below: a margin for them.
+        return max(minZoom, min(1.6, min((size.width / 2 - 10) / w, (size.height / 2 - 28) / h)))
+    }
+    private static let minZoom: CGFloat = 0.12
+
+    /// Soft sphere around the tasks of one project.
+    private struct Halo { let project: Project; let centre: Point3; let radius: Double }
+
+    private func halos() -> [Halo] {
+        let members = Dictionary(grouping: store.data.tasks, by: \.projectID)
+        return store.data.projects.compactMap { p in
+            let pts = (members[p.id] ?? []).compactMap { positions[$0.id] }
+            guard !pts.isEmpty else { return nil }
+            let n = Double(pts.count)
+            let c = Point3(x: pts.map(\.x).reduce(0, +) / n, y: pts.map(\.y).reduce(0, +) / n, z: pts.map(\.z).reduce(0, +) / n)
+            return Halo(project: p, centre: c, radius: (pts.map { sqrt(pow($0.x - c.x, 2) + pow($0.y - c.y, 2) + pow($0.z - c.z, 2)) }.max() ?? 0) + 30)
+        }
     }
 
     @ViewState private var resting = false
 
-    private var spinning: Bool { spin && !staticRender && hover == nil && dragStart == nil && resting == false }
+    private var spinning: Bool { spin && !reduceMotion && !staticRender && hover == nil && dragStart == nil && resting == false }
 
     private func currentYaw(_ now: Date) -> Double {
         spinning ? yaw + now.timeIntervalSince(spinAnchor) * Self.spinSpeed : yaw
@@ -295,12 +345,26 @@ struct ClusterView: View {
         let projectIndex = Dictionary(uniqueKeysWithValues: store.data.projects.enumerated().map { ($1.id, $0) })
         let colors = Dictionary(uniqueKeysWithValues: store.data.projects.map { ($0.id, Color(hex: $0.colorHex)) })
         let neighbours = hover.map { neighbourSet(of: $0) } ?? []
+        let spheres = halos()
 
         // The spin is slow (half a point per frame at most): 20 pictures a second look the same as 30.
         TimelineView(.animation(minimumInterval: 1 / 20, paused: !spinning)) { tl in
             let cam = camera(tl.date)
             Canvas { ctx, sz in
-                draw(ctx, sz, cam: cam, planner: planner, running: running, colors: colors, neighbours: neighbours)
+                draw(ctx, sz, cam: cam, planner: planner, running: running, colors: colors, neighbours: neighbours, halos: spheres)
+            }
+        }
+        // The picture as a list for VoiceOver: projects with their open tasks, each opens its board.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("3D-Cluster, \(store.data.projects.count) Projekte, \(store.data.tasks.count) Aufgaben")
+        .accessibilityChildren {
+            ForEach(store.data.projects) { p in
+                Text(p.name).accessibilityAddTraits(.isHeader)
+                ForEach(store.data.tasks.filter { $0.projectID == p.id && !$0.isDone && (!todayOnly || running.contains($0.id)) }) { t in
+                    Button(t.title.isEmpty ? "Ohne Titel" : t.title) { open(t.id) }
+                        .accessibilityValue([running.contains(t.id) ? "läuft heute" : nil, planner.conflicts(of: t.id).isEmpty ? nil : "Terminkonflikt"]
+                            .compactMap { $0 }.joined(separator: ", "))
+                }
             }
         }
         .background(
@@ -338,9 +402,8 @@ struct ClusterView: View {
         }
         .contentShape(Rectangle())
         .onGeometryChange(for: CGSize.self) { $0.size } action: { s in
-            let first = size == .zero
             size = s
-            if first { fit(animated: false) }
+            if !adjusted { fit(animated: false) }
         }
         .gesture(
             DragGesture(minimumDistance: 2)
@@ -348,6 +411,7 @@ struct ClusterView: View {
                     if dragStart == nil { freeze(); dragStart = (yaw, pitch, pan) }
                     guard let s = dragStart else { return }
                     if NSEvent.modifierFlags.contains(.option) {
+                        adjusted = true
                         pan = CGSize(width: s.pan.width + v.translation.width, height: s.pan.height + v.translation.height)
                     } else {
                         yaw = s.yaw + Double(v.translation.width) * 0.008
@@ -360,7 +424,8 @@ struct ClusterView: View {
             MagnifyGesture()
                 .onChanged { v in
                     if zoomStart == nil { zoomStart = zoom }
-                    zoom = max(0.25, min(3, zoomStart! * v.magnification))
+                    adjusted = true
+                    zoom = max(Self.minZoom, min(3, zoomStart! * v.magnification))
                 }
                 .onEnded { _ in zoomStart = nil }
         )
@@ -388,7 +453,7 @@ struct ClusterView: View {
     // MARK: Drawing
 
     private func draw(_ ctx: GraphicsContext, _ sz: CGSize, cam: Camera, planner: Planner, running: Set<UUID>,
-                      colors: [UUID: Color], neighbours: Set<UUID>) {
+                      colors: [UUID: Color], neighbours: Set<UUID>, halos: [Halo]) {
         let tasks = store.data.tasks
         guard !positions.isEmpty else { return }
         func dimmed(_ id: UUID) -> Bool {
@@ -421,15 +486,10 @@ struct ClusterView: View {
             ctx.stroke(path, with: .color(Theme.border.opacity(0.8)), lineWidth: 1)
         }
 
-        // Project halos: soft spheres with the project name on top, plus a shadow on the floor.
-        let members = Dictionary(grouping: tasks, by: \.projectID)
-        for p in store.data.projects {
-            let pts = (members[p.id] ?? []).compactMap { positions[$0.id] }
-            guard !pts.isEmpty else { continue }
-            let c = Point3(x: pts.map(\.x).reduce(0, +) / Double(pts.count),
-                           y: pts.map(\.y).reduce(0, +) / Double(pts.count),
-                           z: pts.map(\.z).reduce(0, +) / Double(pts.count))
-            let r = (pts.map { sqrt(pow($0.x - c.x, 2) + pow($0.y - c.y, 2) + pow($0.z - c.z, 2)) }.max() ?? 0) + 30
+        // Project halos: soft spheres and a shadow on the floor. Their names come last, on top of everything.
+        var names: [(name: String, color: Color, at: CGPoint)] = []
+        for h in halos {
+            let p = h.project, c = h.centre, r = h.radius
             let (sc, f, z) = cam.project(c)
             let rr = CGFloat(r) * f * cam.zoom
             let color = colors[p.id] ?? .gray
@@ -443,8 +503,7 @@ struct ClusterView: View {
                                                    center: CGPoint(x: sc.x - rr * 0.3, y: sc.y - rr * 0.35),
                                                    startRadius: 0, endRadius: rr * 1.3))
             ctx.stroke(circle, with: .color(color.opacity(0.3 * fog(z))), style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
-            ctx.draw(Text(p.name).font(.ui(13, .semibold)).foregroundStyle(color),
-                     at: CGPoint(x: sc.x, y: sc.y - rr - 10))
+            names.append((p.name, color, CGPoint(x: sc.x, y: sc.y - rr - 10)))
         }
 
         // Edges, far ones first.
@@ -507,10 +566,26 @@ struct ClusterView: View {
             let near = pr.z < 0
             let showLabel = (t.parentID == nil && cam.zoom > 0.5 && (near || cam.zoom > 0.9)) || cam.zoom * pr.f > 1.4 || neighbours.contains(t.id)
             if showLabel && !t.title.isEmpty {
+                // Names stay readable at the back too; only the sphere fades with the distance.
+                if !dimmed(t.id) { layer.opacity = max(layer.opacity, 0.85) }
                 layer.draw(Text(t.title).font(.ui(t.parentID == nil ? 12 : 11, t.parentID == nil ? .medium : .regular))
-                    .foregroundStyle(t.parentID == nil ? Theme.foreground.opacity(0.85) : Theme.mutedText),
+                    .foregroundStyle(t.parentID == nil ? Theme.foreground : Theme.mutedText),
                            at: CGPoint(x: p.x, y: p.y + r + 9))
             }
+        }
+
+        // Project names on small plates, from top to bottom; one that would cover another moves below it.
+        var placed: [CGRect] = []
+        for n in names.sorted(by: { $0.at.y < $1.at.y }) {
+            let text = ctx.resolve(Text(n.name).font(.ui(12, .semibold)).foregroundStyle(Theme.foreground))
+            let t = text.measure(in: CGSize(width: min(180, sz.width - 40), height: 16))
+            let w = t.width + 26, h = t.height + 6
+            var rect = CGRect(x: max(4, min(sz.width - w - 4, n.at.x - w / 2)), y: max(4, min(sz.height - h - 4, n.at.y - h / 2)), width: w, height: h)
+            for other in placed.sorted(by: { $0.minY < $1.minY }) where other.insetBy(dx: -3, dy: -2).intersects(rect) { rect.origin.y = other.maxY + 3 }
+            placed.append(rect)
+            ctx.fill(Path(roundedRect: rect, cornerRadius: 6), with: .color(Theme.cardColor.opacity(0.88)))
+            ctx.fill(Path(ellipseIn: CGRect(x: rect.minX + 7, y: rect.midY - 3.5, width: 7, height: 7)), with: .color(n.color))
+            ctx.draw(text, in: CGRect(x: rect.minX + 19, y: rect.minY + 3, width: t.width, height: t.height))
         }
     }
 
@@ -560,12 +635,13 @@ struct ClusterView: View {
         let firstLayout = positions.isEmpty
         positions = result
         computing = false
-        if firstLayout { fit(animated: false) }
+        if firstLayout || !adjusted { fit(animated: false) }
     }
 
     private func fit(animated: Bool) {
         guard !positions.isEmpty, size.width > 0 else { return }
-        let z = Self.fittingZoom(positions, in: size)
+        let z = Self.fittingZoom(positions, groups: halos(), in: size)
+        adjusted = false
         let apply = { zoom = z; pan = .zero }
         if animated { withAnimation(.spring(duration: 0.45)) { apply() } } else { apply() }
     }
@@ -573,20 +649,21 @@ struct ClusterView: View {
     private var controls: some View {
         HStack(spacing: 2) {
             Button { withAnimation(Theme.snappy) { freeze(); spin.toggle() } } label: {
-                Image(systemName: spin ? "pause.fill" : "rotate.3d")
+                Image(systemName: spin && !reduceMotion ? "pause.fill" : "rotate.3d")
                     .contentTransition(.symbolEffect(.replace))
             }
-            .help(spin ? "Drehung anhalten" : "Langsam drehen")
+            .help(reduceMotion ? "Aus, solange „Bewegung reduzieren“ in macOS an ist" : spin ? "Drehung anhalten" : "Langsam drehen")
+            .accessibilityLabel(spin ? "Drehung anhalten" : "Langsam drehen").disabled(reduceMotion)
             Rectangle().fill(Theme.border).frame(width: 1, height: 14)
-            Button { zoom = max(0.25, zoom / 1.25) } label: { Image(systemName: "minus") }
+            Button { adjusted = true; zoom = max(Self.minZoom, zoom / 1.25) } label: { Image(systemName: "minus") }.accessibilityLabel("Verkleinern")
             Text("\(Int(zoom * 100)) %").monospacedDigit().frame(width: 48)
-            Button { zoom = min(3, zoom * 1.25) } label: { Image(systemName: "plus") }
+            Button { adjusted = true; zoom = min(3, zoom * 1.25) } label: { Image(systemName: "plus") }.accessibilityLabel("Vergrößern")
             Rectangle().fill(Theme.border).frame(width: 1, height: 14)
             Button {
                 freeze()
                 withAnimation(.spring(duration: 0.5)) { yaw = -0.6; pitch = 0.42 }
                 fit(animated: true)
-            } label: { Image(systemName: "scope") }.help("Ansicht zurücksetzen")
+            } label: { Image(systemName: "scope") }.help("Ansicht zurücksetzen").accessibilityLabel("Ansicht zurücksetzen")
         }
         .buttonStyle(GhostButtonStyle(padding: 8))
         .font(.ui(13, .medium))
@@ -597,14 +674,15 @@ struct ClusterView: View {
     private var compactControls: some View {
         HStack(spacing: 0) {
             Button { withAnimation(Theme.snappy) { freeze(); spin.toggle() } } label: {
-                Image(systemName: spin ? "pause.fill" : "rotate.3d").contentTransition(.symbolEffect(.replace))
+                Image(systemName: spin && !reduceMotion ? "pause.fill" : "rotate.3d").contentTransition(.symbolEffect(.replace))
             }
-            .help(spin ? "Drehung anhalten" : "Langsam drehen")
+            .help(reduceMotion ? "Aus, solange „Bewegung reduzieren“ in macOS an ist" : spin ? "Drehung anhalten" : "Langsam drehen")
+            .accessibilityLabel(spin ? "Drehung anhalten" : "Langsam drehen").disabled(reduceMotion)
             Button {
                 freeze()
                 withAnimation(.spring(duration: 0.5)) { yaw = -0.6; pitch = 0.42 }
                 fit(animated: true)
-            } label: { Image(systemName: "scope") }.help("Ansicht zurücksetzen")
+            } label: { Image(systemName: "scope") }.help("Ansicht zurücksetzen").accessibilityLabel("Ansicht zurücksetzen")
         }
         .buttonStyle(GhostButtonStyle(padding: 5))
         .font(.ui(11, .medium))

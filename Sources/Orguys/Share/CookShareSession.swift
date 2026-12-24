@@ -183,7 +183,11 @@ final class CookShareSession {
     /// Removed in this session: events still under that name don't bring them back into the list.
     private var removed: Set<String> = []
 
-    init(store: AppStore) { self.store = store }
+    init(store: AppStore) {
+        self.store = store
+        // Timers started, stopped or confirmed here go to everyone who cooks along.
+        CookTimers.shared.onChange = { [weak self] t, running in self?.sendTimer(t, running: running) }
+    }
 
     var isRunning: Bool { status == .starting || status == .live || status == .reconnecting }
     func isSharing(_ recipeID: UUID) -> Bool { isRunning && self.recipeID == recipeID }
@@ -215,6 +219,7 @@ final class CookShareSession {
             startedAt = Date()
             status = .live
             if servings != recipe.servings { send(.servings(servings, by: myName)) }
+            for t in CookTimers.shared.items where !t.rang { sendTimer(t, running: true) }
             copyLink()
             listen()
         } catch {
@@ -283,6 +288,11 @@ final class CookShareSession {
     func sendStep(index: Int, done: Bool) {
         doneBy[index] = done ? myName : nil
         send(.step(index: index, done: done, by: myName))
+    }
+    private func sendTimer(_ t: CookTimers.Item, running: Bool) {
+        guard let id = t.recipeID, isSharing(id) else { return }
+        let step = t.stepID.flatMap { s in store.recipe(id)?.steps.firstIndex { $0.id == s } }
+        send(.timer(SharedTimer(id: t.key, step: step, title: step == nil ? t.title : "", minutes: t.minutes, end: running ? t.end : nil), by: myName))
     }
     func sendServings(_ n: Int) {
         guard n != remoteServings else { return } // don't echo a friend's change back
@@ -416,6 +426,8 @@ final class CookShareSession {
         case .servings(let n, _) where (1...99).contains(n):
             remoteServings = n
             servingsVersion += 1
+        case .timer(let t, let by):
+            CookTimers.shared.receive(t, recipe: store.recipe(recipeID), by: by)
         // `.end` from the log is ignored on purpose: every participant has the key and could forge it.
         // Only deleting the session on the server (orguys's „Beenden“) ends it.
         default:

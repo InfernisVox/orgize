@@ -172,7 +172,7 @@ private struct ReviewRow: View {
     var body: some View {
         let late = !task.isDone && (task.interval.map { $0.end < Cal.day(Date()) } ?? false)
         HStack(spacing: 10) {
-            Button { store.toggleDone(task.id) } label: { CheckCircle(done: task.isDone, size: 18) }.buttonStyle(.plain)
+            Button { store.toggleDone(task.id) } label: { CheckCircle(done: task.isDone, size: 18) }.buttonStyle(.plain).accessibilityLabel(checkLabel(task))
                 .accessibilityLabel(task.isDone ? "Wieder öffnen" : "Erledigt")
             VStack(alignment: .leading, spacing: 1) {
                 Text(task.title.isEmpty ? "Ohne Titel" : task.title).font(.ui(14)).strikethrough(task.isDone)
@@ -199,29 +199,6 @@ private struct ReviewRow: View {
             Divider()
             Button("Auf dem Board zeigen", action: reveal)
             Button("Löschen", role: .destructive) { store.delete(task.id) }
-        }
-    }
-}
-
-/// On the home page while a review is due.
-struct ReviewCard: View {
-    @Environment(AppStore.self) private var store
-    let due: [Project]
-    var body: some View {
-        card("Rückblick", symbol: "eye", tint: Theme.accent, action: ("Starten", { store.sheet = .review(due.map(\.id)) })) {
-            Text(due.count == 1 ? "Ein Projekt wartet auf einen Blick." : "\(due.count) Projekte warten auf einen Blick.").font(Typo.callout).foregroundStyle(.secondary)
-            ForEach(due.prefix(4)) { p in
-                Button { store.sheet = .review([p.id]) } label: {
-                    HStack(spacing: Theme.m) {
-                        ProjectDot(color: Color(hex: p.colorHex))
-                        Text(p.name).font(Typo.body).lineLimit(1)
-                        Spacer()
-                        Text(p.reviewedAt.map { "vor \(Cal.days(from: $0, to: Date())) Tagen" } ?? "noch nie").font(.ui(12)).foregroundStyle(Theme.mutedText)
-                    }
-                    .frame(height: 30).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
         }
     }
 }

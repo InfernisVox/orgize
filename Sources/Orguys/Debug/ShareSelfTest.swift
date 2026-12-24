@@ -1,5 +1,5 @@
 #if DEBUG
-import Foundation
+import AppKit
 import OrguysCore
 
 /// `orguys --share-selftest http://127.0.0.1:8787` (debug builds only): runs a real „Gemeinsam kochen“
@@ -60,7 +60,15 @@ enum ShareSelfTest {
             let check = await ShareHTTP.check(server: store.data.share.server!)
             print("CHECK \(check.ok) \(check.message)")
             if ProcessInfo.processInfo.environment["SELFTEST_CHECK_ONLY"] != nil { fflush(stdout); exit(0) }
+            _ = NSApplication.shared // a finished timer asks for attention
+            let timers = CookTimers.shared
+            timers.start("Kurz", minutes: 0.1, recipe: recipe.id) // finishes during the test
+            // One runs before the link exists, one starts afterwards.
+            timers.start("Reis", minutes: 12, recipe: recipe.id)
             await share.start(recipe: recipe, servings: recipe.servings)
+            if let i = recipe.steps.firstIndex(where: { RecipeStructure.timerMinutes($0.text) != nil }) {
+                timers.start(step: i, of: recipe, minutes: Double(RecipeStructure.timerMinutes(recipe.steps[i].text)!))
+            }
             print("STATUS \(share.status)")
             print("LINK \(share.link?.absoluteString ?? "-")")
             print("PIN \(share.pin ?? "-")")
@@ -70,6 +78,8 @@ enum ShareSelfTest {
             try? await Task.sleep(for: .seconds(wait))
             let r = store.recipe(recipe.id)!
             print("STEPS \(r.steps.map { $0.done ? "x" : "-" }.joined())")
+            for t in timers.ordered { print("TIMER \(t.title) | \(Int(t.end.timeIntervalSinceNow)) s | by \(t.by ?? "-") | step \(t.stepID != nil) | rang \(t.rang)") }
+            if let mine = timers.items.first(where: { $0.by == nil }) { print("STOP \(mine.title)"); timers.remove(mine.id) }
             print("PEOPLE \(share.people.joined(separator: ","))")
             print("SERVINGS \(share.remoteServings.map(String.init) ?? "-")")
             let last = r.steps.count - 1

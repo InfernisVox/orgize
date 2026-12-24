@@ -286,7 +286,7 @@ public extension RecipeStructure {
         "etwas", "bitte", "gut", "gründlich", "vorsichtig", "langsam", "ganz", "kurz", "nochmals", "noch", "einmal", "ca", "ca.",
         "circa", "ungefähr", "etwa", "sie", "du", "man", "ihr", "wir", "es", "die", "der", "das", "den", "dem", "des", "ein",
         "eine", "einen", "einem", "einer", "eines", "alle", "allen", "alles", "beiseite", "dabei", "dazu", "hierfür", "hierzu",
-        "sowie", "so", "sehr", "leicht", "sorgfältig", "jeweils", "inzwischen", "währenddessen", "mittlerweile", "zum", "zur",
+        "sowie", "so", "sehr", "leicht", "sorgfältig", "inzwischen", "währenddessen", "mittlerweile", "zum", "zur",
     ]
 
     /// A step as short keyword lines: one per sentence or clause, filler and articles removed.

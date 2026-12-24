@@ -8,15 +8,17 @@ public enum RecipeText {
         var out = [r.title]
         out.append(meta(r, servings: servings, kcal: kcal).joined(separator: " · "))
         out += ["", "ZUTATEN"]
-        let totals = IngredientTotals.of(r)
+        let totals = IngredientTotals.of(r), counts = ServingText.countedNames(r)
         for (k, t) in totals.enumerated() {
             if t.condiment, k > 0, !totals[k - 1].condiment { out += ["", IngredientTotals.seasoningTitle] }
-            out.append("• " + (t.amountText(factor: factor).map { "\($0) " } ?? "") + t.name + (t.note.map { " (\($0))" } ?? ""))
+            out.append("• " + (t.amountText(factor: factor).map { "\($0) " } ?? "") + t.name + (t.scaledNote(factor: factor).map { " (\($0))" } ?? ""))
         }
         out += ["", "ZUBEREITUNG"]
         for (i, text) in r.steps.enumerated() {
             let d = r.stepDetails.flatMap { $0.indices.contains(i) ? $0[i] : nil }
-            let lines = d?.lines ?? [text]
+            let section = r.section(at: i)
+            if let section, section.start == i { out += (i == 0 ? [] : [""]) + ["— \(section.title) —"] }
+            let lines = stepLines(r, i, factor: factor, counts: counts)
             out.append("\(i + 1). " + (lines.first ?? text) + suffix(d))
             out += lines.dropFirst().map { "   " + $0 }
             let ings = (d?.ings ?? []).compactMap { r.ingredients.indices.contains($0) ? r.ingredients[$0] : nil }
@@ -34,6 +36,15 @@ public enum RecipeText {
 
     public static func amount(_ i: SharedIngredient, factor: Double) -> String? {
         i.amount.map { RecipeFormat.amount($0 * factor, unit: i.unit) }
+    }
+
+    /// What step `i` says for `factor` times the servings, without the heading its part already shows.
+    public static func stepLines(_ r: SharedRecipe, _ i: Int, factor: Double, counts: [String]) -> [String] {
+        let lines = r.stepDetails.flatMap { $0.indices.contains(i) ? $0[i].lines : nil } ?? [r.steps[i]]
+        let title = r.section(at: i)?.title
+        return lines.enumerated().map { k, l in
+            ServingText.scale(k == 0 ? RecipeStructure.withoutHeading(l, title) : l, by: factor, counts: counts)
+        }
     }
 
     static func line(_ i: SharedIngredient, factor: Double) -> String {

@@ -199,7 +199,7 @@ enum WindowSnapshot {
                 CookTimers.shared.start("Nudeln", minutes: 9)
                 IslandController.shared.start(store: store); IslandController.shared.peek()
             }),
-            ("x-end", { IslandShelf.shared.clear(); FocusTimer.shared.stop(); UserDefaults.standard.removeObject(forKey: "gantt.critical") }),
+            ("x-end", { IslandShelf.shared.clear(); FocusTimer.shared.stopAll(); UserDefaults.standard.removeObject(forKey: "gantt.critical") }),
         ]
         var extra: NSWindow?
         func show<V: View>(_ v: V, _ size: NSSize) {
@@ -298,6 +298,19 @@ enum WindowSnapshot {
             ("h-tall", { homeScroll(0); homeSize(1320, 1700) }), ("h-wide", { homeSize(1760, 1040) }), ("h-min", { homeSize(980, 620) }), ("h-end", {}),
         ]
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "home" { run(homeSteps); return }
+        // Several timers at once and a recipe with parts; ORGIZE_SNAPSHOT_SERVINGS sets the servings.
+        let cook = store.data.recipes.first { !RecipeStructure.sections($0).isEmpty }
+        let timerSteps: [(String, () -> Void)] = [
+            ("c-recipe", { homeSize(1320, 1000); store.openRecipeID = cook?.id; store.section = .recipes }),
+            ("c-timers", {
+                if let t = store.data.tasks.first { FocusTimer.shared.start(t.id, store: store) }
+                CookTimers.shared.start("Nudeln", minutes: 9); CookTimers.shared.start("Reis", minutes: 12)
+                if let r = cook { CookTimers.shared.start(step: 1, of: r, minutes: 4) }
+            }),
+            ("c-narrow", { homeSize(980, 1500) }), ("c-form", { show(NewTimerForm(recipeID: cook?.id ?? UUID(), close: {}), NSSize(width: 300, height: 260)) }), ("c-list", { shootExtra("timer-form"); show(TimerList(), NSSize(width: 340, height: 300)) }),
+            ("c-end", { shootExtra("timer-list"); for i in CookTimers.shared.items { CookTimers.shared.remove(i.id) }; FocusTimer.shared.stopAll() }),
+        ]
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "timers" { run(timerSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "new" { run(newSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "extras" { run(extraSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "island" { run(islandSteps); return }

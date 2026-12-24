@@ -313,7 +313,7 @@ struct IngredientList: View {
                         .contentTransition(.numericText())
                     VStack(alignment: .leading, spacing: 1) {
                         Text(total.name).font(.ui(compact ? 13 : 15)).foregroundStyle(Theme.foreground.opacity(0.9))
-                        if !compact, let n = total.note, !n.isEmpty {
+                        if !compact, let n = total.scaledNote(factor: factor), !n.isEmpty {
                             HStack(spacing: 6) {
                                 Text(n).font(.ui(12.5)).foregroundStyle(Theme.mutedText)
                                 if members.contains(where: { store.swaps[$0.id] != nil }) {
@@ -385,6 +385,8 @@ struct RecipeDetail: View {
     let recipeID: UUID
     var scrolls = true
     @ViewState private var servings = 0
+    /// The steps column has no room for ingredients next to the text.
+    @ViewState private var narrow = false
     /// The recipe card floats beside the steps: left or right, or minimised to a small pill.
     @AppStorage("recipe.cardRight") private var cardRight = false
     @AppStorage("recipe.cardMinimized") private var cardMinimized = false
@@ -411,7 +413,12 @@ struct RecipeDetail: View {
         .animation(Theme.snappy, value: cardMinimized)
         .animation(Theme.snappy, value: done)
         .modifier(KeepAwake(trigger: done))
-        .onAppear { if self.servings == 0 { self.servings = r.servings } }
+        .onAppear {
+            if self.servings == 0 { self.servings = r.servings }
+            #if DEBUG
+            if let n = ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_SERVINGS"].flatMap(Int.init) { self.servings = n } // captures only
+            #endif
+        }
         .onChange(of: share.servingsVersion) {
             if share.isSharing(r.id), let n = share.remoteServings { withAnimation(Theme.snappy) { self.servings = n } }
         }
@@ -592,48 +599,60 @@ struct RecipeDetail: View {
                 }
     }
 
-    private func stepsColumn(_ r: Recipe, done: Int, servings: Int) -> some View {
-            MaybeScroll(scrolls: scrolls) {
+    private func stepsButtons(_ r: Recipe, base: Recipe, done: Int, servings: Int) -> some View {
+        HStack(spacing: Theme.s) {
+            if editing {
+                Button { withAnimation(Theme.snappy) { editing = false } } label: { Label("Fertig", systemImage: "checkmark") }
+                    .buttonStyle(PrimaryButtonStyle())
+            } else {
+                Button { withAnimation(Theme.snappy) { editing = true } } label: { Label("Bearbeiten", systemImage: "pencil") }
+                    .buttonStyle(OutlineButtonStyle())
+            }
+            if !editing { NewTimerButton(recipe: r); RecipeShareMenu(recipe: base, servings: servings) }
+            Menu {
+                Button { withAnimation(Theme.snappy) { showTimeline.toggle() } } label: {
+                    Label(showTimeline ? "Zeitstrahl ausblenden" : "Als Zeitstrahl zeigen", systemImage: "chart.bar.xaxis")
+                }
+                .labelStyle(.titleAndIcon)
+                Toggle("Schritte als ganzer Text", isOn: $fullStepText)
+                Toggle("Bildschirm anlassen", isOn: $keepAwake)
+            } label: { Image(systemName: "ellipsis") }
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(GhostButtonStyle()).fixedSize()
+            if done > 0 && !editing {
+                Button {
+                    if share.isSharing(r.id) {
+                        for (i, s) in r.steps.enumerated() where s.done { share.sendStep(index: i, done: false) }
+                    }
+                    withAnimation(Theme.snappy) { store.resetSteps(r.id) }
+                } label: {
+                    Label("Zurücksetzen", systemImage: "arrow.counterclockwise")
+                }
+                .buttonStyle(OutlineButtonStyle())
+                .transition(.opacity)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func stepsColumn(_ base: Recipe, done: Int, servings: Int) -> some View {
+            // Amounts for the chosen servings, also those inside step texts and notes. Editing shows what is stored.
+            let r = editing ? base : ServingText.scaled(base, to: servings)
+            return MaybeScroll(scrolls: scrolls) {
                 VStack(alignment: .leading, spacing: Theme.l) {
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Schritte").font(Typo.largeTitle).tracking(-0.4)
-                            Text(done == r.steps.count && done > 0 ? "Alles erledigt. Guten Appetit!" : "\(done) von \(r.steps.count) erledigt · zum Abhaken antippen")
-                                .font(Typo.callout).foregroundStyle(Theme.mutedText)
-                                .contentTransition(.numericText())
+                    VStack(alignment: .leading, spacing: 2) {
+                        let title = Text("Schritte").font(Typo.largeTitle).tracking(-0.4).fixedSize()
+                        // In a narrow column the buttons show only their symbol, then move below the title.
+                        ViewThatFits(in: .horizontal) {
+                            HStack { title; Spacer(); stepsButtons(r, base: base, done: done, servings: servings) }
+                            HStack { title; Spacer(); stepsButtons(r, base: base, done: done, servings: servings).labelStyle(.iconOnly) }
+                            VStack(alignment: .leading) { title; stepsButtons(r, base: base, done: done, servings: servings).labelStyle(.iconOnly) }
                         }
-                        Spacer()
-                        if editing {
-                            Button { withAnimation(Theme.snappy) { editing = false } } label: { Label("Fertig", systemImage: "checkmark") }
-                                .buttonStyle(PrimaryButtonStyle())
-                        } else {
-                            Button { withAnimation(Theme.snappy) { editing = true } } label: { Label("Bearbeiten", systemImage: "pencil") }
-                                .buttonStyle(OutlineButtonStyle())
-                        }
-                        if !editing { RecipeShareMenu(recipe: r, servings: servings) }
-                        Menu {
-                            Button { withAnimation(Theme.snappy) { showTimeline.toggle() } } label: {
-                                Label(showTimeline ? "Zeitstrahl ausblenden" : "Als Zeitstrahl zeigen", systemImage: "chart.bar.xaxis")
-                            }
-                            Toggle("Schritte als ganzer Text", isOn: $fullStepText)
-                            Toggle("Bildschirm anlassen", isOn: $keepAwake)
-                        } label: { Image(systemName: "ellipsis") }
-                            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(GhostButtonStyle()).fixedSize()
-                        if done > 0 && !editing {
-                            Button {
-                                if share.isSharing(r.id) {
-                                    for (i, s) in r.steps.enumerated() where s.done { share.sendStep(index: i, done: false) }
-                                }
-                                withAnimation(Theme.snappy) { store.resetSteps(r.id) }
-                            } label: {
-                                Label("Zurücksetzen", systemImage: "arrow.counterclockwise")
-                            }
-                            .buttonStyle(OutlineButtonStyle())
-                            .transition(.opacity)
-                        }
+                        Text(done == r.steps.count && done > 0 ? "Alles erledigt. Guten Appetit!" : "\(done) von \(r.steps.count) erledigt · zum Abhaken antippen")
+                            .font(Typo.callout).foregroundStyle(Theme.mutedText)
+                            .contentTransition(.numericText())
                     }
                     ProgressLine(done: done, total: r.steps.count)
-                    CookTogetherBar(recipe: r, servings: servings)
+                    CookTogetherBar(recipe: base, servings: servings)
                     if showTimeline && !editing {
                         RecipeTimelineView(recipe: r) { withAnimation(Theme.snappy) { showTimeline = false } }.pageCard(padding: Theme.l)
                             .transition(.opacity.combined(with: .move(edge: .top)))
@@ -641,9 +660,10 @@ struct RecipeDetail: View {
                     if editing { StepsEditor(recipe: r) } else {
                     VStack(spacing: Theme.s) {
                         let current = r.steps.firstIndex { !$0.done }
+                        let sections = RecipeStructure.sections(r)
                         ForEach(Array(r.steps.enumerated()), id: \.element.id) { i, step in
-                            StepRow(index: i + 1, step: step, current: i == current, recipe: r,
-                                    factor: Double(servings) / Double(max(r.servings, 1)),
+                            if let part = sections.first(where: { $0.start == i }) { StepDivider(title: part.title, first: i == 0) }
+                            StepRow(index: i + 1, step: step, current: i == current, recipe: r, section: sections.last { $0.start <= i }?.title, stacked: narrow,
                                     stamp: share.isSharing(r.id) && step.done ? share.doneBy[i] : nil,
                                     me: share.sessionName) {
                                 withAnimation(Theme.snappy) { store.toggleStep(r.id, step.id) }
@@ -672,7 +692,8 @@ struct RecipeDetail: View {
                     }
                 }
                 .frame(maxWidth: 900, alignment: .leading)
-                .padding(Theme.page)
+                .padding(narrow ? Theme.l : Theme.page)
+                .onGeometryChange(for: Bool.self) { $0.size.width < 540 } action: { narrow = $0 }
                 .frame(maxWidth: .infinity, alignment: cardMinimized ? .center : .leading)
             }
     }
@@ -691,13 +712,31 @@ struct RecipeDetail: View {
     }
 }
 
+/// Between the parts of a method: "Glasur" and a hairline.
+struct StepDivider: View {
+    let title: String
+    var first = false
+    var body: some View {
+        HStack(spacing: Theme.m) {
+            Text(title).font(.ui(13, .semibold)).foregroundStyle(Theme.foreground)
+            Rectangle().fill(Theme.borderStrong).frame(height: 1)
+        }
+        .padding(.top, first ? 0 : Theme.l).padding(.bottom, 2)
+        .accessibilityElement(children: .ignore).accessibilityLabel(title).accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// One step in three columns: number (tick), the ingredients it needs with their state, what to do.
 struct StepRow: View {
     let index: Int
     let step: RecipeStep
     let current: Bool
+    /// With the amounts for the chosen servings.
     var recipe: Recipe? = nil
-    var factor: Double = 1
+    /// Heading above this step; not repeated in its text.
+    var section: String? = nil
+    /// Ingredients above the text instead of next to it.
+    var stacked = false
     /// Cooking together: who ticked this step (shown as a stamp).
     var stamp: String? = nil
     var me: String = ""
@@ -707,6 +746,7 @@ struct StepRow: View {
 
     var body: some View {
         let ings = (step.ingredientIDs ?? []).compactMap { id in recipe?.ingredients.first { $0.id == id } }
+        let text = RecipeStructure.withoutHeading(step.text, section)
         Button(action: toggle) {
             HStack(alignment: .top, spacing: Theme.l) {
                 ZStack {
@@ -718,7 +758,9 @@ struct StepRow: View {
                 .frame(width: 32, height: 32)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(step.done ? .clear : current ? Theme.accent : Theme.fill))
-                if recipe != nil {
+                let row = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.s)) : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.l))
+                row {
+                if recipe != nil && !(stacked && ings.isEmpty) {
                     VStack(alignment: .leading, spacing: 7) {
                         if ings.isEmpty {
                             Text("–").font(.ui(14)).foregroundStyle(Theme.mutedText.opacity(0.6))
@@ -727,11 +769,11 @@ struct StepRow: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                                     if let a = ing.amount {
-                                        Text(RecipeFormat.amount(a * factor, unit: ing.unit)).font(.ui(14, .semibold)).monospacedDigit()
+                                        Text(RecipeFormat.amount(a, unit: ing.unit)).font(.ui(14, .semibold)).monospacedDigit()
                                     }
                                     Text(ing.name).font(.ui(14))
                                 }
-                                if let n = ing.note, !n.isEmpty {
+                                if let n = RecipeStructure.withoutPart(ing.note, section), !n.isEmpty {
                                     Text(n).font(.ui(12.5)).foregroundStyle(Theme.mutedText)
                                 }
                             }
@@ -740,19 +782,19 @@ struct StepRow: View {
                             .swapMenu(recipe?.id, ing)
                         }
                     }
-                    .frame(width: 210, alignment: .leading)
+                    .frame(width: stacked ? nil : 210, alignment: .leading)
                     .padding(.top, 5)
                     .strikethrough(step.done, color: Theme.mutedText)
-                    Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 2)
+                    Rectangle().fill(Theme.border).frame(width: stacked ? nil : 1, height: stacked ? 1 : nil).padding(.vertical, 2)
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     // Same font for every state: highlighting must not change line breaks.
                     Group {
                         if fullText {
-                            Text(step.text)
+                            Text(text)
                         } else {
                             VStack(alignment: .leading, spacing: 4) {
-                                ForEach(Array(RecipeStructure.keywords(step.text).enumerated()), id: \.offset) { _, line in
+                                ForEach(Array(RecipeStructure.keywords(text).enumerated()), id: \.offset) { _, line in
                                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                                         Circle().fill(Theme.mutedText.opacity(0.6)).frame(width: 4, height: 4).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
                                         Text(line)
@@ -780,6 +822,8 @@ struct StepRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 5)
+                .padding(.bottom, stacked && !step.done && RecipeStructure.timerMinutes(step.text) != nil ? 32 : 0) // room for the timer button
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(Theme.l)
@@ -806,13 +850,11 @@ struct StepRow: View {
         if let m = RecipeStructure.timerMinutes(step.text) {
             if let t = CookTimers.shared.timer(for: step.id) {
                 Button { CookTimers.shared.remove(t.id) } label: {
-                    TimelineView(.periodic(from: .now, by: 1)) { c in
-                        Label(t.rang ? "fertig" : clockText(max(0, t.end.timeIntervalSince(c.date))), systemImage: t.rang ? "bell.fill" : "timer").monospacedDigit()
-                    }
+                    Label { CookCountdown(timer: t) } icon: { Image(systemName: t.rang ? "bell.fill" : "timer") }
                 }
                 .buttonStyle(PrimaryButtonStyle(height: 28)).help("Timer beenden")
             } else {
-                Button { CookTimers.shared.start("Schritt \(index)" + (recipe.map { " · \($0.title)" } ?? ""), minutes: m, step: step.id) } label: {
+                Button { CookTimers.shared.start(step: index - 1, of: recipe, minutes: Double(m)) } label: {
                     Label("Timer \(RecipeFormat.duration(m))", systemImage: "play.fill")
                 }
                 .buttonStyle(OutlineButtonStyle(height: 28))

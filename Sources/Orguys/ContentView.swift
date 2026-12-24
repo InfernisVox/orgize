@@ -24,6 +24,7 @@ struct ContentView: View {
             }
             VStack(spacing: 0) {
                 TopBar(showPanel: $showPanel, hasPanel: hasPanel, showDetails: $showDetails)
+                ProblemBanner()
                 ZStack(alignment: .top) {
                     Theme.surface
                     page
@@ -47,9 +48,11 @@ struct ContentView: View {
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
+                .overlay(alignment: .bottom) { ToastView() }
                 .clipped()
             }
         }
+        .overlay { if store.showPalette { CommandPalette() } }
         .background(AppBackdrop())
         .font(Typo.body)
         .animation(Theme.snappy, value: showPanel)
@@ -93,6 +96,15 @@ struct ContentView: View {
 
     /// orgize://task/<uuid> · orgize://note/<uuid> · orgize://recipe/<uuid> · orgize://home · orgize://notes …
     /// orgize://capture?text=…
+    /// The `text` parameter of an orgize:// link: control characters removed, at most `limit` characters.
+    static func linkText(_ url: URL, limit: Int) -> String? {
+        let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "text" }?.value ?? ""
+        let clean = String(String.UnicodeScalarView(raw.unicodeScalars.filter {
+            $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0)
+        }).prefix(limit)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? nil : clean
+    }
+
     private func open(_ url: URL) {
         switch url.host {
         case "task":
@@ -109,17 +121,14 @@ struct ContentView: View {
             store.openRecipeID = UUID(uuidString: url.lastPathComponent)
             store.section = .recipes
         case "aufgabe", "add-task":
-            // orgize://aufgabe?text=Folien%20machen%20bis%20Fr%20!!%20mit%20Anna — for Shortcuts and Spotlight.
-            let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                .queryItems?.first { $0.name == "text" }?.value ?? ""
-            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { store.showQuickAdd = true; return }
-            let v = TypedTaskParser.parse(text, knownPeople: store.data.people.map(\.name), projects: store.data.projects.map(\.name))
-            let id = store.addVoiceTask(v)
-            store.selection = id
-            store.goToBoard(id)
+            // orgize://aufgabe?text=Folien%20machen%20bis%20Fr%20!!%20mit%20Anna — for Shortcuts.
+            // Any app or web page can open such a link, so it only fills the quick-add field: you confirm with ↩.
+            store.quickAddPrefill = Self.linkText(url, limit: 500)
+            store.section = .projects
+            store.showQuickAdd = true
         case "capture":
-            let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                .queryItems?.first { $0.name == "text" }?.value ?? ""
+            // Appends to the inbox note only (nothing else changes); long or binary text is cut.
+            guard let text = Self.linkText(url, limit: 4000) else { return }
             store.capture(text)
             store.openNoteID = store.data.inboxNoteID
             store.section = .notes
@@ -157,10 +166,10 @@ struct IconRail: View {
             Spacer()
             Button { store.showQuickAdd.toggle() } label: { Image(systemName: "plus") }
                 .buttonStyle(IconButtonStyle(tint: Theme.accent, size: 36))
-                .help("Schnell hinzufügen (⌥ Leertaste)")
+                .help("Schnell hinzufügen (⌥ Leertaste)").accessibilityLabel("Schnell hinzufügen")
             Button { store.voiceTasks = VoiceTasksRequest() } label: { Image(systemName: "mic") }
                 .buttonStyle(IconButtonStyle(tint: Theme.accent, size: 36))
-                .help("Aufgaben diktieren (⇧⌘D)")
+                .help("Aufgaben diktieren (⇧⌘D)").accessibilityLabel("Aufgaben diktieren")
             item(.settings)
                 .help("Einstellungen (⌘,)")
                 .padding(.bottom, Theme.m)
@@ -323,10 +332,19 @@ struct TopBar: View {
                 Button { showPanel.toggle() } label: { Image(systemName: "sidebar.left") }
                     .buttonStyle(GhostButtonStyle(padding: 6))
                     .foregroundStyle(Theme.mutedText)
-                    .help("Seitenleiste (⌃⌘S)")
+                    .help("Seitenleiste (⌃⌘S)").accessibilityLabel("Seitenleiste")
                 Rectangle().fill(Theme.border).frame(width: 1, height: 16).padding(.horizontal, 2)
             }
             breadcrumb
+            if FocusTimer.shared.isActive {
+                HStack(spacing: 6) {
+                    Image(systemName: "timer").foregroundStyle(Theme.accent)
+                    if let t = store.task(FocusTimer.shared.taskID) { Text(t.title).font(.ui(13)).lineLimit(1).frame(maxWidth: 160) }
+                    FocusTimerControls()
+                }
+                .padding(.horizontal, 10).frame(height: 32).background(Capsule().fill(Theme.muted))
+            }
+            CookTimerChips()
             Spacer()
             trailing
         }
@@ -362,13 +380,15 @@ struct TopBar: View {
             .fixedSize()
         case .calendar:
             let end = Cal.add(days: 6, to: store.calendarWeek)
-            Text("\(store.calendarWeek.formatted(.dateTime.day().month(.abbreviated))) – \(end.formatted(.dateTime.day().month(.abbreviated).year()))")
+            Text(store.calendarMode == .day ? store.calendarDay.formatted(.dateTime.weekday(.wide).day().month(.wide))
+                 : store.calendarMode == .month ? store.calendarDay.formatted(.dateTime.month(.wide).year())
+                 : "\(store.calendarWeek.formatted(.dateTime.day().month(.abbreviated))) – \(end.formatted(.dateTime.day().month(.abbreviated).year()))")
                 .font(.ui(15, .medium)).monospacedDigit()
                 .contentTransition(.numericText())
                 .animation(Theme.snappy, value: store.calendarWeek)
         case .recipes:
             HStack(spacing: 6) {
-                Button("Rezepte") { withAnimation(Theme.snappy) { store.openRecipeID = nil } }
+                Button("Rezepte") { withAnimation(Theme.snappy) { store.openRecipeID = nil; store.showMealPlan = false } }
                     .buttonStyle(.plain)
                     .foregroundStyle(store.openRecipeID == nil ? Theme.foreground : Theme.mutedText)
                 if let r = store.recipe(store.openRecipeID) {
@@ -406,7 +426,7 @@ struct TopBar: View {
                     Button { showDetails.toggle() } label: { Image(systemName: "sidebar.right") }
                         .buttonStyle(IconButtonStyle())
                         .disabled(store.selection == nil)
-                        .help("Details zur Auswahl")
+                        .help("Details zur Auswahl").accessibilityLabel("Details zur Auswahl")
                     Button { NotificationCenter.default.post(name: .orgizeNewNode, object: false) } label: {
                         Label("Aufgabe", systemImage: "plus")
                     }
@@ -436,13 +456,22 @@ struct TopBar: View {
                     }
                     .buttonStyle(IconButtonStyle()).disabled(sync.isBusy).help(syncHelp)
                 }
+                SegmentedTabs(items: AppStore.CalendarMode.allCases.map { ($0, $0.label) }, selection: Binding(get: { store.calendarMode }, set: { m in
+                    if m == .week { store.calendarWeek = Cal.week(containing: store.calendarDay).start }
+                    if m != .week, store.calendarMode == .week, Cal.week(containing: store.calendarDay).start != store.calendarWeek { store.calendarDay = store.calendarWeek }
+                    store.calendarMode = m
+                }), fill: false).fixedSize()
+                if store.data.calendar.isConnected, store.calendarMode != .month {
+                    Button { NotificationCenter.default.post(name: .orgizeEditEvent, object: nil) } label: { Label("Termin", systemImage: "plus") }
+                        .buttonStyle(PrimaryButtonStyle(height: 32)).help("Neuer Termin – oder Doppelklick in den Kalender")
+                }
                 HStack(spacing: 0) {
                     Button { shiftWeek(-1) } label: { Image(systemName: "chevron.left") }
-                        .buttonStyle(GhostButtonStyle(padding: 7)).help("Vorige Woche")
-                    Button("Heute") { store.calendarWeek = Cal.week(containing: Date()).start }
+                        .buttonStyle(GhostButtonStyle(padding: 7)).help("Zurück").accessibilityLabel("Zurück")
+                    Button("Heute") { store.calendarWeek = Cal.week(containing: Date()).start; store.calendarDay = Cal.day(Date()) }
                         .buttonStyle(GhostButtonStyle(padding: 7)).font(.ui(13, .medium))
                     Button { shiftWeek(1) } label: { Image(systemName: "chevron.right") }
-                        .buttonStyle(GhostButtonStyle(padding: 7)).help("Nächste Woche")
+                        .buttonStyle(GhostButtonStyle(padding: 7)).help("Weiter").accessibilityLabel("Weiter")
                 }
                 .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.border))
             }
@@ -455,7 +484,11 @@ struct TopBar: View {
     }
 
     private func shiftWeek(_ n: Int) {
-        store.calendarWeek = Cal.add(days: 7 * n, to: store.calendarWeek)
+        switch store.calendarMode {
+        case .week: store.calendarWeek = Cal.add(days: 7 * n, to: store.calendarWeek)
+        case .day: store.calendarDay = Cal.add(days: n, to: store.calendarDay)
+        case .month: store.calendarDay = Cal.shared.date(byAdding: .month, value: n, to: store.calendarDay) ?? store.calendarDay
+        }
     }
 
     private var syncHelp: String {
@@ -483,6 +516,9 @@ struct DetailsPanel: View {
 
 struct QuickAddPanel: View {
     @Environment(AppStore.self) private var store
+    /// Set by the floating window; inside the main window the store closes the field.
+    var onClose: (() -> Void)?
+    private func close() { if let onClose { onClose() } else { store.showQuickAdd = false } }
     @ViewState private var text = ""
     @FocusState private var focused: Bool
 
@@ -496,17 +532,27 @@ struct QuickAddPanel: View {
                     .font(.ui(17))
                     .focused($focused)
                     .onSubmit(submit)
-                    .onKeyPress(.escape) { store.showQuickAdd = false; return .handled }
+                    .onKeyPress(.escape) { close(); return .handled }
+                if onClose == nil {
                 Button {
                     let t = text
                     store.showQuickAdd = false
                     store.voiceTasks = VoiceTasksRequest(text: t)
                 } label: { Image(systemName: "mic.fill").font(.system(size: 14)) }
                 .buttonStyle(.plain).foregroundStyle(Theme.accent)
-                .help("Mehrere Aufgaben diktieren (⇧⌘D)")
-                if let sel = store.selectedTask {
+                .help("Mehrere Aufgaben diktieren (⇧⌘D)").accessibilityLabel("Mehrere Aufgaben diktieren")
+                }
+                if onClose == nil, let sel = store.selectedTask {
                     Text("unter „\(sel.title.prefix(18))“ mit ⇧↩").font(.ui(12)).foregroundStyle(.secondary)
                 }
+                Button { close() } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.mutedText)
+                        .frame(width: 22, height: 22).background(Circle().fill(Theme.muted.opacity(0.7)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Schließen (esc)")
+                .accessibilityLabel("Schließen")
             }
             HStack(spacing: 6) {
                 let empty = text.trimmingCharacters(in: .whitespaces).isEmpty
@@ -516,11 +562,13 @@ struct QuickAddPanel: View {
                 if let w = QuickAddPanel.when(parsed) { Badge(text: w, systemImage: "calendar") }
                 if let p = parsed.priority { PriorityBadge(priority: p) }
                 if let k = parsed.kind { Badge(text: k.label) }
+                if let r = parsed.recurrence { Badge(text: r.label, systemImage: "repeat") }
+                if parsed.someday == true { Badge(text: "Irgendwann", systemImage: "moon.zzz") }
                 ForEach(parsed.people, id: \.self) { Badge(text: $0, systemImage: "person") }
                 if let pr = parsed.projectName { Badge(text: pr, systemImage: "folder") }
                 ForEach(parsed.notes, id: \.self) { Badge(text: $0, systemImage: "clock") }
                 if empty {
-                    Text("bis Freitag · vor Weihnachten · Ende März · für Anna · ! wichtig · 2w · #meilenstein")
+                    Text("bis Freitag · vor Weihnachten · jeden Montag · um 15 Uhr · für Anna · ! wichtig · irgendwann")
                         .font(.ui(12)).foregroundStyle(.secondary)
                 }
             }
@@ -530,13 +578,19 @@ struct QuickAddPanel: View {
         .frame(width: 560)
         .glassPanel(radius: Theme.cardRadius)
         .shadow(color: .black.opacity(0.12), radius: 20, y: 8)
-        .onAppear { focused = true }
+        .onAppear {
+            if let p = store.quickAddPrefill { text = p; store.quickAddPrefill = nil }
+            focused = true
+        }
+        .onChange(of: store.quickAddPrefill) { _, p in
+            if let p { text = p; store.quickAddPrefill = nil; focused = true }
+        }
         // Focus went elsewhere (other field, other window, other app): close when nothing was typed.
         .onChange(of: focused) { _, f in
-            if !f && text.trimmingCharacters(in: .whitespaces).isEmpty { store.showQuickAdd = false }
+            if !f && onClose == nil && text.trimmingCharacters(in: .whitespaces).isEmpty { store.showQuickAdd = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
-            if text.trimmingCharacters(in: .whitespaces).isEmpty { store.showQuickAdd = false }
+            if onClose == nil, text.trimmingCharacters(in: .whitespaces).isEmpty { store.showQuickAdd = false }
         }
         .background {
             // ⇧↩ adds as subtask of the selection.
@@ -572,6 +626,7 @@ struct QuickAddPanel: View {
             NotificationCenter.default.post(name: .orgizeRevealTask, object: id)
         }
         text = ""
-        store.showQuickAdd = false
+        if onClose != nil { store.toast = nil }
+        close()
     }
 }

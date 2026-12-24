@@ -43,6 +43,8 @@ import Testing
         #expect(d.tasks.count == 3)
         #expect(d.tasks.allSatisfy { $0.projectID == p.id })
         #expect(d.tasks.filter { $0.parentID == id }.count == 2)
-        #expect(d.people.first?.name == "Lea")
+        // Unknown names are never added silently; the task waits for the answer.
+        #expect(d.people.isEmpty)
+        #expect(d.tasks.first { $0.id == id }?.pendingPeople == ["Lea"])
     }
 }

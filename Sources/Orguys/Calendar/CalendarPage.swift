@@ -13,11 +13,19 @@ struct CalendarPage: View {
     static let gutter: CGFloat = 56
     @ViewState private var copiedAt: Date?
 
-    private var days: [Date] { (0..<7).map { Cal.add(days: $0, to: store.calendarWeek) } }
+    @ViewState private var draft: EventDraft?
+
+    private var days: [Date] {
+        store.calendarMode == .day ? [Cal.day(store.calendarDay)] : (0..<7).map { Cal.add(days: $0, to: store.calendarWeek) }
+    }
 
     var body: some View {
         let s = store.data.calendar
-        if !s.isConnected && store.data.events.isEmpty {
+        if store.calendarMode == .month {
+            MonthGrid()
+        } else if store.calendarMode == .day {
+            HStack(spacing: 0) { DayTaskColumn(day: Cal.day(store.calendarDay), scrolls: scrolls); week }
+        } else if !s.isConnected && store.data.events.isEmpty && !store.data.tasks.contains(where: { $0.slot != nil }) {
             EmptyState(symbol: "calendar", title: "Google Kalender verbinden",
                        text: "Melde dich einmal bei Google an. Dann siehst du hier deine Woche und kannst Termine mit ⌘C / ⌘V als Aufgaben ins Board holen.") {
                 Button("Zu den Einstellungen") { store.settingsTab = .calendar; store.section = .settings }
@@ -32,7 +40,7 @@ struct CalendarPage: View {
     private var week: some View {
         let events = store.data.events.filter { e in
             let d = e.days
-            return d.end >= days[0] && d.start <= days[6]
+            return d.end >= days[0] && d.start <= days[days.count - 1]
         }
         let allDay = events.filter { $0.isAllDay || Cal.days(from: $0.start, to: $0.end) >= 1 && !sameDay($0) }
         let timed = events.filter { !allDay.contains($0) }
@@ -56,6 +64,29 @@ struct CalendarPage: View {
         .onReceive(NotificationCenter.default.publisher(for: .orgizeEventsCopied)) { _ in flashCopied() }
         .animation(Theme.snappy, value: store.selectedEventIDs)
         .animation(Theme.snappy, value: store.calendarWeek)
+        .sheet(item: $draft) { EventEditor(draft: $0).environment(store).environment(sync) }
+        .onReceive(NotificationCenter.default.publisher(for: .orgizeEditEvent)) { n in
+            if let e = n.object as? CalendarEvent { draft = EventDraft(e) } else { newEvent() }
+        }
+    }
+
+    private func newEvent(at date: Date? = nil) {
+        guard let cal = sync.writableCalendarID else {
+            store.toast = .init(text: "Dafür Google Kalender in den Einstellungen verbinden.", undo: false)
+            return
+        }
+        let start = date ?? {
+            let base = days.first { Cal.shared.isDateInToday($0) } ?? days[0]
+            let h = Cal.shared.isDateInToday(base) ? min(Cal.shared.component(.hour, from: Date()) + 1, 23) : 9
+            return Cal.shared.date(bySettingHour: h, minute: 0, second: 0, of: base) ?? base
+        }()
+        draft = EventDraft(at: start, calendarID: cal)
+    }
+
+    /// Time at a height in the grid, in quarter hours.
+    private func time(_ y: CGFloat, on day: Date) -> Date {
+        let m = min(max(Int((y / Self.hourHeight * 60 / 15).rounded(.down)) * 15, 0), 23 * 60 + 45)
+        return Cal.shared.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: day) ?? day
     }
 
     private func grid(_ timed: [CalendarEvent]) -> some View {
@@ -95,10 +126,11 @@ struct CalendarPage: View {
 
     private var dayHeader: some View {
         HStack(spacing: 0) {
-            Text("KW \(Cal.weekNumber(store.calendarWeek))").font(.ui(11, .medium)).foregroundStyle(Theme.mutedText)
+            Text("KW \(Cal.weekNumber(days[0]))").font(.ui(11, .medium)).foregroundStyle(Theme.mutedText)
                 .frame(width: Self.gutter)
             ForEach(days, id: \.self) { day in
                 let today = Cal.shared.isDateInToday(day)
+                let holiday = Holidays.name(for: day)
                 VStack(spacing: 2) {
                     Text(day.formatted(.dateTime.weekday(.abbreviated))).font(.ui(11, .medium)).foregroundStyle(Theme.mutedText)
                     Text(day.formatted(.dateTime.day()))
@@ -107,8 +139,14 @@ struct CalendarPage: View {
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(today ? Theme.accent : .clear))
                 }
+                .overlay(alignment: .trailing) {
+                    if holiday != nil { Circle().fill(Theme.accent).frame(width: 5, height: 5).offset(x: 9) }
+                }
+                .help(holiday ?? "")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Theme.s)
+                .contentShape(Rectangle())
+                .onTapGesture { store.calendarDay = day; store.calendarMode = store.calendarMode == .day ? .week : .day }
             }
         }
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
@@ -119,10 +157,10 @@ struct CalendarPage: View {
         VStack(alignment: .leading, spacing: 3) {
             ForEach(events.sorted { $0.start < $1.start }.prefix(6)) { e in
                 GeometryReader { geo in
-                    let colW = (geo.size.width - Self.gutter) / 7
+                    let colW = (geo.size.width - Self.gutter) / CGFloat(days.count)
                     let d = e.days
                     let first = max(0, Cal.days(from: days[0], to: d.start))
-                    let last = min(6, Cal.days(from: days[0], to: d.end))
+                    let last = min(days.count - 1, Cal.days(from: days[0], to: d.end))
                     EventChip(event: e, selected: store.selectedEventIDs.contains(e.id),
                               linked: store.data.task(linkedTo: e.id) != nil, compact: true) { select(e, $0) }
                         .frame(width: max(colW * CGFloat(last - first + 1) - 4, 20), height: 22)
@@ -158,7 +196,7 @@ struct CalendarPage: View {
         .overlay {
             HStack(spacing: 0) {
                 Color.clear.frame(width: Self.gutter)
-                ForEach(0..<7, id: \.self) { i in
+                ForEach(days.indices, id: \.self) { i in
                     Rectangle().fill(Theme.border).frame(width: 1).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Cal.shared.isDateInWeekend(days[i]) ? Theme.muted.opacity(0.5) : .clear)
                 }
@@ -177,12 +215,30 @@ struct CalendarPage: View {
                 EventChip(event: e, selected: store.selectedEventIDs.contains(e.id),
                           linked: store.data.task(linkedTo: e.id) != nil, compact: dur < 45) { select(e, $0) }
                     .frame(width: w - 2, height: dur / 60 * Self.hourHeight - 2)
+                    .modifier(MovableEvent(event: e, enabled: sync.canEdit(e), hourHeight: Self.hourHeight, dayWidth: days.count > 1 ? geo.size.width : nil) { sync.move(e, to: $0) })
                     .offset(x: 3 + w * CGFloat(lane), y: startMin / 60 * Self.hourHeight + 1)
             }
+            // Planned tasks sit on the right half where an event is at the same time.
+            ForEach(DayPlan.scheduled(store.data, on: day)) { t in
+                if let s = t.slot {
+                    let clash = events.contains { $0.start < s.end && $0.end > s.start }
+                    let m = CGFloat(Cal.shared.dateComponents([.minute], from: Cal.day(day), to: s.start).minute ?? 0)
+                    SlotBlock(task: t, slot: s, hourHeight: Self.hourHeight)
+                        .frame(width: clash ? geo.size.width / 2 - 4 : geo.size.width - 8)
+                        .offset(x: clash ? geo.size.width / 2 : 3, y: m / 60 * Self.hourHeight + 1)
+                }
+            }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .onTapGesture { store.selectedEventIDs = [] }
+        .onTapGesture(count: 2, coordinateSpace: .local) { p in newEvent(at: time(p.y, on: day)) }
+        .simultaneousGesture(TapGesture().onEnded { if !NSEvent.modifierFlags.contains(.command) { store.selectedEventIDs = [] } }, including: .gesture)
+        .dropDestination(for: String.self) { items, p in
+            guard let id = items.compactMap(UUID.init(uuidString:)).first, let t = store.task(id) else { return false }
+            let minutes = t.slot?.minutes ?? t.estimateHours.map { min(max(Int($0 * 60), 15), 480) } ?? 60
+            store.setSlot(TimeSlot(start: time(p.y, on: day), minutes: minutes), for: id)
+            return true
+        }
     }
 
     /// Side-by-side columns for overlapping events.
@@ -213,7 +269,7 @@ struct CalendarPage: View {
         if let i = days.firstIndex(where: { Cal.shared.isDateInToday($0) }) {
             TimelineView(.periodic(from: .now, by: 60)) { tl in
                 GeometryReader { geo in
-                    let colW = (geo.size.width - Self.gutter) / 7
+                    let colW = (geo.size.width - Self.gutter) / CGFloat(days.count)
                     let mins = CGFloat(Cal.shared.dateComponents([.minute], from: Cal.day(tl.date), to: tl.date).minute ?? 0)
                     HStack(spacing: 0) {
                         Circle().fill(Theme.accent).frame(width: 8, height: 8)
@@ -267,6 +323,12 @@ struct CalendarPage: View {
                     }
                 } label: { Label("Als Aufgabe in …", systemImage: "square.stack.3d.up") }
                     .menuStyle(.button).buttonStyle(PrimaryButtonStyle(height: 30)).fixedSize()
+                if selected.count == 1, let u = selected[0].meetingURL {
+                    Button { NSWorkspace.shared.open(u) } label: { Label("Beitreten", systemImage: "video") }.buttonStyle(PrimaryButtonStyle(height: 30))
+                }
+                if selected.count == 1, sync.canEdit(selected[0]) {
+                    Button { draft = EventDraft(selected[0]) } label: { Label("Bearbeiten", systemImage: "pencil") }.buttonStyle(OutlineButtonStyle(height: 30))
+                }
                 let ids = Set(selected.map(\.id))
                 let inGantt = ids.isSubset(of: Set(store.data.ganttEventIDs))
                 Button { store.setInGantt(ids, !inGantt) } label: {
@@ -299,6 +361,34 @@ struct CalendarPage: View {
     }
 }
 
+extension Notification.Name {
+    /// Object: the CalendarEvent to edit, nil = new event.
+    static let orgizeEditEvent = Notification.Name("orgizeEditEvent")
+}
+
+/// Dragging an event to another time (and in the week view another day).
+private struct MovableEvent: ViewModifier {
+    let event: CalendarEvent
+    let enabled: Bool
+    let hourHeight: CGFloat
+    let dayWidth: CGFloat?
+    let move: (Date) -> Void
+    @ViewState private var shift: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        content
+            .offset(shift)
+            .opacity(shift == .zero ? 1 : 0.8)
+            .zIndex(shift == .zero ? 0 : 1)
+            .gesture(DragGesture(minimumDistance: 6).onChanged { v in shift = CGSize(width: dayWidth == nil ? 0 : v.translation.width, height: v.translation.height) }
+                .onEnded { _ in
+                    let quarters = Int((shift.height / hourHeight * 4).rounded()), days = dayWidth.map { Int((shift.width / $0).rounded()) } ?? 0
+                    shift = .zero
+                    if quarters != 0 || days != 0 { move(Cal.shared.date(byAdding: .day, value: days, to: event.start.addingTimeInterval(Double(quarters) * 900)) ?? event.start) }
+                }, including: enabled ? .all : .subviews)
+    }
+}
+
 /// One event in the week grid.
 struct EventChip: View {
     /// White text on dark/saturated colours, near-black on light ones (yellow, light green …).
@@ -311,6 +401,7 @@ struct EventChip: View {
     }
 
     @Environment(AppStore.self) private var store
+    @Environment(CalendarSync.self) private var sync
     let event: CalendarEvent
     let selected: Bool
     let linked: Bool
@@ -353,6 +444,8 @@ struct EventChip: View {
         .animation(Theme.snappy, value: selected)
         .help(event.clipboardText)
         .contextMenu {
+            if let u = event.meetingURL { Button("Beitreten") { NSWorkspace.shared.open(u) } }
+            if sync.canEdit(event) { Button("Bearbeiten …") { NotificationCenter.default.post(name: .orgizeEditEvent, object: event) } }
             Button("Kopieren") { store.copyEvents([event.id]) }
             let inGantt = store.data.ganttEventIDs.contains(event.id)
             Button(inGantt ? "Aus Gantt entfernen" : "Im Gantt zeigen") { store.setInGantt([event.id], !inGantt) }
@@ -382,7 +475,7 @@ struct CalendarPanel: View {
             if s.isConnected {
                 Button { Task { await sync.sync() } } label: { Image(systemName: "arrow.triangle.2.circlepath") }
                     .buttonStyle(GhostButtonStyle(padding: 6)).foregroundStyle(Theme.mutedText)
-                    .disabled(sync.isBusy).help("Synchronisieren")
+                    .disabled(sync.isBusy).help("Synchronisieren").accessibilityLabel("Synchronisieren")
             }
         }
         ScrollView {
@@ -476,10 +569,10 @@ struct MiniMonth: View {
                 }
                 ForEach(cells, id: \.self) { d in
                     let inMonth = Cal.shared.isDate(d, equalTo: month, toGranularity: .month)
-                    let inWeek = Cal.week(containing: d).start == store.calendarWeek
+                    let inWeek = store.calendarMode == .day ? d == Cal.day(store.calendarDay) : Cal.week(containing: d).start == store.calendarWeek
                     let today = Cal.shared.isDateInToday(d)
                     let hasEvents = store.planner.events(on: d).isEmpty == false
-                    Button { store.calendarWeek = Cal.week(containing: d).start } label: {
+                    Button { store.calendarWeek = Cal.week(containing: d).start; store.calendarDay = d } label: {
                         Text(d.formatted(.dateTime.day())).font(.ui(11, today ? .semibold : .regular)).monospacedDigit()
                             .foregroundStyle(today ? Theme.onAccent : inMonth ? Theme.foreground : Theme.mutedText.opacity(0.6))
                             .frame(width: 24, height: 24)

@@ -19,6 +19,11 @@ final class IslandModel {
     /// Sits exactly over a physical notch (then the middle of the collapsed island stays empty).
     var atNotch = false
     var floating = false
+    /// Actual width of each wing: the setting, or more when its text needs it.
+    var wingWidth: CGFloat = 30
+    /// Part of the closed island (from its left / right edge) that lies behind the camera housing.
+    var coveredLeft: CGFloat = 0
+    var coveredRight: CGFloat = 0
     var collapsedSize = CGSize(width: 260, height: 32)
     var expandedSize = CGSize(width: 640, height: 250)
     /// Height of the band at the top that belongs to the menu bar / notch.
@@ -53,12 +58,20 @@ final class IslandController {
 
     enum Gesture { case began, changed, ended }
 
+    /// Where the pointer is; the snapshot driver sets its own position.
+    static var testMouse: NSPoint?
+    private var mouse: NSPoint { Self.testMouse ?? NSEvent.mouseLocation }
+
     private var settings: IslandSettings { store?.data.island ?? IslandSettings() }
 
     func start(store: AppStore) {
         self.store = store
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { IslandController.shared.layout() }
+        })
+        // "heute" becomes "−1 T" at midnight even when nothing else changes.
+        observers.append(center.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { IslandController.shared.layout() }
         })
         observers.append(center.addObserver(forName: .orgizeIslandSettingChanged, object: nil, queue: .main) { _ in
@@ -91,7 +104,10 @@ final class IslandController {
             onOpen: { [weak self] action in self?.openApp(action) },
             onCollapse: { [weak self] in self?.setExpanded(false) },
             onMove: { [weak self] g in self?.move(g) },
-            onResize: { [weak self] g in self?.resize(g) }
+            onResize: { [weak self] g in self?.resize(g) },
+            // After the current view update: resizing the window from inside it would re-enter the layout.
+            onWings: { DispatchQueue.main.async { IslandController.shared.layout() } },
+            onDragOver: { [weak self] inside in self?.dragOver(inside) }
         )
         .environment(store)
         .environment(model)
@@ -138,7 +154,7 @@ final class IslandController {
     }
 
     /// Positions the panel: collapsed = small shape at its anchor, expanded = the full island hanging from it.
-    func layout() { layout(large: model.expanded) }
+    func layout() { layout(large: wantsExpanded || model.expanded) }
 
     private func layout(large: Bool) {
         guard let panel, let screen else { return }
@@ -159,7 +175,8 @@ final class IslandController {
         model.atNotch = model.hasNotch && !floating && abs(anchor.x - f.midX) < 0.5
         model.topInset = floating ? 8 : model.notchSize.height
 
-        let wing = CGFloat(s.wingWidth)
+        let wing = store.map { IslandView.wingWidth(s, $0.planner) } ?? CGFloat(s.wingWidth)
+        model.wingWidth = wing
         let collapsed: CGSize
         if model.atNotch {
             collapsed = CGSize(width: model.notchSize.width + wing * 2, height: model.notchSize.height)
@@ -169,6 +186,12 @@ final class IslandController {
         let wanted = liveSize ?? CGSize(width: s.width, height: s.height)
         let expanded = CGSize(width: min(wanted.width, f.width - 16), height: min(wanted.height, vf.height - 16))
         model.collapsedSize = collapsed
+        // Docked just beside the middle: the content moves to the part that can be seen.
+        let left = anchor.x - collapsed.width / 2, right = anchor.x + collapsed.width / 2
+        let notchLeft = f.midX - model.notchSize.width / 2, notchRight = f.midX + model.notchSize.width / 2
+        let overlaps = model.hasNotch && !floating && !model.atNotch && right > notchLeft && left < notchRight
+        model.coveredLeft = overlaps && anchor.x > f.midX ? notchRight - left : 0
+        model.coveredRight = overlaps && anchor.x < f.midX ? right - notchLeft : 0
         model.expandedSize = expanded
 
         let size = large ? expanded : collapsed
@@ -219,11 +242,11 @@ final class IslandController {
         case .began:
             collapseWork?.cancel()
             model.dragging = true
-            dragStartMouse = NSEvent.mouseLocation
+            dragStartMouse = mouse
             dragStartAnchor = anchor(settings, screen: screen)
             dragFloating = settings.placement == .floating
         case .changed:
-            let m = NSEvent.mouseLocation
+            let m = mouse
             var a = NSPoint(x: dragStartAnchor.x + m.x - dragStartMouse.x, y: dragStartAnchor.y + m.y - dragStartMouse.y)
             let w = model.expandedSize.width, h = model.expandedSize.height
             a.x = min(max(a.x, f.minX + w / 2 + 8), f.maxX - w / 2 - 8)
@@ -263,10 +286,10 @@ final class IslandController {
         case .began:
             collapseWork?.cancel()
             model.resizing = true
-            dragStartMouse = NSEvent.mouseLocation
+            dragStartMouse = mouse
             resizeStartSize = model.expandedSize
         case .changed:
-            let m = NSEvent.mouseLocation
+            let m = mouse
             let w = resizeStartSize.width + (m.x - dragStartMouse.x) * 2
             let h = resizeStartSize.height - (m.y - dragStartMouse.y)
             liveSize = CGSize(width: min(max(w, IslandSettings.widthRange.lowerBound), IslandSettings.widthRange.upperBound),
@@ -302,6 +325,11 @@ final class IslandController {
             collapseWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
         }
+    }
+
+    /// Files are dragged over the island: it opens and closes again some time after they are gone.
+    private func dragOver(_ inside: Bool) {
+        if inside { collapseWork?.cancel(); setExpanded(true) } else { peek() }
     }
 
     private func click() {

@@ -89,7 +89,7 @@ struct ProjectsPanel: View {
             Button { let id = store.addProject(); startRename(id) } label: { Image(systemName: "plus") }
                 .buttonStyle(GhostButtonStyle(padding: 6))
                 .foregroundStyle(Theme.mutedText)
-                .help("Neues Projekt")
+                .help("Neues Projekt").accessibilityLabel("Neues Projekt")
         }
         VStack(alignment: .leading, spacing: Theme.m) {
             SearchField(prompt: "Aufgaben suchen …", text: $search)
@@ -262,7 +262,7 @@ struct NotesPanel: View {
             Button { store.newNote() } label: { Image(systemName: "square.and.pencil") }
                 .buttonStyle(GhostButtonStyle(padding: 6))
                 .foregroundStyle(Theme.mutedText)
-                .help("Neue Notiz (⌥⌘N)")
+                .help("Neue Notiz (⌥⌘N)").accessibilityLabel("Neue Notiz")
         }
         VStack(alignment: .leading, spacing: Theme.m) {
             SearchField(text: $store.notesSearch)
@@ -291,6 +291,7 @@ struct NotesPanel: View {
                     ForEach(Array(store.sortedNotes.enumerated()), id: \.element.id) { i, note in
                         NoteRow(note: note, focused: listFocused) { listFocused = true }.appear(i)
                     }
+                    if store.notesSearch.isEmpty && store.notesTag == nil { NoteTrash() }
                 }
                 .padding(.bottom, Theme.l)
             }
@@ -358,6 +359,8 @@ struct NoteRow: View {
         .animation(Theme.quick, value: hover)
         .contextMenu {
             Button(note.isPinned ? "Loslösen" : "Anheften") { store.togglePin(note.id) }
+            Button("Als Markdown sichern …") { NoteExport.markdown(note) }
+            Button("Als PDF sichern …") { NoteExport.pdf(note) }
             Button("Löschen", role: .destructive) { store.deleteNote(note.id) }
                 .keyboardShortcut(.delete, modifiers: [])
         }
@@ -378,12 +381,15 @@ struct RecipesPanel: View {
             Button { NotificationCenter.default.post(name: .orgizeAddRecipe, object: nil) } label: { Image(systemName: "plus") }
                 .buttonStyle(GhostButtonStyle(padding: 6))
                 .foregroundStyle(Theme.mutedText)
-                .help("Rezept hinzufügen")
+                .help("Rezept hinzufügen").accessibilityLabel("Rezept hinzufügen")
         }
         VStack(alignment: .leading, spacing: Theme.m) {
             SearchField(prompt: "Rezepte oder Zutaten …", text: $store.recipeSearch)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
+                    PanelRow(title: "Essensplan", selected: store.showMealPlan && store.openRecipeID == nil) {
+                        Image(systemName: "calendar").font(.system(size: 13)).foregroundStyle(Theme.mutedText)
+                    } action: { withAnimation(Theme.snappy) { store.openRecipeID = nil; store.showMealPlan = true } }
                     filterRow("Alle Rezepte", "book", all.count, .all)
                     filterRow("Favoriten", "heart", all.filter(\.isFavorite).count, .favorites)
                     filterRow("Bis 30 Minuten", "timer", all.filter { ($0.minutes ?? 999) <= 30 }.count, .quick)
@@ -484,7 +490,7 @@ struct RecipesPanel: View {
     }
 
     private func filterRow(_ title: String, _ symbol: String, _ n: Int, _ f: RecipeFilter) -> some View {
-        PanelRow(title: title, count: n, selected: store.recipeFilter == f && store.openRecipeID == nil) {
+        PanelRow(title: title, count: n, selected: store.recipeFilter == f && store.openRecipeID == nil && !store.showMealPlan) {
             Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(Theme.mutedText)
         } action: {
             withAnimation(Theme.snappy) {

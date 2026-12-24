@@ -1,4 +1,5 @@
 import SwiftUI
+import Translation
 import OrguysCore
 
 /// The „Gemeinsam kochen“ strip above the steps in the cook view.
@@ -8,6 +9,11 @@ struct CookTogetherBar: View {
     let recipe: Recipe
     let servings: Int
     @ViewState private var copied = false
+    /// Also send an English version (translated on this Mac before the link exists); each friend picks the language.
+    @AppStorage("share.english") private var english = false
+    @ViewState private var translation: TranslationSession.Configuration?
+    @ViewState private var translating = false
+    @ViewState private var translateError: String?
 
     var body: some View {
         let configured = store.data.share.server != nil
@@ -32,6 +38,35 @@ struct CookTogetherBar: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius + 2).strokeBorder(sharingHere ? Theme.green.opacity(0.35) : Theme.border))
         .animation(Theme.snappy, value: share.status)
         .animation(Theme.snappy, value: share.people)
+        .translationTask(translation) { session in
+            let shared = CookShareSession.shared(recipe)
+            let texts = shared.translatableTexts
+            do {
+                var table: [String: String] = [:]
+                let requests = texts.enumerated().map { TranslationSession.Request(sourceText: $0.element, clientIdentifier: "\($0.offset)") }
+                for r in try await session.translations(from: requests) {
+                    if let k = r.clientIdentifier.flatMap(Int.init), k < texts.count { table[texts[k]] = r.targetText }
+                }
+                translating = false
+                await share.start(recipe: recipe, servings: servings, shared: shared.withEnglish(table))
+                if share.isSharing(recipe.id) { flashCopied() }
+            } catch {
+                translating = false
+                translateError = "Übersetzen hat nicht geklappt (\(error.localizedDescription)). Ohne „Auch auf Englisch“ geht es nur auf Deutsch."
+            }
+            translation = nil
+        }
+    }
+
+    private func startSharing() {
+        translateError = nil
+        guard english else {
+            Task { await share.start(recipe: recipe, servings: servings); if share.isSharing(recipe.id) { flashCopied() } }
+            return
+        }
+        // Apple Translation on this Mac; macOS asks once to download English if needed. Nothing leaves the Mac.
+        translating = true
+        translation = TranslationSession.Configuration(source: Locale.Language(identifier: "de"), target: Locale.Language(identifier: "en"))
     }
 
     private var sharingHere: Bool { share.isSharing(recipe.id) }
@@ -45,7 +80,7 @@ struct CookTogetherBar: View {
             Circle().fill(Theme.green).frame(width: 8, height: 8)
                 .overlay(Circle().stroke(Theme.green.opacity(0.35), lineWidth: 4))
                 .frame(width: 22)
-        } else if share.status == .starting || (sharingHere && share.status == .reconnecting) {
+        } else if translating || share.status == .starting || (sharingHere && share.status == .reconnecting) {
             LoadingSpinner(size: 16).frame(width: 22)
         } else {
             Image(systemName: "person.2.wave.2").font(.system(size: 15)).foregroundStyle(Theme.accent).frame(width: 22)
@@ -54,8 +89,10 @@ struct CookTogetherBar: View {
 
     private var title: String {
         if sharingHere {
-            return share.status == .reconnecting ? "Gemeinsam kochen · verbinde neu …" : "Gemeinsam kochen · live"
+            let lang = share.hasEnglish ? " · DE/EN" : ""
+            return share.status == .reconnecting ? "Gemeinsam kochen · verbinde neu …" : "Gemeinsam kochen · live\(lang)"
         }
+        if translating { return "Gemeinsam kochen · übersetze ins Englische …" }
         if case .failed = share.status { return "Teilen hat nicht geklappt" }
         if share.status == .ended { return "Koch-Sitzung beendet" }
         return "Gemeinsam kochen"
@@ -67,10 +104,12 @@ struct CookTogetherBar: View {
             return copied ? "Link kopiert, schick ihn per Nachricht. \(who)" : who
         }
         if let other = otherRecipe { return "Läuft gerade für „\(other.title)“." }
+        if let translateError { return translateError }
         if case .failed(let msg) = share.status { return msg }
         if share.status == .ended { return "Der Link funktioniert nicht mehr." }
         if !configured { return "Einmal einrichten, dann bekommen Freunde einen Link und haken im Browser mit." }
         if !store.data.network.cookShare { return "Dafür braucht orguys Internet, nur zu deinem eigenen Vercel-Projekt und nur während der Sitzung. Bisher ist es nicht erlaubt." }
+        if english { return "Link und 6-stelliges Passwort für Freunde: Sie sehen Zutaten und Schritte, jeder wählt selbst Deutsch oder Englisch (auf diesem Mac übersetzt), und haken live mit. Ende-zu-Ende verschlüsselt." }
         return "Link und 6-stelliges Passwort für Freunde: Sie sehen Zutaten und Schritte und haken live mit. Ende-zu-Ende verschlüsselt."
     }
 
@@ -94,11 +133,13 @@ struct CookTogetherBar: View {
                     .buttonStyle(OutlineButtonStyle())
                     .help(NetworkFeature.cookShare.detail)
             } else {
-                Button {
-                    Task { await share.start(recipe: recipe, servings: servings); if share.isSharing(recipe.id) { flashCopied() } }
-                } label: { Label("Link erstellen", systemImage: "link.badge.plus") }
+                Toggle("Auch auf Englisch", isOn: $english)
+                    .toggleStyle(.checkbox).font(.ui(13))
+                    .help("Schickt Titel, Zutaten und Schritte zusätzlich auf Englisch mit, auf diesem Mac mit Apple Übersetzen übersetzt. Auf der Seite kann jeder selbst zwischen Deutsch und Englisch wechseln. Dein Rezept in orguys bleibt deutsch.")
+                    .disabled(translating || share.status == .starting)
+                Button(action: startSharing) { Label("Link erstellen", systemImage: "link.badge.plus") }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(share.status == .starting)
+                    .disabled(translating || share.status == .starting)
             }
         }
         .fixedSize()

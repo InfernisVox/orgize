@@ -47,7 +47,7 @@ struct HomeView: View {
                     VStack(spacing: Theme.gutter) {
                         todayCard(planner)
                         projectsCard(planner)
-                        if let r = store.data.recipes.first { recipeCard(r) }
+                        if let r = store.data.recipes.max(by: { ($0.lastCookedAt ?? .distantPast) < ($1.lastCookedAt ?? .distantPast) }), r.lastCookedAt != nil { recipeCard(r) }
                         notesCard
                         shoppingCard
                     }

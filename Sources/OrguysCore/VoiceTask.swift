@@ -13,6 +13,12 @@ public struct VoiceTask: Codable, Hashable, Sendable {
     public var subtasks: [String]
     /// Meilenstein, Termin … ("#meilenstein"); nil = normal task.
     public var kind: TaskKind? = nil
+    public var recurrence: Recurrence? = nil
+    /// "irgendwann": no date, kept out of the way.
+    public var someday: Bool? = nil
+    /// Time of day in minutes ("um 15 Uhr" = 900). The same time also stands in `notes` as `clockNote`.
+    public var clock: Int? = nil
+    public static func clockNote(_ m: Int) -> String { String(format: "um %02d:%02d Uhr", m / 60, m % 60) }
 
     public init(title: String, notes: [String] = [], start: Date? = nil, due: Date? = nil, priority: Priority? = nil,
                 people: [String] = [], projectName: String? = nil, subtasks: [String] = []) {
@@ -191,15 +197,9 @@ public extension AppData {
         if projects.isEmpty { projects = [Project(name: "Mein Projekt", colorIndex: 0)] }
         let pid = projects.first { $0.name.caseInsensitiveCompare(v.projectName ?? "") == .orderedSame }?.id
             ?? projectID.flatMap { id in projects.contains { $0.id == id } ? id : nil } ?? projects[0].id
-        var personIDs: [UUID] = []
-        for name in v.people {
-            if let p = people.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
-                personIDs.append(p.id)
-            } else {
-                let p = Person(name: name, colorIndex: people.count)
-                people.append(p); personIDs.append(p.id)
-            }
-        }
+        // Known names only; unknown ones wait for the user's answer (Siri and the iPhone can't ask).
+        let resolved = resolvePeople(v.people)
+        let personIDs = resolved.ids
         let order = (tasks.map(\.sortIndex).max() ?? 0) + 1
         var t = TaskItem(title: v.title, notes: v.notes.map { "– " + $0 }.joined(separator: "\n"), kind: v.kind ?? .task,
                          priority: v.priority ?? .normal, position: BoardLayout.snap(position),
@@ -207,6 +207,7 @@ public extension AppData {
                          people: personIDs)
         t.sortIndex = order
         t.projectID = pid
+        if !resolved.pending.isEmpty { t.pendingPeople = resolved.pending }
         tasks.append(t)
         for (i, s) in v.subtasks.enumerated() {
             var c = TaskItem(title: s, parentID: t.id,

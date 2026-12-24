@@ -104,7 +104,128 @@ enum WindowSnapshot {
             }),
             ("share-wait", {}), ("share-wait2", {}), ("share-wait3", {}),
         ]
+        // Island: text in the wings, the position slider, and dragging the grip in the open island.
+        func island() -> NSPanel? { NSApp.windows.first { $0 is IslandPanel } as? NSPanel }
+        func shootIsland(_ name: String) {
+            guard let p = island(), let v = p.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { print("CHECK no island"); return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+            print("CHECK", name, "frame", p.frame, "mid", p.frame.midX - (p.screen?.frame.midX ?? 0), "placement", store.data.island.placement, store.data.island.topOffset)
+        }
+        func dragGrip(fromX: CGFloat, by d: CGSize) {
+            guard let p = island() else { return }
+            let start = NSPoint(x: p.frame.midX + fromX, y: p.frame.maxY - 16)
+            let n = 12
+            for i in 0...n + 1 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.05) {
+                    let f = CGFloat(min(i, n)) / CGFloat(n)
+                    let at = NSPoint(x: start.x + d.width * f, y: start.y + d.height * f)
+                    IslandController.testMouse = at
+                    let type: NSEvent.EventType = i == 0 ? .leftMouseDown : (i > n ? .leftMouseUp : .leftMouseDragged)
+                    if let e = NSEvent.mouseEvent(with: type, location: p.convertPoint(fromScreen: at), modifierFlags: [],
+                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: p.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { p.sendEvent(e) }
+                }
+            }
+        }
+        let islandSteps: [(String, () -> Void)] = [
+            ("i-start", { store.setIslandEnabled(true); store.updateIsland { $0.placement = .top; $0.topOffset = 0 }; IslandController.shared.start(store: store) }),
+            ("i-closed", { shootIsland("island-closed"); store.updateIsland { $0.topOffset = 0.5 } }),
+            ("i-shifted", { shootIsland("island-shifted"); store.updateIsland { $0.topOffset = 0.12 } }),
+            ("i-near", { shootIsland("island-near"); store.updateIsland { $0.topOffset = 0 }; IslandController.shared.peek() }),
+            ("i-open", { shootIsland("island-opened"); dragGrip(fromX: -(NSScreen.main?.notchWidth ?? 200) / 2 - 26, by: CGSize(width: 260, height: 0)) }),
+            ("i-dragged", { shootIsland("island-dragged") }),
+            ("i-closing", {}),
+            ("i-again", { IslandController.shared.peek(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { dragGrip(fromX: 0, by: CGSize(width: -150, height: -200)) } }),
+            ("i-wait", {}),
+            ("i-floating", { shootIsland("island-floating") }),
+        ]
+        var other: UUID?
+        let extraSteps: [(String, () -> Void)] = [
+            ("x-notes", {
+                other = store.newNote(body: "# Umzug\nKartons besorgen")
+                let id = store.newNote(body: "# Plan\nSiehe [[Umzug]] und https://example.org/a.\n## Kosten\n|Posten|Euro|\n|---|---|\n|Transporter|120|\n|Kartons|35|\n## Termine\nEnde Januar")
+                store.openNoteID = id; store.section = .notes
+            }),
+            ("x-table", {
+                guard let tv = editor() else { print("CHECK no editor"); return }
+                tv.window?.makeFirstResponder(tv)
+                tv.setSelectedRange((tv.string as NSString).range(of: "Transporter"))
+                print("CHECK tab", tv.handle(#selector(NSResponder.insertTab(_:))), (tv.string as NSString).substring(with: tv.selectedRange()))
+                print(tv.string)
+            }),
+            ("x-link-menu", {
+                guard let tv = editor() else { return }
+                tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+                tv.insertText("\nund [[Um", replacementRange: tv.selectedRange())
+                print("CHECK link menu", tv.menuState?.active ?? false, tv.menuState?.items.map(\.title) ?? [])
+            }),
+            ("x-link-chosen", {
+                guard let m = editor()?.menuState, let c = m.items.first else { return }
+                m.choose(c); print("CHECK tail", editor()?.string.suffix(22) ?? "-")
+                if let n = store.note(store.openNoteID) {
+                    let u = URL(fileURLWithPath: dir).appendingPathComponent("notiz.pdf")
+                    print("CHECK pdf", NoteExport.writePDF(n, to: u))
+                }
+                store.openNoteID = other
+            }),
+            ("x-rename", { if let o = other { store.setNoteBody(o, "# Umzug nach Ulm\nKartons besorgen") } }),
+            ("x-renamed", {}),
+            ("x-renamed2", { print("CHECK links follow", store.data.notes.contains { $0.body.contains("[[Umzug nach Ulm]]") }, !store.data.notes.contains { $0.body.contains("[[Umzug]]") })
+                editor()?.find(replace: true) }),
+            ("x-trash", { if let o = other { store.deleteNote(o); print("CHECK trash", store.data.trashedNotes.count, store.toast?.text ?? "-") } }),
+            ("x-restored", { if let o = other { store.restoreNote(o); print("CHECK restored", store.note(o) != nil, store.data.trashedNotes.isEmpty) } }),
+            ("x-gantt", {
+                UserDefaults.standard.set(true, forKey: "gantt.critical")
+                store.currentProjectID = store.data.projects.first?.id
+                store.saveBaseline(project: store.currentProjectID)
+                if let t = store.data.tasks.first(where: { $0.interval != nil && !$0.isDone && $0.projectID == store.currentProjectID }) { store.reschedule([t.id], to: Cal.add(days: 4, to: Cal.day(Date()))) }
+                store.taskView = .board; store.section = .projects
+            }),
+            ("x-kanban", { store.taskView = .kanban }),
+            ("x-palette", { store.showPalette = true }),
+            ("x-day", { store.showPalette = false; store.taskView = .board; store.section = .calendar; store.calendarMode = .day }),
+            ("x-month", { store.calendarMode = .month }),
+            ("x-meals", { store.calendarMode = .week; store.section = .recipes; store.openRecipeID = nil; store.showMealPlan = true }),
+            ("x-recipe", { store.showMealPlan = false; store.openRecipeID = store.data.recipes.first?.id }),
+            ("x-shopping", { store.addShoppingText("2 l Milch"); store.addShoppingText("1 l Milch"); print("CHECK amounts", store.data.shopping.filter { $0.name == "Milch" }.map { $0.quantities ?? [] }); store.section = .shopping }),
+            ("x-pantry", { store.shoppingTab = .pantry }),
+            ("x-settings", { store.shoppingTab = .list; store.settingsTab = .general; store.section = .settings }),
+            ("island-shelf", {
+                store.updateIsland { $0 = IslandSettings() }
+                store.setIslandEnabled(true)
+                IslandShelf.shared.add([URL(fileURLWithPath: "/System/Library/CoreServices/SystemVersion.plist")])
+                if let t = store.data.tasks.first { FocusTimer.shared.start(t.id, store: store) }
+                CookTimers.shared.start("Nudeln", minutes: 9)
+                IslandController.shared.start(store: store); IslandController.shared.peek()
+            }),
+            ("x-end", { IslandShelf.shared.clear(); FocusTimer.shared.stop(); UserDefaults.standard.removeObject(forKey: "gantt.critical") }),
+        ]
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "extras" { run(extraSteps); return }
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "island" { run(islandSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "share" { run(shareSteps); return }
+        let diy = store.data.projects.first { SlotSuggester.isHobbyProject($0) }?.id
+        let taskSteps: [(String, () -> Void)] = [
+            ("t-list", { store.taskFilter = TaskFilter(); store.taskViewIsList = true; store.currentProjectID = diy; store.section = .projects
+                for s in store.slotSuggestions() { print("CHECK slot", s.task.title, s.slot.label) } }),
+            ("t-list-all", { store.currentProjectID = nil }),
+            ("t-filter", { store.currentProjectID = store.data.projects.first { !SlotSuggester.isHobbyProject($0) }?.id
+                store.taskFilter.statuses = [.todo, .doing]; store.taskFilter.due = .next14 }),
+            ("t-board-filtered", { store.taskViewIsList = false }),
+            ("t-accept", { store.taskFilter = TaskFilter(); store.currentProjectID = diy
+                if let s = store.slotSuggestions().first { store.setSlot(s.slot, for: s.task.id); print("CHECK accepted", s.task.title, store.task(s.task.id)?.slot?.label ?? "-") } }),
+            ("t-multi", { store.taskFilter = TaskFilter(); store.taskViewIsList = false; store.currentProjectID = diy; store.section = .projects
+                let ids = store.data.tasks.filter { $0.projectID == diy && $0.parentID != nil && !$0.isDone }.prefix(3).map(\.id)
+                store.selectedIDs = Set(ids); store.selection = ids.first
+                let d = Cal.add(days: 3, to: Cal.day(Date()))
+                store.editMany(Set(ids), .dates(start: d, end: d))
+                print("CHECK multi dates", ids.compactMap { store.task($0)?.end == d ? "ok" : "falsch" }) }),
+            ("t-people", { let names = store.data.people.map(\.name)
+                if names.count > 1 { print("CHECK rename to duplicate refused:", !store.renamePerson(store.data.people[1].id, to: names[0].uppercased()), store.data.people.map(\.name) == names) }
+                store.person(named: names.first ?? "X"); print("CHECK still", store.data.people.count, "people")
+                store.section = .settings }),
+        ]
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "tasks" { run(taskSteps); return }
         let steps: [(String, () -> Void)] = ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "notes" ? notesSteps : [
             ("board", {
                 NSApp.activate(ignoringOtherApps: true)
@@ -223,5 +344,12 @@ enum WindowSnapshot {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { next() }
         }
+    }
+}
+
+private extension NSScreen {
+    var notchWidth: CGFloat? {
+        guard let l = auxiliaryTopLeftArea, let r = auxiliaryTopRightArea, safeAreaInsets.top > 0 else { return nil }
+        return frame.width - l.width - r.width
     }
 }

@@ -27,6 +27,8 @@ struct InspectorView: View {
                     .font(.ui(20, .semibold))
             }
 
+            PendingPeopleRow(task: task)
+
             Picker("", selection: editBinding(\.status, "Status")) {
                 ForEach(TaskStatus.allCases) { Text($0.label).tag($0) }
             }
@@ -44,6 +46,8 @@ struct InspectorView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
             }
 
+            TaskExtrasSection(task: task)
+
             if let note = store.note(task.noteID) {
                 Button {
                     store.openNoteID = note.id
@@ -56,6 +60,8 @@ struct InspectorView: View {
             }
 
             TaskColorPicker(task: task)
+
+            SlotRow(task: task)
 
             HStack {
                 Label("Aufwand", systemImage: "clock").font(.ui(13)).foregroundStyle(.secondary)
@@ -188,5 +194,76 @@ struct TaskColorPicker: View {
             .overlay(Capsule().strokeBorder(on ? Theme.accent.opacity(0.6) : Theme.border))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Planned block of time. Tasks in hobby projects (DIY …) get a free block suggested from the calendar.
+/// Names heard for this task that are not in the people list: added only when the user says so.
+struct PendingPeopleRow: View {
+    @Environment(AppStore.self) private var store
+    let task: TaskItem
+
+    var body: some View {
+        if let names = task.pendingPeople, !names.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(names, id: \.self) { name in
+                    let similar: Person? = {
+                        if case .unknown(let s?) = PeopleMatch.match(name, in: store.data.people) { return store.data.people.first { $0.id == s } }
+                        return nil
+                    }()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("„\(name)“ ist nicht in deiner Personenliste. Hinzufügen?", systemImage: "person.badge.plus")
+                            .font(.ui(12.5, .medium)).fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            Button("Hinzufügen") { store.answerPendingName(name, .create) }
+                                .buttonStyle(PrimaryButtonStyle())
+                            if let similar {
+                                Button("Ist \(similar.name)") { store.answerPendingName(name, .person(similar.id)) }
+                                    .buttonStyle(OutlineButtonStyle())
+                            }
+                            Menu("Andere") {
+                                ForEach(store.data.people) { p in Button(p.name) { store.answerPendingName(name, .person(p.id)) } }
+                            }
+                            .menuStyle(.button).fixedSize().disabled(store.data.people.isEmpty)
+                            Button("Nein") { store.answerPendingName(name, .skip) }
+                                .buttonStyle(GhostButtonStyle(padding: 6))
+                                .help("Nicht hinzufügen; der Name bleibt in den Notizen.")
+                        }
+                        .font(.ui(12, .medium))
+                    }
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Theme.accent.opacity(0.10)))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.accent.opacity(0.35)))
+        }
+    }
+}
+
+private struct SlotRow: View {
+    @Environment(AppStore.self) private var store
+    let task: TaskItem
+
+    var body: some View {
+        let hobby = task.projectID.map { store.hobbyProjectIDs.contains($0) } ?? false
+        if let s = task.slot {
+            HStack {
+                Label(s.label, systemImage: "hammer").font(.ui(13))
+                Spacer()
+                Button("Entfernen") { store.setSlot(nil, for: task.id) }
+                    .buttonStyle(GhostButtonStyle(padding: 6)).font(.ui(12, .medium))
+            }
+        } else if hobby && !task.isDone {
+            let suggestion = SlotSuggester().suggest(for: [task], data: store.data)[task.id]
+            HStack {
+                Label(suggestion.map { "Vorschlag: \($0.label)" } ?? "Kein freier Block in 14 Tagen", systemImage: "hammer")
+                    .font(.ui(13)).foregroundStyle(.secondary)
+                Spacer()
+                if let suggestion {
+                    Button("Übernehmen") { store.setSlot(suggestion, for: task.id) }
+                        .buttonStyle(OutlineButtonStyle()).font(.ui(12, .medium))
+                }
+            }
+        }
     }
 }

@@ -16,6 +16,7 @@ struct GanttView: View {
         var dayWidth: CGFloat { switch self { case .day: 36; case .week: 18; case .month: 6 } }
     }
 
+    @AppStorage("gantt.critical") private var showCritical = false
     @AppStorage("gantt.scale") private var scale: Scale = .week
     @ViewState private var collapsed: Set<UUID> = []
     @ViewState private var scrollX: CGFloat = 0
@@ -82,7 +83,7 @@ struct GanttView: View {
                     Divider()
                     ScrollView(.horizontal) {
                         GanttCanvas(rows: rows, planner: planner, start: range.start, days: totalDays, dayW: dayW,
-                                    selection: store.selection, preview: preview, projectColors: projectColors, taskColors: taskColors)
+                                    selection: store.selection, preview: preview, projectColors: projectColors, taskColors: taskColors, critical: showCritical ? critical : [])
                             .frame(width: width, height: max(CGFloat(rows.count) * Self.rowHeight, 200))
                             .contentShape(Rectangle())
                             .gesture(barDrag(rows: rows, planner: planner, start: range.start, dayW: dayW))
@@ -120,9 +121,17 @@ struct GanttView: View {
                 .fixedSize()
             Button("Heute") { scrollToToday(range: range, dayW: dayW, animated: true) }
                 .buttonStyle(OutlineButtonStyle())
+            Menu {
+                Toggle("Kritischen Pfad zeigen", isOn: $showCritical)
+                Divider()
+                Button("Plan festhalten") { store.saveBaseline(project: projectID) }
+                Button("Plan verwerfen") { store.saveBaseline(project: projectID, clear: true) }.disabled(!hasBaseline)
+            } label: { Image(systemName: showCritical || hasBaseline ? "point.topleft.down.to.point.bottomright.curvepath.fill" : "point.topleft.down.to.point.bottomright.curvepath") }
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(IconButtonStyle()).fixedSize()
+                .help("Kritischer Pfad und Planvergleich").accessibilityLabel("Kritischer Pfad und Planvergleich")
             Button { showLegend.toggle() } label: { Image(systemName: "info") }
                 .buttonStyle(IconButtonStyle())
-                .help("Legende · Balken ziehen verschiebt, rechte Kante ändert die Dauer")
+                .help("Legende · Balken ziehen verschiebt, rechte Kante ändert die Dauer").accessibilityLabel("Legende · Balken ziehen verschiebt, rechte Kante ändert die Dauer")
                 .popover(isPresented: $showLegend, arrowEdge: .top) { LegendView().padding(Theme.l) }
             if let onHide {
                 Button(action: onHide) { Image(systemName: "chevron.down") }
@@ -132,6 +141,21 @@ struct GanttView: View {
         }
         .padding(.horizontal, Theme.l)
         .frame(height: 48)
+    }
+
+    private var hasBaseline: Bool {
+        store.data.tasks.contains { $0.baselineStart != nil && (projectID == nil || $0.projectID == projectID) }
+    }
+    /// Per project: every plan has its own end.
+    private var critical: Set<UUID> {
+        var out: Set<UUID> = []
+        for p in Set(store.data.tasks.map(\.projectID)) where projectID == nil || p == projectID {
+            var d = AppData()
+            d.tasks = store.data.tasks.filter { $0.projectID == p }
+            d.dependencies = store.data.dependencies
+            out.formUnion(CriticalPath.compute(d))
+        }
+        return out
     }
 
     private var taskColors: [UUID: Color] {
@@ -491,6 +515,8 @@ struct GanttCanvas: View {
     var projectColors: [UUID: Color]? = nil
     /// Tasks with their own (or inherited) Google colour.
     var taskColors: [UUID: Color] = [:]
+    /// The chain that decides when the project ends.
+    var critical: Set<UUID> = []
 
     var body: some View {
         Canvas { ctx, size in
@@ -548,7 +574,8 @@ struct GanttCanvas: View {
                 path.addLine(to: CGPoint(x: midX, y: p1.y))
                 path.addLine(to: CGPoint(x: midX, y: p2.y))
                 path.addLine(to: p2)
-                ctx.stroke(path, with: .color(.primary.opacity(0.28)), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
+                let hot = critical.contains(d.from) && critical.contains(d.to)
+                ctx.stroke(path, with: .color(hot ? Theme.red : .primary.opacity(0.28)), style: StrokeStyle(lineWidth: hot ? 2 : 1, lineJoin: .round))
                 ctx.fill(EdgeLayer.arrowHead(at: p2, from: CGPoint(x: p2.x - 10, y: p2.y)), with: .color(.primary.opacity(0.35)))
             }
 
@@ -572,6 +599,12 @@ struct GanttCanvas: View {
                         label(ctx, e.title, at: CGPoint(x: c.x + 12, y: midY))
                     }
                 case .task(let t, let depth, let hasChildren):
+                    // The plan held on to: a thin line below the bar.
+                    if let a = t.baselineStart, let b = t.baselineEnd {
+                        let x = CGFloat(Cal.days(from: start, to: a)) * dayW
+                        let w = CGFloat(Cal.days(from: a, to: b) + 1) * dayW
+                        ctx.fill(Path(roundedRect: CGRect(x: x, y: midY + 12, width: w, height: 3), cornerRadius: 1.5), with: .color(Theme.beige.opacity(0.45)))
+                    }
                     guard let r = rect(for: t) else { continue }
                     var color = Palette.color(kind: t.kind, depth: depth, hasChildren: hasChildren)
                     if let own = taskColors[t.id], !t.kind.isMarker, t.kind != .deadline {
@@ -605,6 +638,9 @@ struct GanttCanvas: View {
                                        with: .color(Theme.conflict), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
                             ctx.draw(Text(Image(systemName: "exclamationmark.triangle.fill")).font(.ui(11)).foregroundStyle(Theme.conflict),
                                      at: CGPoint(x: rr.minX - 9, y: midY))
+                        }
+                        if critical.contains(t.id) {
+                            ctx.stroke(Path(roundedRect: rr.insetBy(dx: -1, dy: -1), cornerRadius: 6), with: .color(Theme.red), lineWidth: 2)
                         }
                         if t.isDone {
                             layer.draw(Text(Image(systemName: "checkmark")).font(.ui(10, .bold)),
@@ -690,8 +726,11 @@ struct LegendView: View {
             GridRow { KindGlyph(kind: .appointment, color: Palette.appointment, size: 12).frame(width: 34); Text("Termin") }
             Divider()
             GridRow { swatch(Palette.weekend, h: 14, border: true); Text("Wochenende") }
-            GridRow { swatch(Palette.holiday, h: 14); Text("Feiertag (BW)") }
+            GridRow { swatch(Palette.holiday, h: 14); Text("Feiertag") }
             GridRow { swatch(Palette.phase, h: 14); Text("Phase") }
+            Divider()
+            GridRow { RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.red, lineWidth: 2).frame(width: 34, height: 12); Text("Kritischer Pfad: diese Kette bestimmt das Ende") }
+            GridRow { swatch(Theme.beige.opacity(0.45), h: 3); Text("Festgehaltener Plan") }
         }
         .font(.ui(13))
     }

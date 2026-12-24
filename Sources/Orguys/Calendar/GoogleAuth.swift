@@ -152,7 +152,7 @@ final class GoogleAuth {
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
         let state = Self.randomURLSafe(24)
 
-        let server = LoopbackServer()
+        let server = LoopbackServer(expectedState: state)
         self.server = server
         defer { server.stop(); self.server = nil }
         let port = try await server.start()
@@ -230,7 +230,7 @@ final class GoogleAuth {
     private func tokenRequest(_ req: URLRequest) async throws -> TokenResponse {
         let (data, http) = try await GoogleHTTP.send(req)
         guard http.statusCode == 200 else {
-            let msg = String(data: data, encoding: .utf8) ?? ""
+            let msg = String((String(data: data, encoding: .utf8) ?? "").prefix(300))
             if http.statusCode == 400 || http.statusCode == 401, msg.contains("invalid_grant") {
                 Keychain.set(nil, for: "refresh_token")
                 throw GoogleError.notConnected
@@ -240,9 +240,14 @@ final class GoogleAuth {
         return try JSONDecoder().decode(TokenResponse.self, from: data)
     }
 
+    /// Cryptographically random. Never falls back to zeros: if the system RNG fails, the arc4random-backed
+    /// SystemRandomNumberGenerator (also a CSPRNG) is used instead.
     static func randomURLSafe(_ bytes: Int) -> String {
         var b = [UInt8](repeating: 0, count: bytes)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes, &b)
+        if SecRandomCopyBytes(kSecRandomDefault, bytes, &b) != errSecSuccess {
+            var g = SystemRandomNumberGenerator()
+            b = (0..<bytes).map { _ in UInt8.random(in: .min ... .max, using: &g) }
+        }
         return Data(b).base64URL
     }
 }
@@ -257,6 +262,10 @@ extension Data {
 // MARK: - Loopback HTTP server (127.0.0.1 only, one request)
 
 final class LoopbackServer: @unchecked Sendable {
+    /// Only the redirect carrying this value counts. Anything else on the port (another app, a web page
+    /// probing localhost) is answered with 400 and neither ends nor changes the sign-in.
+    private let expectedState: String
+    init(expectedState: String) { self.expectedState = expectedState }
     private var listener: NWListener?
     private var continuation: CheckedContinuation<[String: String], Error>?
     private let queue = DispatchQueue(label: "orgize.oauth.loopback")
@@ -320,7 +329,13 @@ final class LoopbackServer: @unchecked Sendable {
             }
             let comps = URLComponents(string: "http://127.0.0.1\(path)")
             var params: [String: String] = [:]
-            for item in comps?.queryItems ?? [] { params[item.name] = item.value ?? "" }
+            for item in comps?.queryItems ?? [] where params[item.name] == nil { params[item.name] = item.value ?? "" }
+            // Constant-time comparison, so the state can't be guessed byte by byte.
+            let given = Array((params["state"] ?? "").utf8), want = Array(self.expectedState.utf8)
+            guard given.count == want.count, zip(given, want).reduce(0, { $0 | ($1.0 ^ $1.1) }) == 0 else {
+                self.respond(conn, status: "400 Bad Request", body: "")
+                return
+            }
             let ok = params["code"] != nil
             let html = """
             <!doctype html><html lang="de"><meta charset="utf-8"><title>orguys</title>

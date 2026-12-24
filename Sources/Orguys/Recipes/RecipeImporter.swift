@@ -50,23 +50,16 @@ enum RecipeImporter {
 
     /// True for https URLs on public host names (no IP literals in private ranges, no localhost, no user:pass@).
     static func isPublicHTTPS(_ u: URL) -> Bool {
-        guard u.scheme?.lowercased() == "https", let host = u.host?.lowercased(), host.contains("."),
-              u.user == nil, u.password == nil else { return false }
-        if host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".localhost") || host.hasSuffix(".internal")
-            || host.hasSuffix(".lan") || host.hasSuffix(".home.arpa") { return false }
-        let parts = host.split(separator: ".").compactMap { Int($0) }
-        if parts.count == 4 { // IPv4 literal
-            let (a, b) = (parts[0], parts[1])
-            if a == 10 || a == 127 || a == 0 || (a == 169 && b == 254) || (a == 172 && (16...31).contains(b))
-                || (a == 192 && b == 168) || (a == 100 && (64...127).contains(b)) { return false }
-        }
-        if host.contains(":") { return false } // IPv6 literals: not needed for recipe sites
-        return true
+        guard u.scheme?.lowercased() == "https", let host = u.host, u.user == nil, u.password == nil,
+              u.port == nil || u.port == 443 else { return false }
+        return PublicAddress.isPublicHostName(host)
     }
 
     /// Downloads at most `limit` bytes; refuses bigger responses.
     private static func fetch(_ url: URL, limit: Int, accept: String) async throws -> (Data, HTTPURLResponse) {
         try NetworkPolicy.check(.recipeImport)
+        // The name must also resolve to public addresses only (no rebinding into the local network).
+        guard isPublicHTTPS(url), let host = url.host, await PublicAddress.resolvesToPublic(host) else { throw ImportError.blocked }
         var req = URLRequest(url: url)
         req.setValue(accept, forHTTPHeaderField: "Accept")
         req.httpShouldHandleCookies = false
@@ -128,8 +121,9 @@ enum RecipeImporter {
         var hashes = [RecipeImages.image(main).flatMap(RecipeImages.fingerprint)].compactMap { $0 }
         var files: [String] = []
         for i in urls.indices {
-            guard let data = loaded[i], let img = NSImage(data: data),
-                  let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil), cg.width >= 320, cg.height >= 200,
+            // Decoded only through the size-checked path, never as the full original.
+            guard let data = loaded[i], let size = RecipeImages.pixelSize(data), size.w >= 320, size.h >= 200,
+                  let small = RecipeImages.safeDownscaled(data, maxSide: 960), let img = NSImage(data: small),
                   let h = RecipeImages.fingerprint(img), !hashes.contains(where: { RecipeImages.similar($0, h) }),
                   let file = RecipeImages.store(data, name: "\(id.uuidString)-\(files.count + 1)") else { continue }
             hashes.append(h)
@@ -185,7 +179,8 @@ final class SafeRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable
     static let shared = SafeRedirects()
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? {
-        guard let u = request.url, RecipeImporter.isPublicHTTPS(u), (task.currentRequest?.url).map(RecipeImporter.isPublicHTTPS) ?? true
+        guard let u = request.url, RecipeImporter.isPublicHTTPS(u), (task.currentRequest?.url).map(RecipeImporter.isPublicHTTPS) ?? true,
+              let host = u.host, await PublicAddress.resolvesToPublic(host)
         else { return nil }
         return request
     }
@@ -199,7 +194,7 @@ enum RecipeImages {
     static func store(_ data: Data, id: UUID) -> String? { store(data, name: id.uuidString) }
 
     static func store(_ data: Data, name base: String) -> String? {
-        guard let src = NSImage(data: data), let jpeg = downscaled(src, maxSide: 960) else { return nil }
+        guard let jpeg = safeDownscaled(data, maxSide: 960) else { return nil }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = "\(base).jpg"
         do { try jpeg.write(to: folder.appendingPathComponent(name), options: .atomic) } catch { return nil }
@@ -207,8 +202,15 @@ enum RecipeImages {
         return name
     }
 
+    /// Stored names are plain file names; anything else (a path, "..") never reaches the file system.
+    static func safeName(_ file: String) -> String? {
+        let name = (file as NSString).lastPathComponent
+        guard name == file, !name.hasPrefix("."), !name.isEmpty, name.count <= 120 else { return nil }
+        return name
+    }
+
     static func image(_ file: String?) -> NSImage? {
-        guard let file else { return nil }
+        guard let file = file.flatMap(safeName) else { return nil }
         if let img = cache.object(forKey: file as NSString) { return img }
         guard let img = NSImage(contentsOf: folder.appendingPathComponent(file)) else { return nil }
         cache.setObject(img, forKey: file as NSString)
@@ -216,6 +218,7 @@ enum RecipeImages {
     }
 
     static func remove(_ file: String) {
+        guard let file = safeName(file) else { return }
         cache.removeObject(forKey: file as NSString)
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(file))
     }
@@ -234,6 +237,33 @@ enum RecipeImages {
     }
 
     static func similar(_ a: UInt64, _ b: UInt64) -> Bool { (a ^ b).nonzeroBitCount <= 10 }
+
+    /// Largest picture decoded at all (a tiny file can claim huge dimensions and exhaust memory).
+    static let maxPixels = 60_000_000
+
+    /// Pixel size from the file header only (no decoding).
+    static func pixelSize(_ data: Data) -> (w: Int, h: Int)? {
+        let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let src = CGImageSourceCreateWithData(data as CFData, opts),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, opts) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return (w, h)
+    }
+
+    /// Reads only the header first, refuses absurd sizes, then lets ImageIO decode straight to the small size.
+    static func safeDownscaled(_ data: Data, maxSide: Int) -> Data? {
+        let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let src = CGImageSourceCreateWithData(data as CFData, opts), CGImageSourceGetCount(src) >= 1,
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, opts) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
+              w > 0, h > 0, w <= 40_000, h <= 40_000, w * h <= maxPixels else { return nil }
+        let thumbOpts = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                         kCGImageSourceCreateThumbnailWithTransform: true,
+                         kCGImageSourceShouldCacheImmediately: false,
+                         kCGImageSourceThumbnailMaxPixelSize: maxSide] as CFDictionary
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts) else { return nil }
+        return downscaled(NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)), maxSide: CGFloat(maxSide))
+    }
 
     private static func downscaled(_ img: NSImage, maxSide: CGFloat) -> Data? {
         guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }

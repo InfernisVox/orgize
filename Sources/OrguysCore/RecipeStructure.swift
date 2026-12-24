@@ -79,6 +79,13 @@ public enum RecipeStructure {
         return total > 0 ? total : nil
     }
 
+    /// Minutes for a step timer: only when the text itself names a time ("30 Minuten marinieren",
+    /// "20 min backen"), never the estimate in `RecipeStep.minutes`.
+    public static func timerMinutes(_ text: String) -> Int? {
+        guard let m = minutes(in: text), m <= 24 * 60 else { return nil }
+        return m
+    }
+
     public static func isPassive(_ text: String) -> Bool {
         let t = text.lowercased()
         return passiveWords.contains { t.contains($0) }

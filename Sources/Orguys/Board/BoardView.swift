@@ -100,6 +100,8 @@ struct BoardView: View {
             }
         }
         .onDisappear { input.stop(); viewportTask?.cancel(); saveViewport() }
+        // A new filter frames what is left on the board.
+        .onChange(of: store.taskFilter) { _, _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { fitAll() } }
         .onReceive(NotificationCenter.default.publisher(for: .orgizeNewNode)) { note in
             let asSubtask = (note.object as? Bool) ?? false
             addNodeFromCommand(asSubtask: asSubtask)
@@ -176,6 +178,7 @@ struct BoardView: View {
             )
             .frame(width: Self.nodeWidth)
             .fixedSize(horizontal: false, vertical: true)
+            .opacity(filterSets.map { $0.matches.contains(task.id) ? 1 : 0.4 } ?? 1)
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(Theme.accent, lineWidth: 2).opacity(multi.contains(task.id) ? 1 : 0).allowsHitTesting(false))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { sizes[task.id] = $0 }
@@ -254,6 +257,15 @@ struct BoardView: View {
             .padding(.bottom, Theme.l)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topLeading) {
+            // Top left: the bottom holds the zoom controls, the top right the suggestions card.
+            if multi.count > 1 {
+                MultiEditBar(ids: multi)
+                    .padding(Theme.l)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.25), value: multi.count > 1)
         .overlay(alignment: .top) {
             if let toast {
                 Text(toast)
@@ -349,6 +361,18 @@ struct BoardView: View {
 
     private func isVisible(_ t: TaskItem) -> Bool {
         inProject(t) && !(hideDone && t.isDone && t.archivedAt == nil) && (showArchive || t.archivedAt == nil)
+            && passesFilter(t)
+    }
+
+    /// The filter from the bar above (shared with the list): matches stay, their parents stay faded for context.
+    private var filterSets: (matches: Set<UUID>, context: Set<UUID>)? {
+        guard store.taskFilter.isActive else { return nil }
+        return store.taskFilter.visibleIDs(in: store.data.tasks.filter(inProject))
+    }
+
+    private func passesFilter(_ t: TaskItem) -> Bool {
+        guard let f = filterSets else { return true }
+        return f.matches.contains(t.id) || f.context.contains(t.id)
     }
 
     /// Archived tasks of the project on screen (or of all projects in the overview).
@@ -547,6 +571,28 @@ struct BoardView: View {
             Button("Aus dem Archiv holen") { store.unarchive(multi) }
         } else {
             Button("Ins Archiv") { store.archive(multi); store.selectedIDs = [] }
+        }
+        Divider()
+        let ids = multi
+        Menu("Status für alle") {
+            ForEach(TaskStatus.allCases) { s in Button(s.label) { store.editMany(ids, .status(s)) } }
+        }
+        Menu("Priorität für alle") {
+            ForEach(Priority.allCases.reversed()) { p in Button(p.label) { store.editMany(ids, .priority(p)) } }
+        }
+        Menu("Zeitraum für alle") {
+            Button("Heute") { store.editMany(ids, .dates(start: Date(), end: Date())) }
+            Button("Morgen") { let d = Cal.add(days: 1, to: Cal.day(Date())); store.editMany(ids, .dates(start: d, end: d)) }
+            Button("Diese Woche") {
+                let today = Cal.day(Date())
+                let wd = (Cal.shared.component(.weekday, from: today) + 5) % 7 // Mo = 0
+                store.editMany(ids, .dates(start: today, end: Cal.add(days: 6 - wd, to: today)))
+            }
+            Divider()
+            Button("Einen Tag später") { store.editMany(ids, .shiftDays(1)) }
+            Button("Eine Woche später") { store.editMany(ids, .shiftDays(7)) }
+            Divider()
+            Button("Daten entfernen") { store.editMany(ids, .clearDates) }
         }
         Divider()
         Button("\(multi.count) Knoten löschen", role: .destructive) { store.deleteMany(multi) }

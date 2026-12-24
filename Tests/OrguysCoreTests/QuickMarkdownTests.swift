@@ -49,6 +49,9 @@ struct NutritionEstimateTests {
         #expect(try one(100, "g", "Sesamöl").fat == 100)
         #expect(try one(1, "Packung", "Champignons", note: "ca. 250 g").kcal == 55)
         #expect(try one(1, "Packung", "Backpulver").kcal < 10)
+        #expect(try one(8, nil, "Reispapier").kcal < 300, "eight sheets are not 800 g of rice")
+        #expect(try one(250, "g", "Maronen").carbs == 90)
+        #expect(try one(40, "g", "Walnusskerne").fat == 26)
     }
 
     @Test func brokenSourceValuesAreReplaced() {

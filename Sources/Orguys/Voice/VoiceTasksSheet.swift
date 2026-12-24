@@ -8,7 +8,7 @@ struct VoiceTasksRequest: Identifiable {
 
 /// Speak (or type) several tasks at once → check and edit the list → pick a category for each → add.
 struct VoiceTasksSheet: View {
-    enum Step { case speak, thinking, review, categories }
+    enum Step { case speak, thinking, review, categories, people }
     struct Draft: Identifiable, Equatable {
         var id = UUID()
         var text: String
@@ -32,6 +32,8 @@ struct VoiceTasksSheet: View {
     @ViewState private var drafts: [Draft]
     @ViewState private var creatingFor: UUID?
     @ViewState private var newName = ""
+    /// Answers for names that are not in the people list (key: normalised name).
+    @ViewState private var nameChoices: [String: NameChoice] = [:]
     @FocusState private var focusedDraft: UUID?
     private let autoStart: Bool
 
@@ -75,6 +77,7 @@ struct VoiceTasksSheet: View {
             case .thinking: thinking
             case .review: review
             case .categories: categories
+            case .people: peopleStep
             }
         }
         .padding(22)
@@ -105,11 +108,25 @@ struct VoiceTasksSheet: View {
                     if i < 2 { Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.mutedText) }
                 }
             }
+            Button { close() } label: {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.mutedText)
+                    .frame(width: 24, height: 24).background(Circle().fill(Theme.muted.opacity(0.7)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain).padding(.leading, 6)
+            .help("Schließen – nichts wird hinzugefügt (esc)")
+            .accessibilityLabel("Schließen")
         }
     }
 
+    /// Closes without adding anything; a running recording is discarded at once.
+    private func close() {
+        Task { await recorder.cancel() }
+        dismiss()
+    }
+
     private var stepIndex: Int {
-        switch step { case .speak, .thinking: 0; case .review: 1; case .categories: 2 }
+        switch step { case .speak, .thinking: 0; case .review: 1; case .categories, .people: 2 }
     }
 
     // MARK: 1 · Speak
@@ -144,7 +161,7 @@ struct VoiceTasksSheet: View {
             .background(RoundedRectangle(cornerRadius: 10).fill(Theme.muted.opacity(0.5)))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.border))
             HStack {
-                Button("Abbrechen") { dismiss() }.buttonStyle(OutlineButtonStyle())
+                Button("Abbrechen") { close() }.buttonStyle(OutlineButtonStyle())
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button {
@@ -165,7 +182,8 @@ struct VoiceTasksSheet: View {
                     await recorder.stop()
                     text = [text, recorder.finalText].filter { !$0.isEmpty }.joined(separator: " ")
                 } else {
-                    await recorder.start()
+                    // Pressed by hand: this recording may go on while you work in another app.
+                    await recorder.start(explicit: true)
                 }
             }
         } label: {
@@ -198,6 +216,8 @@ struct VoiceTasksSheet: View {
         case .preparing(let s): s
         case .failed(let s): s
         case .idle where recorder.notice != nil: recorder.notice!
+        case .listening where recorder.explicit:
+            "Läuft weiter, auch wenn du in eine andere App wechselst (höchstens 10 Minuten, im Dock steht dann „REC“). Sperren oder Ruhezustand beenden sie."
         default: "Mehrere Aufgaben auf einmal sind okay, mit Zeit und Personen: „morgen“, „bis Freitag“, „für Anna“. Erkennung auf diesem Mac, ohne Internet."
         }
     }
@@ -290,10 +310,10 @@ struct VoiceTasksSheet: View {
             Group {
                 if isSub {
                     Button { outdent(id) } label: { Image(systemName: "arrow.left.to.line").font(.system(size: 12)) }
-                        .help("Eigene Aufgabe (⇧⇥)")
+                        .help("Eigene Aufgabe (⇧⇥)").accessibilityLabel("Eigene Aufgabe")
                 } else if canIndent {
                     Button { indent(id) } label: { Image(systemName: "arrow.right.to.line").font(.system(size: 12)) }
-                        .help("Unteraufgabe der Aufgabe darüber (⇥)")
+                        .help("Unteraufgabe der Aufgabe darüber (⇥)").accessibilityLabel("Unteraufgabe der Aufgabe darüber (⇥)")
                 }
             }
             .buttonStyle(.plain).foregroundStyle(Theme.mutedText).padding(.top, 3)
@@ -321,7 +341,14 @@ struct VoiceTasksSheet: View {
             }
             if let w = QuickAddPanel.when(v) { Badge(text: w, systemImage: "calendar") }
             if let p = v.priority { PriorityBadge(priority: p) }
-            ForEach(v.people, id: \.self) { Badge(text: $0, systemImage: "person") }
+            ForEach(v.people, id: \.self) { n in
+                if case .known = PeopleMatch.match(n, in: store.data.people) {
+                    Badge(text: n, systemImage: "person")
+                } else {
+                    Badge(text: n + " · neu", systemImage: "person.badge.plus")
+                        .help("„\(n)“ steht nicht in deiner Personenliste. orguys fragt vor dem Hinzufügen nach.")
+                }
+            }
             ForEach(v.notes, id: \.self) { Badge(text: $0, systemImage: "clock") }
         }
     }
@@ -346,9 +373,8 @@ struct VoiceTasksSheet: View {
                 Button("Zurück") { withAnimation(Theme.snappy) { step = .review } }.buttonStyle(OutlineButtonStyle())
                 Spacer()
                 let subs = chosen.filter { parent(of: $0) != nil }.count, tops = chosen.count - subs
-                Button((tops == 1 ? "1 Aufgabe" : "\(tops) Aufgaben") + (subs == 0 ? "" : " + \(subs) Unteraufgabe\(subs == 1 ? "" : "n")") + " hinzufügen") {
-                    store.addDictatedTasks(chosen.map { ($0.id, $0.text, $0.projectID, parent(of: $0)) })
-                    dismiss()
+                Button(unknownNames.isEmpty ? addTitle : "Weiter zu den Personen") {
+                    if unknownNames.isEmpty { add() } else { withAnimation(Theme.snappy) { step = .people } }
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
@@ -393,6 +419,101 @@ struct VoiceTasksSheet: View {
             Text("Unteraufgabe").font(.ui(11.5)).foregroundStyle(Theme.mutedText)
         }
         .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 3)
+    }
+
+    // MARK: 5 · People (only when names were heard that are not in the list)
+
+    /// Names in the chosen tasks that match nobody in the people list, each once.
+    private var unknownNames: [String] {
+        let names = chosen.flatMap {
+            TypedTaskParser.parse($0.text, knownPeople: store.data.people.map(\.name), projects: store.data.projects.map(\.name)).people
+        }
+        return PeopleMatch.unknownNames(names, in: store.data.people)
+    }
+
+    private var addTitle: String {
+        let subs = chosen.filter { parent(of: $0) != nil }.count, tops = chosen.count - subs
+        return (tops == 1 ? "1 Aufgabe" : "\(tops) Aufgaben") + (subs == 0 ? "" : " + \(subs) Unteraufgabe\(subs == 1 ? "" : "n")") + " hinzufügen"
+    }
+
+    private func add() {
+        // Only answers for names still unknown count; a choice must point at a person that still exists.
+        let names = unknownNames
+        let answers = nameChoices.filter { k, _ in names.contains { PeopleMatch.normalized($0) == k } }
+        guard names.allSatisfy({ answers[PeopleMatch.normalized($0)] != nil }) else { return }
+        store.addDictatedTasks(chosen.map { ($0.id, $0.text, $0.projectID, parent(of: $0)) }, names: answers)
+        dismiss()
+    }
+
+    private var peopleStep: some View {
+        let names = unknownNames
+        let open = names.filter { nameChoices[PeopleMatch.normalized($0)] == nil }.count
+        return VStack(alignment: .leading, spacing: Theme.m) {
+            Text(names.count == 1 ? "Diesen Namen gibt es noch nicht in deiner Personenliste. Soll er hinzugefügt werden?"
+                 : "Diese Namen gibt es noch nicht in deiner Personenliste. Soll jeder hinzugefügt werden?")
+                .font(.ui(13)).foregroundStyle(Theme.mutedText).fixedSize(horizontal: false, vertical: true)
+            list {
+                ForEach(names, id: \.self) { personRow($0) }
+            }
+            HStack {
+                Button("Zurück") { withAnimation(Theme.snappy) { step = .categories } }.buttonStyle(OutlineButtonStyle())
+                if open > 0 {
+                    Text(open == 1 ? "Noch 1 Name offen" : "Noch \(open) Namen offen").font(.ui(12)).foregroundStyle(Theme.mutedText)
+                }
+                Spacer()
+                Button(addTitle) { add() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(open > 0 || chosen.isEmpty)
+            }
+        }
+    }
+
+    private func personRow(_ name: String) -> some View {
+        let key = PeopleMatch.normalized(name)
+        let choice = nameChoices[key]
+        let similar: Person? = {
+            if case .unknown(let s?) = PeopleMatch.match(name, in: store.data.people) { return store.data.people.first { $0.id == s } }
+            return nil
+        }()
+        func pick(_ c: NameChoice) { withAnimation(Theme.snappy) { nameChoices[key] = c } }
+        func chip(_ title: String, _ icon: String, _ c: NameChoice) -> some View {
+            let on = choice == c
+            return Button { pick(c) } label: {
+                Label(title, systemImage: icon).font(.ui(12.5, on ? .semibold : .medium)).lineLimit(1)
+                    .padding(.horizontal, 10).frame(height: 28)
+                    .background(Capsule().fill(on ? Theme.accent : Theme.background))
+                    .foregroundStyle(on ? Theme.onAccent : Theme.foreground)
+                    .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.border))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        let other: Person? = { if case .person(let id) = choice, id != similar?.id { return store.data.people.first { $0.id == id } }; return nil }()
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "person.badge.plus").foregroundStyle(Theme.accent)
+                Text(name).font(.ui(14.5, .semibold))
+                if let similar { Text("Meintest du \(similar.name)?").font(.ui(12)).foregroundStyle(Theme.mutedText) }
+                Spacer()
+            }
+            HStack(spacing: 6) {
+                chip("Hinzufügen", "plus", .create)
+                if let similar { chip("Ist \(similar.name)", "person.fill.checkmark", .person(similar.id)) }
+                if !store.data.people.isEmpty {
+                    Menu {
+                        ForEach(store.data.people) { p in Button(p.name) { pick(.person(p.id)) } }
+                    } label: {
+                        Text(other.map { "Ist \($0.name)" } ?? "Andere Person …").font(.ui(12.5, other == nil ? .medium : .semibold))
+                    }
+                    .menuStyle(.button).fixedSize()
+                }
+                chip("Nicht hinzufügen", "xmark", .skip)
+                    .help("Die Aufgabe bekommt keine Person; der Name bleibt in den Notizen stehen.")
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.muted.opacity(0.55)))
     }
 
     /// Picker for one draft, or for all of them when `id` is nil.

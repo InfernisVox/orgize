@@ -8,12 +8,15 @@ struct IslandView: View {
     let onCollapse: () -> Void
     var onMove: (IslandController.Gesture) -> Void = { _ in }
     var onResize: (IslandController.Gesture) -> Void = { _ in }
+    var onWings: () -> Void = {}
+    var onDragOver: (Bool) -> Void = { _ in }
 
     @AppStorage("islandQuickNote") private var selectedNote = 0
     @ViewState private var converted: UUID?
     @ViewState private var converting = false
     @ViewState private var moveActive = false
     @ViewState private var resizeActive = false
+    @ViewState private var dropping = false
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -54,6 +57,8 @@ struct IslandView: View {
             .overlay(alignment: .bottomTrailing) { if expanded { resizeGrip(corner: corner) } }
             // Content is revealed by the growing shape, like a curtain from the top.
             .clipShape(shape)
+            .contentShape(shape)
+            .modifier(ShelfDrop(on: s.showShelf, over: $dropping, changed: onDragOver))
             // Soft shadow in two layers; the window has room for it (IslandModel.shadowMargin).
             .shadow(color: .black.opacity(expanded || floating ? 0.22 : 0), radius: expanded ? 18 : 9, y: expanded ? 8 : 4)
             .shadow(color: .black.opacity(expanded || floating ? 0.18 : 0), radius: 2, y: 1)
@@ -61,6 +66,8 @@ struct IslandView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .environment(\.colorScheme, .dark)
         .onChange(of: editorFocused) { _, f in model.editing = f }
+        // A longer date or count needs wider wings.
+        .onChange(of: IslandView.wingWidth(s, store.planner)) { _, _ in onWings() }
     }
 
     @ViewBuilder
@@ -94,22 +101,23 @@ struct IslandView: View {
 
     /// Small handle at the top: drag along the edge, or down to let the island float.
     private var moveGrip: some View {
-        Group {
-            if model.atNotch {
-                // Over the notch the middle is the camera: the handle sits left of it, in the menu-bar band.
-                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(Theme.beige.opacity(moveActive ? 0.9 : 0.4))
-                    .frame(width: 30, height: max(18, model.topInset))
-                    .offset(x: -model.notchSize.width / 2 - 26)
-            } else {
-                Capsule()
-                    .fill(Theme.beige.opacity(moveActive ? 0.7 : 0.28))
-                    .frame(width: 38, height: 4)
-                    .frame(width: 90, height: 14)
-                    .padding(.top, model.floating ? 3 : max(2, model.topInset - 14))
-            }
+        // One view with one identity for both looks: while dragging, the island leaves the notch, and swapping
+        // the view then would cut the gesture off in the middle (position lost, island stuck in "dragging").
+        let notch = model.atNotch
+        let band = max(18, model.topInset)
+        return ZStack(alignment: .bottom) {
+            Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(Theme.beige.opacity(moveActive ? 0.95 : 0.55))
+                .frame(maxHeight: .infinity)
+                .opacity(notch ? 1 : 0)
+            Capsule()
+                .fill(Theme.beige.opacity(moveActive ? 0.7 : 0.28))
+                .frame(width: 38, height: 4)
+                .padding(.bottom, model.floating ? 6 : 8)
+                .opacity(notch ? 0 : 1)
         }
+        .frame(width: notch ? 44 : 90, height: model.floating ? 18 : band)
         .contentShape(Rectangle())
         .pointerStyle(moveActive ? .grabActive : .grabIdle)
         .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
@@ -119,6 +127,9 @@ struct IslandView: View {
             }
             .onEnded { _ in moveActive = false; onMove(.ended) })
         .help("Ziehen zum Verschieben: oben entlang oder nach unten frei platzieren")
+        // Over the notch the middle is the camera: the handle sits left of it, in the menu-bar band.
+        // Last, so that the area to grab moves along with the symbol.
+        .offset(x: notch ? -model.notchSize.width / 2 - 26 : 0)
     }
 
     /// Corner handle at the bottom right: drag to change width and height.
@@ -144,10 +155,28 @@ struct IslandView: View {
 
     // MARK: Collapsed: two tiny "live activity" wings beside the notch
 
+    @ViewBuilder
     private func collapsedContent(_ s: IslandSettings, size: CGSize, middle: CGFloat?) -> some View {
-        let wing = CGFloat(s.wingWidth)
+        if model.coveredLeft > 0 || model.coveredRight > 0 {
+            let both = s.leftWing != .none && s.rightWing != .none && s.leftWing != s.rightWing
+            ViewThatFits(in: .horizontal) {
+                if both { HStack(spacing: 10) { wingView(s.leftWing); wingView(s.rightWing) }.fixedSize() }
+                wingView(s.leftWing == .none ? s.rightWing : s.leftWing).fixedSize()
+                Color.clear.frame(width: 1)
+            }
+            .padding(.horizontal, IslandView.wingInset)
+            .frame(width: max(0, size.width - model.coveredLeft - model.coveredRight), height: size.height)
+            .padding(.leading, model.coveredLeft).padding(.trailing, model.coveredRight)
+        } else {
+            wings(s, size: size, middle: middle)
+        }
+    }
+
+    private func wings(_ s: IslandSettings, size: CGSize, middle: CGFloat?) -> some View {
+        let wing = model.wingWidth
+        let ear = IslandView.wingInset
         return HStack(spacing: 0) {
-            wingView(s.leftWing).frame(width: wing)
+            wingView(s.leftWing).padding(.leading, ear).frame(width: wing)
             if let middle {
                 Spacer().frame(width: middle)
             } else {
@@ -164,10 +193,33 @@ struct IslandView: View {
                 }
                 .frame(width: max(0, size.width - wing * 2))
             }
-            wingView(s.rightWing).frame(width: wing)
+            wingView(s.rightWing).padding(.trailing, ear).frame(width: wing)
         }
         .frame(height: size.height)
         .clipped()
+    }
+
+    /// The closed shape curves inwards at its outer edge; wing content keeps clear of that.
+    static let wingInset: CGFloat = 8
+
+    /// Width the wings need so nothing in them is cut off („−12 T“, „morgen“). Both sides get the same width,
+    /// so the island stays centred on the notch. 0 = the user hid the wings.
+    static func wingWidth(_ s: IslandSettings, _ planner: Planner) -> CGFloat {
+        let wanted = CGFloat(s.wingWidth)
+        guard wanted >= 12 else { return wanted }
+        func need(_ wing: IslandSettings.Wing) -> CGFloat {
+            let text: String, size: CGFloat
+            switch wing {
+            case .openCount: text = planner.openCount == 0 ? "✓" : "\(planner.openCount)"; size = 12
+            case .nextDue:
+                guard let end = planner.upcoming(limit: 1).first?.interval?.end else { return 0 }
+                text = shortDue(end); size = 11
+            default: return 0
+            }
+            let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
+            return ceil((text as NSString).size(withAttributes: [.font: font]).width) + wingInset + 6
+        }
+        return max(wanted, need(s.leftWing), need(s.rightWing))
     }
 
     @ViewBuilder
@@ -184,7 +236,7 @@ struct IslandView: View {
             if let next = planner.upcoming(limit: 1).first, let i = next.interval {
                 Text(IslandView.shortDue(i.end))
                     .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .lineLimit(1).fixedSize()
                     .foregroundStyle(i.end < Cal.day(Date()) ? Color.red : Theme.lime)
                     .help("Als Nächstes: \(next.title)")
             } else {
@@ -217,6 +269,8 @@ struct IslandView: View {
     private func expandedContent(_ s: IslandSettings) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if s.showMusic, let t = NowPlaying.shared.track { MusicStrip(track: t) }
+            IslandTimers()
+            if s.showShelf && (dropping || !IslandShelf.shared.files.isEmpty) { IslandShelfRow(over: dropping) }
             columns(s)
         }
         .foregroundStyle(Theme.beige)

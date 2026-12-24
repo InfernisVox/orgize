@@ -9,9 +9,36 @@ struct ProjectsPage: View {
 
     var body: some View {
         if let pid = store.currentProjectID, store.project(pid) != nil {
-            TimelineDock(projectID: pid) { BoardView().id(pid) }
+            TimelineDock(projectID: pid) {
+                VStack(spacing: 0) {
+                    TaskViewBar()
+                    if store.taskView == .kanban { KanbanView() } else if store.taskViewIsList {
+                        // Own column, so the card never covers dates and people of the rows.
+                        HStack(alignment: .top, spacing: 0) { TaskListView(); slotCard(pid) }
+                    } else {
+                        BoardView().id(pid).overlay(alignment: .topTrailing) { slotCard(pid) }
+                    }
+                }
+            }
         } else {
-            TimelineDock(projectID: nil) { OverviewView() }
+            TimelineDock(projectID: nil) {
+                VStack(spacing: 0) {
+                    TaskViewBar()
+                    if store.taskView == .kanban { KanbanView() } else if store.taskViewIsList {
+                        HStack(alignment: .top, spacing: 0) { TaskListView(); slotCard(nil) }
+                    } else {
+                        OverviewView()
+                    }
+                }
+            }
+        }
+    }
+
+    /// Time suggestions appear by themselves in hobby projects (DIY …).
+    @ViewBuilder
+    private func slotCard(_ pid: UUID?) -> some View {
+        if pid.map({ store.hobbyProjectIDs.contains($0) }) ?? !store.hobbyProjectIDs.isEmpty {
+            SlotSuggestionsCard(projectID: pid).padding(Theme.l)
         }
     }
 }

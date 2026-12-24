@@ -2,11 +2,36 @@ import SwiftUI
 import OrguysCore
 
 /// Label in the macOS menu bar: icon plus the current focus task.
+/// Ticks every half minute, from the first time somebody looks.
+@MainActor @Observable
+final class MinuteClock {
+    static let shared = MinuteClock()
+    private(set) var now = Date()
+    @ObservationIgnored private var timer: Timer?
+    private init() {
+        let t = Timer(timeInterval: 30, repeats: true) { _ in MainActor.assumeIsolated { MinuteClock.shared.now = Date() } }
+        t.tolerance = 5
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+}
+
 struct MenuBarLabel: View {
     @Environment(AppStore.self) private var store
     var body: some View {
+        // No TimelineView here: in a menu bar label it redraws without end and the app never finishes starting.
+        label(nextEvent ? MinuteClock.shared.now : Date())
+    }
+    @AppStorage("menuBar.nextEvent") private var nextEvent = false
+
+    @ViewBuilder private func label(_ now: Date) -> some View {
         let focus = store.planner.focus
-        if store.data.showFocusInMenuBar, let focus {
+        let next = nextEvent ? store.data.events.filter { !$0.isAllDay && !$0.isFromOrgize && $0.start > now && $0.start < now.addingTimeInterval(7200) }.min { $0.start < $1.start } : nil
+        if let e = next {
+            let m = Int((e.start.timeIntervalSince(now) / 60).rounded(.up))
+            let title = e.title.count > 22 ? String(e.title.prefix(21)) + "…" : e.title
+            Label { Text("\(title) · \(m < 60 ? "in \(m) Min." : Fmt.time.string(from: e.start))") } icon: { Image(nsImage: Logo.menuBarImage) }
+        } else if store.data.showFocusInMenuBar, let focus {
             let title = focus.title.isEmpty ? "Ohne Titel" : focus.title
             Label { Text(title.count > 26 ? String(title.prefix(25)) + "…" : title) } icon: { Image(nsImage: Logo.menuBarImage) }
         } else {
@@ -31,6 +56,9 @@ struct MenuBarView: View {
                 FocusCard(task: focus, planner: planner, open: { open(focus.id) })
             } else {
                 Text("Keine offenen Aufgaben 🎉").foregroundStyle(.secondary).font(Typo.callout)
+            }
+            if FocusTimer.shared.isActive {
+                HStack { Label(store.task(FocusTimer.shared.taskID)?.title ?? "Fokus", systemImage: "timer").font(.ui(13, .medium)).lineLimit(1); Spacer(); FocusTimerControls() }
             }
             weekSection(planner)
             todaySection(planner)
@@ -106,6 +134,10 @@ struct MenuBarView: View {
                             .font(Typo.subhead).monospacedDigit().foregroundStyle(.secondary)
                             .frame(width: 64, alignment: .leading)
                         Text(e.title).font(Typo.callout).lineLimit(1)
+                        if let u = e.meetingURL, e.end > Date() {
+                            Spacer(minLength: 4)
+                            Button("Beitreten") { NSWorkspace.shared.open(u) }.buttonStyle(OutlineButtonStyle(height: 26))
+                        }
                     }
                 }
             }
@@ -137,7 +169,7 @@ struct MenuBarView: View {
                 .buttonStyle(GhostButtonStyle())
             Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
                 .buttonStyle(GhostButtonStyle())
-                .help("Beenden")
+                .help("Beenden").accessibilityLabel("Beenden")
         }
         .font(.ui(15))
     }

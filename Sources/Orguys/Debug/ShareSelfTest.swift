@@ -7,7 +7,41 @@ import OrguysCore
 /// friends' ticks, sends one tick and a servings change itself, prints the result and ends the session.
 @MainActor
 enum ShareSelfTest {
+    /// `--list-selftest <server>`: the same for the shared shopping list.
+    private static func runList(_ address: String) {
+        let store = AppStore(sample: true)
+        store.updateShare { $0.serverURL = address; $0.displayName = "orguys-Test" }
+        store.setNetwork(.cookShare, true)
+        store.mutate { $0.shopping = [] }
+        for t in ["2 l Milch", "Brot", "Bananen"] { store.addShoppingText(t) }
+        store.onChanged = { ShoppingShareSession.shared.syncLocal() }
+        func show(_ when: String) {
+            print("LIST \(when):", store.data.shopping.map { "\($0.done ? "[x]" : "[ ]") \($0.emoji) \($0.name) \($0.quantities ?? []) \(Catalog.category($0.categoryID).name)" })
+            fflush(stdout)
+        }
+        Task { @MainActor in
+            let share = ShoppingShareSession.shared
+            await share.start(store: store)
+            print("STATUS \(share.status)\nLINK \(share.link?.absoluteString ?? "-")\nPIN \(share.pin ?? "-")")
+            show("start")
+            guard share.status == .live else { exit(2) }
+            let wait = Double(ProcessInfo.processInfo.environment["SELFTEST_WAIT"] ?? "20") ?? 20
+            for i in 1...4 {
+                try? await Task.sleep(for: .seconds(wait / 4))
+                show("\(i)/4 \(share.status) \(share.people)")
+                if i == 1 { store.addShoppingText("Butter") }
+            }
+            await share.end()
+            print("ENDED \(share.status)"); fflush(stdout)
+            exit(0)
+        }
+        RunLoop.main.run()
+    }
+
     static func runIfRequested() {
+        if let i = CommandLine.arguments.firstIndex(of: "--list-selftest"), CommandLine.arguments.count > i + 1 {
+            runList(CommandLine.arguments[i + 1]); return
+        }
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--share-selftest"), args.count > i + 1 else { return }
         let store = AppStore(sample: true)

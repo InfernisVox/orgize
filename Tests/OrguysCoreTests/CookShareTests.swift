@@ -90,6 +90,38 @@ struct CookShareTests {
         #expect(old.share == ShareSettings())
     }
 
+    @Test func englishVersionTravelsAlongsideGerman() throws {
+        let r = Recipe(title: "Pasta", servings: 2,
+                       ingredients: [RecipeIngredient(text: "2 EL Öl", amount: 2, unit: "EL", name: "Öl"),
+                                     RecipeIngredient(text: "1 Zehe Knoblauch", amount: 1, unit: "Zehe", name: "Knoblauch"),
+                                     RecipeIngredient(text: "Salz", name: "Salz")],
+                       steps: [RecipeStep(text: "Wasser 10 Minuten kochen. Nudeln darin garen.")])
+        let shared = SharedRecipe(r)
+        #expect(shared.en == nil)
+        let texts = shared.translatableTexts
+        #expect(texts.first == "Pasta")
+        #expect(Set(texts).count == texts.count)
+        #expect(texts.contains("Knoblauch") && texts.contains("Wasser 10 Minuten kochen. Nudeln darin garen."))
+
+        let both = shared.withEnglish(["Pasta": "Pasta", "Öl": "Oil", "Knoblauch": "Garlic", "Salz": "Salt"])
+        let en = try #require(both.en)
+        #expect(both.ingredients == shared.ingredients) // German stays as it is
+        #expect(both.steps == shared.steps)
+        #expect(en.ingredients.map(\.name) == ["Oil", "Garlic", "Salt"])
+        #expect(en.ingredients.map(\.unit) == ["tbsp", "clove", ""])
+        #expect(en.steps == shared.steps) // missing in the table: unchanged
+        #expect(en.lines?.count == shared.stepDetails?.count)
+        #expect(SharedRecipe.englishUnit("Zehe", amount: 3) == "cloves")
+        #expect(SharedRecipe.englishUnit("g", amount: 200) == "g")
+
+        let json = String(decoding: try JSONEncoder().encode(both), as: UTF8.self)
+        #expect(json.contains(#""en":{"#))
+        #expect(!String(decoding: try JSONEncoder().encode(shared), as: UTF8.self).contains(#""en""#))
+        let event = CookEvent.recipe(both, done: [false], by: "")
+        let key = try CookShareCrypto.key(CookShareCrypto.newKey())
+        #expect(try CookShareCrypto.open(CookShareCrypto.seal(event, key: key), key: key) == event)
+    }
+
     @Test func testStepLayoutAndRename() throws {
         var r = Recipe(title: "Pasta", servings: 2,
                        ingredients: [RecipeIngredient(text: "200 g Nudeln", amount: 200, unit: "g", name: "Nudeln"),
@@ -110,5 +142,32 @@ struct CookShareTests {
         let plain = try JSONDecoder().decode(CookEvent.self, from: Data(#"{"t":"hello","by":"Neu"}"#.utf8))
         #expect(plain == .hello(by: "Neu"))
         #expect(!String(decoding: try JSONEncoder().encode(plain), as: UTF8.self).contains("was"))
+    }
+
+    @Test func timersOnlyForTimesNamedInTheRecipe() {
+        #expect(RecipeStructure.timerMinutes("Mindestens 30 Minuten marinieren, am besten über Nacht.") == 30)
+        #expect(RecipeStructure.timerMinutes("Bei 200 °C 20 min im Ofen backen.") == 20)
+        #expect(RecipeStructure.timerMinutes("Knoblauch zugeben und 1–2 Minuten mitrösten.") == 2)
+        #expect(RecipeStructure.timerMinutes("Zwiebeln andünsten.") == nil)
+        #expect(RecipeStructure.timerMinutes("Hähnchen goldbraun anbraten.") == nil)
+
+        var r = Recipe(title: "Curry", servings: 2, ingredients: [],
+                       steps: [RecipeStep(text: "30 Minuten marinieren."), RecipeStep(text: "Goldbraun anbraten.")])
+        r.steps[1].minutes = 8 // estimate for the timeline: no timer
+        let d = SharedRecipe(r).stepDetails
+        #expect(d?[0].timer == 30)
+        #expect(d?[1].timer == nil)
+        #expect(d?[1].minutes == 8)
+    }
+
+    @Test func helloCarriesTheSignInAndLeaveRemovesSomeone() throws {
+        let ref = String(repeating: "A", count: 43)
+        let hello = try JSONDecoder().decode(CookEvent.self, from: Data(#"{"t":"hello","by":"Lena","ref":"\#(ref)"}"#.utf8))
+        #expect(hello == .hello(by: "Lena", ref: ref))
+        let junk = try JSONDecoder().decode(CookEvent.self, from: Data(#"{"t":"hello","by":"Lena","ref":"kurz"}"#.utf8))
+        #expect(junk == .hello(by: "Lena"))
+        let leave = CookEvent.leave(who: "Lena", by: "Mac")
+        let back = try JSONDecoder().decode(CookEvent.self, from: try JSONEncoder().encode(leave))
+        #expect(back == leave)
     }
 }

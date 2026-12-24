@@ -139,6 +139,24 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     public var archivedAt: Date? = nil
     /// Last taken out of the archive; the ten days until it is archived again count from here.
     public var unarchivedAt: Date? = nil
+    /// Planned time on one day (hobby projects get these suggested); exported as a timed event.
+    public var slot: TimeSlot? = nil
+    /// Names said or typed for this task that are not in the people list. Never added silently:
+    /// the details ask whether each becomes a person.
+    public var pendingPeople: [String]? = nil
+    /// Comes back after it is ticked off ("jeden Montag").
+    public var recurrence: Recurrence? = nil
+    /// "Irgendwann": an idea without a date; stays out of suggestions and counts.
+    public var isSomeday: Bool? = nil
+    public var checklist: [ChecklistItem]? = nil
+    public var attachments: [Attachment]? = nil
+    /// "Später" in a notification: remind again at this time.
+    public var snoozedUntil: Date? = nil
+    /// Dates of the original plan ("Plan festhalten"), drawn behind the bar in the Gantt.
+    public var baselineStart: Date? = nil
+    public var baselineEnd: Date? = nil
+    /// Minutes counted by the focus timer.
+    public var trackedMinutes: Int? = nil
 
     public init(
         id: UUID = UUID(),
@@ -195,7 +213,8 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     public var exportFingerprint: String {
         let f = ISO8601DateFormatter()
         return [title, notes, kind.rawValue, status.rawValue,
-                start.map(f.string) ?? "-", end.map(f.string) ?? "-"].joined(separator: "|")
+                start.map(f.string) ?? "-", end.map(f.string) ?? "-",
+                slot.map { f.string(from: $0.start) + "+\($0.minutes)" } ?? "-"].joined(separator: "|")
     }
 }
 
@@ -227,6 +246,8 @@ public struct CalendarEvent: Codable, Identifiable, Hashable, Sendable {
     public var colorID: String? = nil
     public var location: String? = nil
     public var details: String? = nil
+    /// Address of the video call, if the calendar names one.
+    public var link: String? = nil
 
     public init(id: String, calendarID: String, title: String, start: Date, end: Date,
                 isAllDay: Bool, colorHex: String?, isFromOrgize: Bool,
@@ -324,6 +345,15 @@ public struct AppData: Codable, Sendable {
     public var receipts: [Receipt] = []
     /// Which features may use the internet (all off until allowed).
     public var network = NetworkSettings()
+    public var savedFilters: [SavedFilter] = []
+    /// Deleted notes, kept for 30 days.
+    public var trashedNotes: [TrashedNote] = []
+    public var notifications = NotificationSettings()
+    public var backup = BackupSettings()
+    /// Federal state whose holidays count.
+    public var holidayState: GermanState = .bw
+    public var mealPlan: [MealPlanEntry] = []
+    public var pantry: [PantryItem] = []
 
     public init() {}
 
@@ -331,6 +361,7 @@ public struct AppData: Codable, Sendable {
         case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
         case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
         case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars, translateRecipes, colorNames, groups, presets, network, receipts
+        case savedFilters, trashedNotes, notifications, backup, holidayState, mealPlan, pantry
     }
 
     // Tolerant decoding so new fields never break old data files.
@@ -363,6 +394,13 @@ public struct AppData: Codable, Sendable {
         groups = (try? c.decodeIfPresent([TaskGroup].self, forKey: .groups)) ?? []
         presets = (try? c.decodeIfPresent([TaskPreset].self, forKey: .presets)) ?? []
         receipts = (try? c.decodeIfPresent([Receipt].self, forKey: .receipts)) ?? []
+        savedFilters = (try? c.decodeIfPresent([SavedFilter].self, forKey: .savedFilters)) ?? []
+        trashedNotes = (try? c.decodeIfPresent([TrashedNote].self, forKey: .trashedNotes)) ?? []
+        notifications = (try? c.decodeIfPresent(NotificationSettings.self, forKey: .notifications)) ?? NotificationSettings()
+        backup = (try? c.decodeIfPresent(BackupSettings.self, forKey: .backup)) ?? BackupSettings()
+        holidayState = (try? c.decodeIfPresent(GermanState.self, forKey: .holidayState)) ?? .bw
+        mealPlan = (try? c.decodeIfPresent([MealPlanEntry].self, forKey: .mealPlan)) ?? []
+        pantry = (try? c.decodeIfPresent([PantryItem].self, forKey: .pantry)) ?? []
         if let n = try? c.decodeIfPresent(NetworkSettings.self, forKey: .network) {
             network = n
         } else {
@@ -371,6 +409,7 @@ public struct AppData: Codable, Sendable {
             network.cookShare = !share.serverURL.trimmingCharacters(in: .whitespaces).isEmpty
         }
         migrateProjects()
+        mergeDuplicatePeople()
     }
 
     /// Every task belongs to a project: older files get one default project.
@@ -429,6 +468,7 @@ public struct Note: Codable, Identifiable, Hashable, Sendable {
     public var handledSuggestions: [String]
     /// Free tags like „DIY“ or „Langzeitprojekt“. Optional so older data files still load.
     public var tags: [String]?
+    public var attachments: [Attachment]? = nil
 
     public init(id: UUID = UUID(), body: String = "", createdAt: Date = Date(), tags: [String]? = nil) {
         self.tags = tags
@@ -498,6 +538,8 @@ public struct ShoppingItem: Codable, Identifiable, Hashable, Sendable {
     public var noteID: UUID?
     /// Amount hint, e.g. "400 g" (from recipes).
     public var note: String? = nil
+    /// Amounts behind `note`, so the same product from two recipes adds up.
+    public var quantities: [Quantity]? = nil
 
     public init(id: UUID = UUID(), name: String, emoji: String, categoryID: String, noteID: UUID? = nil) {
         self.id = id
@@ -726,6 +768,11 @@ public struct Recipe: Codable, Hashable, Sendable, Identifiable {
     public var metric: Int? = nil
     /// Vegetarian or vegan (guessed on import, editable); nil = neither.
     public var diet: RecipeDiet? = nil
+    /// Own rating, 1 to 5.
+    public var rating: Int? = nil
+    /// Own remarks ("nächstes Mal weniger Salz").
+    public var remark: String? = nil
+    public var lastCookedAt: Date? = nil
 
     public init(id: UUID = UUID(), title: String, sourceURL: String? = nil, imageFile: String? = nil, servings: Int = 2,
                 prepMinutes: Int? = nil, cookMinutes: Int? = nil, totalMinutes: Int? = nil,

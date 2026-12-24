@@ -41,7 +41,7 @@ struct SettingsPage: View {
         case .phone: "Vom iPhone aus Aufgaben und Einkäufe hinzufügen, über die Erinnerungen-App und iCloud."
         case .share: "Rezepte per Link teilen: Freunde kochen im Browser mit und haken Schritte live ab."
         case .everywhere: "orguys außerhalb des Fensters: Notch, Siri, Spotlight und Schreibtisch."
-        case .general: "Menüleiste, Apple Intelligence und Daten."
+        case .general: "Autostart, Mitteilungen, Menüleiste, Backups und Daten."
         case .people: "Personen, die du Aufgaben zuweist."
         case .privacy: "Was orguys speichert und wohin es sich verbindet."
         case .power: "Was orguys an Strom zieht, vor allem im Hintergrund."
@@ -402,7 +402,7 @@ private struct EverywhereSettings: View {
                            detail: "Frei sprechen, auch länger. orguys nimmt Titel, Termin, Priorität, Personen, Projekt und Teilschritte heraus.") {
                     Image(systemName: "waveform").foregroundStyle(Theme.mutedText)
                 }
-                SettingRow(title: "Kurzbefehle-App öffnen", detail: "Dort findest du „Aufgabe“, „Aufgabe diktieren“ und „Zu orguys hinzufügen“. Für einen eigenen Kurzbefehl: „Text erfragen“ → „URL öffnen“ mit orgize://aufgabe?text=[Eingabe].") {
+                SettingRow(title: "Kurzbefehle-App öffnen", detail: "Dort findest du „Aufgabe“, „Aufgabe diktieren“ und „Zu orguys hinzufügen“. Für einen eigenen Kurzbefehl: „Text erfragen“ → „URL öffnen“ mit orgize://aufgabe?text=[Eingabe]. orguys zeigt die Aufgabe dann zum Bestätigen mit ↩.") {
                     Button("Öffnen") { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app")) }
                         .buttonStyle(OutlineButtonStyle())
                 }
@@ -457,6 +457,8 @@ private struct GeneralSettings: View {
     @Environment(AppStore.self) private var store
     @AppStorage("menuBarItem") private var showMenuBarItem = true
     var body: some View {
+        StartupCard()
+        NotificationCard()
         SettingsCard(title: "Allgemein") {
             SettingRow(title: "Rezepte auf Deutsch übersetzen",
                        detail: "Englische und andere Rezepte übersetzt macOS direkt auf diesem Mac. Beim ersten Mal lädt macOS die Sprache einmal herunter.") {
@@ -502,6 +504,7 @@ private struct GeneralSettings: View {
                     .buttonStyle(OutlineButtonStyle())
             }
         }
+        BackupCard()
     }
 }
 
@@ -516,8 +519,7 @@ private struct PeopleSettings: View {
                 HStack(spacing: Theme.m) {
                     Button { store.recolorPerson(p.id) } label: { MonogramAvatar(p, size: 28) }
                         .buttonStyle(.plain).help("Farbe wechseln")
-                    TextField("Name", text: Binding(get: { p.name }, set: { store.renamePerson(p.id, to: $0) }))
-                        .textFieldStyle(.plain).font(.ui(14))
+                    PersonNameField(person: p)
                     Spacer()
                     let count = store.data.tasks.filter { $0.people.contains(p.id) }.count
                     Text("\(count) Aufgaben").font(.ui(12)).foregroundStyle(Theme.mutedText)
@@ -526,18 +528,60 @@ private struct PeopleSettings: View {
                 }
                 .padding(.vertical, Theme.s)
             }
-            HStack(spacing: Theme.s) {
-                TextField("Neue Person", text: $newName).fieldBox().onSubmit(add)
-                Button("Hinzufügen", action: add).buttonStyle(OutlineButtonStyle())
-                    .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: Theme.s) {
+                    TextField("Neue Person", text: $newName).fieldBox().onSubmit(add)
+                    Button("Hinzufügen", action: add).buttonStyle(OutlineButtonStyle())
+                        .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty || newTaken)
+                }
+                if newTaken {
+                    Text("„\(newName.trimmingCharacters(in: .whitespaces))“ gibt es schon.")
+                        .font(.ui(12)).foregroundStyle(.red)
+                }
             }
             .padding(.vertical, Theme.m)
         }
     }
+    private var newTaken: Bool { store.data.personNameTaken(newName) }
+
     private func add() {
-        guard !newName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard !newName.trimmingCharacters(in: .whitespaces).isEmpty, !newTaken else { return }
         store.person(named: newName)
         newName = ""
+    }
+}
+
+/// Name of a person: changes only take effect when no one else has that name (checked on Enter or leaving the field).
+private struct PersonNameField: View {
+    @Environment(AppStore.self) private var store
+    let person: Person
+    @ViewState private var draft: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let text = draft ?? person.name
+        let taken = store.data.personNameTaken(text, except: person.id)
+        let empty = text.trimmingCharacters(in: .whitespaces).isEmpty
+        VStack(alignment: .leading, spacing: 2) {
+            TextField("Name", text: Binding(get: { text }, set: { draft = $0 }))
+                .textFieldStyle(.plain).font(.ui(14))
+                .foregroundStyle(taken ? Color.red : Color.primary)
+                .focused($focused)
+                .onSubmit(commit)
+                .onChange(of: focused) { _, f in if !f { commit() } }
+                .onExitCommand { draft = nil }
+            if taken {
+                Text("Diesen Namen hat schon jemand.").font(.ui(11)).foregroundStyle(.red)
+            } else if empty && draft != nil {
+                Text("Name darf nicht leer sein.").font(.ui(11)).foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func commit() {
+        guard let d = draft else { return }
+        if d.trimmingCharacters(in: .whitespaces) == person.name || store.renamePerson(person.id, to: d) { draft = nil }
+        // Refused: the field keeps the text in red until it is changed or Esc restores the old name.
     }
 }
 
@@ -637,8 +681,11 @@ private struct ShortcutSettings: View {
             row("Einstellungen", "⌘,")
             row("Neue Aufgabe", "⌘N  oder Doppelklick aufs Board")
             row("Subtask der Auswahl", "⇧⌘N")
-            row("Schnell hinzufügen", "⌥ Leertaste")
+            row("Suchen und Befehle", "⌘K")
+            row("Schnell hinzufügen, auch aus anderen Apps", "⌥ Leertaste")
             row("Neue Notiz", "⌥⌘N")
+            row("In einer Notiz suchen / ersetzen", "⌘F / ⌥⌘F")
+            row("Notiz verlinken · nächste Tabellenzelle", "[[ · ⇥")
             row("Erledigt umschalten", "⌘↩")
             row("Auswahl im Board löschen", "⌫")
             row("Rückgängig / Wiederholen", "⌘Z / ⇧⌘Z")

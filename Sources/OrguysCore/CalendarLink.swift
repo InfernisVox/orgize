@@ -51,7 +51,11 @@ public struct EventClip: Codable, Sendable {
     public init(events: [CalendarEvent]) { self.events = events }
 
     public func encoded() -> Data? { try? JSONEncoder().encode(self) }
-    public static func decode(_ data: Data) -> EventClip? { try? JSONDecoder().decode(EventClip.self, from: data) }
+    /// Other apps can put anything on the pasteboard under this type: size and count are limited.
+    public static func decode(_ data: Data) -> EventClip? {
+        guard data.count <= 2 * 1024 * 1024, let c = try? JSONDecoder().decode(EventClip.self, from: data), c.events.count <= 500 else { return nil }
+        return c
+    }
 }
 
 public extension AppData {

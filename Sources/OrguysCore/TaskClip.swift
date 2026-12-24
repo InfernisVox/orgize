@@ -14,7 +14,11 @@ public struct TaskClip: Codable, Sendable {
     }
 
     public func encoded() -> Data? { try? JSONEncoder().encode(self) }
-    public static func decode(_ d: Data) -> TaskClip? { try? JSONDecoder().decode(TaskClip.self, from: d) }
+    /// Other apps can put anything on the pasteboard under this type: size and count are limited.
+    public static func decode(_ d: Data) -> TaskClip? {
+        guard d.count <= 4 * 1024 * 1024, let c = try? JSONDecoder().decode(TaskClip.self, from: d), c.tasks.count <= 1000 else { return nil }
+        return c
+    }
 
     /// Fresh copies with the same arrangement, the top left one at `origin`. Parents and dependencies inside the
     /// clip are kept; links to anything outside it (Google event, note, frame, focus) are not.

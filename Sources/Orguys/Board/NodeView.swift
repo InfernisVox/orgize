@@ -99,7 +99,7 @@ struct NodeView: View {
             Spacer(minLength: 4)
             if task.noteID != nil {
                 Button { openNote() } label: { Image(systemName: "note.text").font(.ui(12)) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Aus Notiz – öffnen")
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Aus Notiz – öffnen").accessibilityLabel("Aus Notiz – öffnen")
             }
             if task.isFocus {
                 Image(systemName: "star.fill").font(.ui(12)).foregroundStyle(Theme.accent).help("Fokus")
@@ -163,6 +163,15 @@ struct NodeView: View {
             }
             if let h = task.estimateHours {
                 Badge(text: "\(h.formatted(.number.precision(.fractionLength(0...1)))) h", systemImage: "clock")
+            }
+            TaskExtraBadges(task: task)
+            if let s = task.slot, s.end > Date(), !task.isDone {
+                Badge(text: s.label, systemImage: "hammer", style: .soft(Theme.accent))
+                    .help("Geplantes Zeitfenster")
+            }
+            if let names = task.pendingPeople, !names.isEmpty {
+                Badge(text: names.joined(separator: ", ") + "?", systemImage: "person.badge.plus", style: .soft(Theme.accent))
+                    .help("Nicht in deiner Personenliste – in den Details hinzufügen oder ablehnen")
             }
             if task.exportToCalendar {
                 Image(systemName: "arrow.up.forward.app").font(.ui(10)).foregroundStyle(.secondary)
@@ -250,10 +259,10 @@ struct NodeToolbar: View {
                 NotificationCenter.default.post(name: .orgizeShowDetails, object: task.id)
             } label: { Image(systemName: "sidebar.right") }
             .buttonStyle(GhostButtonStyle(padding: 5))
-            .help("Details & Notizen")
+            .help("Details & Notizen").accessibilityLabel("Details & Notizen")
             Button(role: .destructive) { store.delete(task.id) } label: { Image(systemName: "trash") }
                 .buttonStyle(GhostButtonStyle(padding: 5))
-                .help("Löschen (⌫)")
+                .help("Löschen (⌫)").accessibilityLabel("Löschen (⌫)")
         }
         .font(.ui(15))
         .padding(Theme.xs)
@@ -410,7 +419,7 @@ struct PeopleEditor: View {
                 .onSubmit {
                     let n = name.trimmingCharacters(in: .whitespaces)
                     guard !n.isEmpty else { return }
-                    let p = store.person(named: n)
+                    guard let p = store.person(named: n) else { return }
                     if !(store.task(taskID)?.people.contains(p.id) ?? false) { store.togglePerson(p.id, on: taskID) }
                     name = ""
                 }
@@ -469,6 +478,7 @@ struct NodeContextMenu: View {
 
     var body: some View {
         Button(task.isDone ? "Wieder öffnen" : "Als erledigt markieren") { store.toggleDone(task.id) }
+        DueMenu(task: task)
         Button(task.isFocus ? "Fokus entfernen" : "Als Fokus setzen") { store.setFocus(task.isFocus ? nil : task.id) }
         if task.archivedAt != nil {
             Button("Aus dem Archiv holen") { store.unarchive([task.id]) }

@@ -167,6 +167,8 @@ final class CookShareSession {
     var pinValid: Bool { pinExpires.map { $0 > Date() } ?? false }
     /// Servings changed by a friend; the cook view follows `servingsVersion`.
     private(set) var remoteServings: Int?
+    /// Friends can switch the recipe to English on the page (it was sent with an English version).
+    private(set) var hasEnglish = false
     private(set) var servingsVersion = 0
 
     private let store: AppStore
@@ -176,24 +178,31 @@ final class CookShareSession {
     private var next = 0
     private var listenTask: Task<Void, Never>?
     private var ownBlobs: Set<String> = []
+    /// Name → the sign-ins (token hashes) their browsers announced, to remove them on the server.
+    private var refs: [String: Set<String>] = [:]
+    /// Removed in this session: events still under that name don't bring them back into the list.
+    private var removed: Set<String> = []
 
     init(store: AppStore) { self.store = store }
 
     var isRunning: Bool { status == .starting || status == .live || status == .reconnecting }
     func isSharing(_ recipeID: UUID) -> Bool { isRunning && self.recipeID == recipeID }
 
-    func start(recipe: Recipe, servings: Int) async {
+    /// `shared`: what friends get, e.g. with an English version; nil = the recipe as it is in orguys.
+    func start(recipe: Recipe, servings: Int, shared: SharedRecipe? = nil) async {
         if isRunning { await end() }
         guard let server = store.data.share.server else { status = .failed(ShareHTTP.Failure.notConfigured.localizedDescription); return }
         status = .starting
-        recipeID = recipe.id; people = []; doneBy = [:]; next = 0; ownBlobs = []; remoteServings = nil
+        recipeID = recipe.id; people = []; doneBy = [:]; next = 0; ownBlobs = []; remoteServings = nil; refs = [:]; removed = []
         let own = store.data.share.displayName.trimmingCharacters(in: .whitespaces)
         sessionName = own.isEmpty ? ShareAvatar.randomName() : own
         let id = CookShareCrypto.newSessionID()
         let keyText = CookShareCrypto.newKey()
         do {
             let key = try CookShareCrypto.key(keyText)
-            let blob = try CookShareCrypto.seal(.recipe(SharedRecipe(recipe, bullets: !UserDefaults.standard.bool(forKey: "recipe.fullText")), done: recipe.steps.map(\.done), by: myName), key: key)
+            let content = shared ?? Self.shared(recipe)
+            hasEnglish = content.en != nil
+            let blob = try CookShareCrypto.seal(.recipe(content, done: recipe.steps.map(\.done), by: myName), key: key)
             let pin = CookShareCrypto.newPIN()
             let (_, code) = try await ShareHTTP.send(try ShareHTTP.request(server, "/api/session", method: "POST",
                 json: ["id": id, "blob": blob, "pin": pin, "create": true], secret: ShareHTTP.ownerSecret), server: server)
@@ -227,6 +236,21 @@ final class CookShareSession {
         } else if code == 404 {
             reset(.ended)
         }
+    }
+
+    /// Takes someone out of the session: their browser's sign-in stops working at once, everyone's list
+    /// drops them, and a still valid password is replaced, so they can't simply join again.
+    func remove(_ name: String) async {
+        guard isRunning, let server, name != sessionName else { return }
+        people.removeAll { $0 == name }
+        removed.insert(name)
+        let theirs = refs.removeValue(forKey: name) ?? []
+        for ref in theirs {
+            guard let r = try? ShareHTTP.request(server, "/api/session?id=\(id)&remove=\(ref)", method: "DELETE", secret: ShareHTTP.ownerSecret) else { continue }
+            _ = try? await ShareHTTP.send(r, server: server)
+        }
+        send(.leave(who: name, by: myName))
+        if pinValid { await renewPIN() }
     }
 
     func copyPIN() {
@@ -277,6 +301,11 @@ final class CookShareSession {
 
     func dismiss() { if !isRunning { reset(.idle) } }
 
+    /// The recipe as friends get it, with steps as short lines or whole text like in orguys.
+    static func shared(_ recipe: Recipe) -> SharedRecipe {
+        SharedRecipe(recipe, bullets: !UserDefaults.standard.bool(forKey: "recipe.fullText"))
+    }
+
     /// Previews only (--render-previews): show a state without any network.
     func previewSet(_ status: Status, recipeID: UUID?, people: [String] = [], doneBy: [Int: String] = [:]) {
         self.status = status; self.recipeID = recipeID; self.people = people; self.doneBy = doneBy
@@ -291,7 +320,7 @@ final class CookShareSession {
 
     private func reset(_ s: Status) {
         status = s; key = nil; id = ""; server = nil; link = nil; recipeID = nil; startedAt = nil; pin = nil; pinExpires = nil
-        ownBlobs = []; people = []; doneBy = [:]
+        ownBlobs = []; people = []; doneBy = [:]; refs = [:]; removed = []; hasEnglish = false
     }
 
     private func send(_ event: CookEvent) {
@@ -363,14 +392,22 @@ final class CookShareSession {
         if ownBlobs.remove(blob) != nil { return } // our own event coming back
         guard let key, let event = try? CookShareCrypto.open(blob, key: key) else { return }
         let by = event.by
-        if case .hello(let new, let old?) = event, !new.isEmpty {
+        if case .hello(let new, let old?, _) = event, !new.isEmpty {
             // A friend changed their name (e.g. rolled a new random one): same person, new name.
             if let i = people.firstIndex(of: old) {
                 if people.contains(new) { people.remove(at: i) } else { people[i] = new }
             }
             for (k, v) in doneBy where v == old { doneBy[k] = new }
+            if let moved = refs.removeValue(forKey: old) { refs[new, default: []].formUnion(moved) }
         }
-        if !by.isEmpty, !people.contains(by), people.count < 20 { people.append(by) }
+        if case .hello(let who, _, let ref?) = event, !who.isEmpty, refs[who, default: []].count < 5 {
+            refs[who, default: []].insert(ref)
+        }
+        if case .leave(let who, _) = event {
+            people.removeAll { $0 == who }
+            return
+        }
+        if !by.isEmpty, !people.contains(by), !removed.contains(by), people.count < 20 { people.append(by) }
         guard let recipeID else { return }
         switch event {
         case .step(let i, let done, let by):

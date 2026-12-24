@@ -43,7 +43,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .calendar: "Google Kalender"
         case .phone: "iPhone"
-        case .share: "Gemeinsam kochen"
+        case .share: "Teilen"
         case .everywhere: "Island, Siri & Widgets"
         case .general: "Allgemein"
         case .people: "Personen"
@@ -82,6 +82,7 @@ final class AppStore {
                 || data.people != oldValue.people || data.events != oldValue.events
                 || data.ganttEventIDs != oldValue.ganttEventIDs { plannerCache = nil }
             if data.network != oldValue.network { NetworkPolicy.update(data.network) }
+            if data.holidayState != oldValue.holidayState { Holidays.use(data.holidayState) }
         }
     }
     var selection: UUID?
@@ -90,12 +91,29 @@ final class AppStore {
     /// Task whose title field should grab focus (set right after creating a node).
     var editingTitleID: UUID?
     var showQuickAdd = false
+    /// ⌘K: search across everything and commands.
+    var showPalette = false
+    /// Text for the quick-add field from an orgize://aufgabe link: shown for confirmation, never saved directly.
+    var quickAddPrefill: String?
     /// The dictation dialog; the string is what was already typed into quick-add.
     var voiceTasks: VoiceTasksRequest?
     var section: AppSection = .home
     var openNoteID: UUID?
     /// Project shown in "Projekte"; nil = Übersicht (all projects).
     var currentProjectID: UUID?
+    /// Filter for the task list and the board (kept between launches).
+    var taskFilter: TaskFilter = AppStore.loadFilter() {
+        didSet { if let d = try? JSONEncoder().encode(taskFilter) { UserDefaults.standard.set(d, forKey: "tasks.filter") } }
+    }
+    /// "Projekte" shows the node board or the task list.
+    var taskView: TaskViewMode = TaskViewMode(rawValue: UserDefaults.standard.string(forKey: "tasks.view") ?? "")
+        ?? (UserDefaults.standard.bool(forKey: "tasks.listView") ? .list : .board) {
+        didSet { UserDefaults.standard.set(taskView.rawValue, forKey: "tasks.view") }
+    }
+    var taskViewIsList: Bool {
+        get { taskView == .list }
+        set { taskView = newValue ? .list : .board }
+    }
     var openRecipeID: UUID?
     /// "Habe ich nicht": replacements just for this cooking (ingredient id → swap). Not saved.
     var swaps: [UUID: IngredientSwap] = [:]
@@ -105,7 +123,7 @@ final class AppStore {
     /// Notes list shows only notes with this tag.
     var notesTag: String?
     var recipeSearch = ""
-    var recipeFilter: RecipeFilter = .all
+    var recipeFilter: RecipeFilter = .all { didSet { showMealPlan = false } }
     /// Ingredient names the recipe grid is filtered by (all must be in a recipe).
     /// Recipe filters on the recipe page (nil = no limit).
     var recipeMaxKcal: Int?
@@ -114,6 +132,18 @@ final class AppStore {
     var settingsTab: SettingsTab = .calendar
     /// First day of the week shown in "Kalender".
     var calendarWeek: Date = Cal.week(containing: Date()).start
+    enum CalendarMode: String, CaseIterable { case day, week, month
+        var label: String { switch self { case .day: "Tag"; case .week: "Woche"; case .month: "Monat" } }
+    }
+    var calendarMode: CalendarMode = CalendarMode(rawValue: UserDefaults.standard.string(forKey: "calendar.mode") ?? "") ?? .week {
+        didSet { UserDefaults.standard.set(calendarMode.rawValue, forKey: "calendar.mode") }
+    }
+    /// Day shown in the day view; its month in the month view.
+    var calendarDay: Date = Cal.day(Date())
+    enum ShoppingTab: String { case list, pantry }
+    var shoppingTab: ShoppingTab = .list
+    /// Weekly meal plan instead of the recipe collection.
+    var showMealPlan = false
     var selectedEventIDs: Set<String> = []
 
     /// Own undo stack for tasks, notes, recipes …; text fields keep the window's (see `undo()`).
@@ -132,17 +162,49 @@ final class AppStore {
         isPreview = true
     }
 
-    @ObservationIgnored private var isPreview = false
+    @ObservationIgnored private(set) var isPreview = false
+
+    /// Shown as a banner until dismissed: the data file was unreadable at launch.
+    var dataProblem: String?
+    @ObservationIgnored private var savingBlocked = false
+    /// The last save failed (disk full, no permission …).
+    private(set) var saveError: String?
+    /// Short message at the bottom of the window ("Gelöscht · Rückgängig").
+    var toast: Toast?
+    struct Toast: Identifiable, Equatable { let id = UUID(); var text: String; var undo = true }
+
+    /// Changes data from the feature files; saving, widgets and exports follow as usual.
+    func mutate(tasks: Bool = false, _ f: (inout AppData) -> Void) {
+        f(&data)
+        changed(tasks: tasks)
+    }
+    /// Called (debounced) after every change: notifications, Dock badge.
+    @ObservationIgnored var onChanged: (() -> Void)?
 
     init() {
-        DataFile.makeLaunchBackup()
         DispatchQueue.global(qos: .utility).async { DataFile.protectAll() }
-        if let loaded = DataFile.load() {
+        switch DataFile.loadSafely() {
+        case .ok(let loaded):
             data = loaded
-        } else {
+            // Only a file that could be read may replace the last backup.
+            DataFile.makeLaunchBackup()
+        case .missing:
             data = AppStore.sampleData()
             try? DataFile.save(data) // so the widget has something to show right away
+        case .recovered(let backup, let source, let kept):
+            data = backup ?? AppData()
+            let where_ = kept.map { " Die unlesbare Datei liegt als „\($0.lastPathComponent)“ im Datenordner." } ?? ""
+            if kept == nil {
+                // Could not even set the file aside: write nothing over it.
+                savingBlocked = true
+                dataProblem = "Die Datendatei ist unlesbar und ließ sich nicht sichern. orguys speichert deshalb nichts, bis du sie im Finder kopiert und orguys neu gestartet hast."
+            } else if let source {
+                dataProblem = "Die Datendatei war unlesbar. Geladen wurde: \(source)." + where_
+            } else {
+                dataProblem = "Die Datendatei war unlesbar und es gab keine lesbare Sicherung. orguys startet leer." + where_
+            }
         }
+        Holidays.use(data.holidayState)
         if data.notes.isEmpty { data.notes = [AppStore.welcomeNote()] }
         // One-time: recipes saved before categories existed get a guessed category.
         if !UserDefaults.standard.bool(forKey: "recipes.categorized.v1") {
@@ -238,6 +300,7 @@ final class AppStore {
             try? await Task.sleep(for: .milliseconds(800))
             guard !Task.isCancelled, let self else { return }
             self.saveInBackground()
+            self.onChanged?()
         }
         if tasks { onTasksChanged?() }
     }
@@ -245,7 +308,7 @@ final class AppStore {
     /// Writes the data file right away (blocks until written). Used where something else reads the file next
     /// (widget, intents) and when quitting.
     func saveNow() {
-        guard !isPreview else { return }
+        guard !isPreview, !savingBlocked else { return }
         saveTask?.cancel()
         let snapshot = data
         Self.saveQueue.sync { Self.write(snapshot) }
@@ -254,7 +317,7 @@ final class AppStore {
 
     /// Encoding and writing (~160 KB of JSON) off the main thread, in order, so typing never stutters.
     private func saveInBackground() {
-        guard !isPreview else { return }
+        guard !isPreview, !savingBlocked else { return }
         let snapshot = data
         Self.saveQueue.async { Self.write(snapshot) }
         if widgetsStale { widgetsStale = false; reloadWidgets(now: false) }
@@ -264,7 +327,17 @@ final class AppStore {
     private static let saveQueue = DispatchQueue(label: "de.orgize.save", qos: .utility)
 
     nonisolated private static func write(_ snapshot: AppData) {
-        do { try DataFile.save(snapshot) } catch { NSLog("orguys: save failed: \(error)") }
+        var problem: String?
+        do { try DataFile.save(snapshot) } catch {
+            NSLog("orguys: save failed: \(error)")
+            problem = error.localizedDescription
+        }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard let store = AppDelegate.store, store.saveError != problem else { return }
+                store.saveError = problem
+            }
+        }
     }
 
     /// WidgetKit has a daily reload budget: while editing, reload at most every 10 seconds (and once at the end).
@@ -304,6 +377,7 @@ final class AppStore {
         static let recipes = UndoScope(rawValue: 4)
         static let shopping = UndoScope(rawValue: 8)
         static let receipts = UndoScope(rawValue: 16)
+        static let kitchen = UndoScope(rawValue: 32)
     }
 
     /// Records the current state for ⌘Z before a structural change.
@@ -335,6 +409,7 @@ final class AppStore {
             // Only deleted or added notes; text written since then stays.
             let now = Dictionary(d.notes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             d.notes = snapshot.notes.map { now[$0.id] ?? $0 }
+            d.trashedNotes = snapshot.trashedNotes
             d.inboxNoteID = snapshot.inboxNoteID
             let links = Dictionary(snapshot.tasks.map { ($0.id, $0.noteID) }, uniquingKeysWith: { a, _ in a })
             for i in d.tasks.indices { if let n = links[d.tasks[i].id] { d.tasks[i].noteID = n } }
@@ -342,6 +417,7 @@ final class AppStore {
         if scope.contains(.recipes) { d.recipes = snapshot.recipes }
         if scope.contains(.shopping) { d.shopping = snapshot.shopping }
         if scope.contains(.receipts) { d.receipts = snapshot.receipts }
+        if scope.contains(.kitchen) { d.mealPlan = snapshot.mealPlan; d.pantry = snapshot.pantry }
         data = d
         if let s = selection, task(s) == nil { selection = nil }
         selectedIDs = selectedIDs.filter { task($0) != nil }
@@ -393,10 +469,18 @@ final class AppStore {
         if t.isFocus && !before.isFocus {
             for j in data.tasks.indices where data.tasks[j].isFocus { data.tasks[j].isFocus = false }
         }
+        if t.interval != nil, before.interval == nil { t.isSomeday = nil }
         // Reopened: an archived task comes back onto the board.
         if t.archivedAt != nil && before.isDone && !t.isDone { t.archivedAt = nil; t.unarchivedAt = Date() }
         data.tasks[i] = t
-        if t.status == .done && before.status != .done { completeSubtasks(of: id) }
+        if t.status == .done && before.status != .done {
+            completeSubtasks(of: id)
+            if let next = data.spawnNextOccurrence(of: id) {
+                if selection == id { selection = next }
+                selectedIDs = []
+                if let n = task(next)?.interval { toast = Toast(text: "Erledigt. Nächstes Mal: \(Fmt.weekdayDay.string(from: n.end))") }
+            }
+        }
         changed()
     }
 
@@ -420,6 +504,14 @@ final class AppStore {
     func edit(_ id: UUID, _ name: String, _ mutate: (inout TaskItem) -> Void) {
         checkpoint(name)
         update(id, mutate)
+    }
+
+    /// The same change for several tasks, as one undo step.
+    func editMany(_ ids: Set<UUID>, _ change: BulkEdit) {
+        let targets = data.tasks.filter { ids.contains($0.id) }.map(\.id)
+        guard !targets.isEmpty else { return }
+        checkpoint(change.label)
+        for id in targets { update(id) { change.apply(to: &$0) } }
     }
 
     func move(_ id: UUID, to p: Point) {
@@ -467,6 +559,7 @@ final class AppStore {
         if let ev = t.googleEventID { data.calendar.pendingDeletes.append(ev) }
         data.tasks.removeAll { $0.id == id }
         if selection == id { selection = nil }
+        toast = Toast(text: "Aufgabe gelöscht")
         changed()
     }
 
@@ -523,7 +616,7 @@ final class AppStore {
     /// Adds dictated tasks, each read like a quick-add ("Müll rausbringen morgen"). Subtasks go under their parent
     /// (given by the draft's key) and stay in its category. Returns how many were added.
     @discardableResult
-    func addDictatedTasks(_ items: [(key: UUID, text: String, projectID: UUID?, parent: UUID?)]) -> Int {
+    func addDictatedTasks(_ items: [(key: UUID, text: String, projectID: UUID?, parent: UUID?)], names: [String: NameChoice] = [:]) -> Int {
         let v = data.viewport
         var made: [UUID: UUID] = [:]
         var top = 0
@@ -534,7 +627,7 @@ final class AppStore {
             if let p = task(parent) {
                 pos = Point(x: p.position.x + Double(planner.kids(p.id).count) * 260, y: p.position.y + 190)
             } else { top += 1 }
-            guard let id = quickAdd(item.text, at: pos, parent: parent) else { continue }
+            guard let id = quickAdd(item.text, at: pos, parent: parent, names: names) else { continue }
             if parent == nil { update(id) { $0.projectID = item.projectID } }
             made[item.key] = id
         }
@@ -589,6 +682,7 @@ final class AppStore {
         data.projects.removeAll { $0.id == id }
         if currentProjectID == id { currentProjectID = nil }
         if let s = selection, ids.contains(s) { selection = nil }
+        toast = Toast(text: "Projekt gelöscht")
         changed()
     }
 
@@ -662,7 +756,7 @@ final class AppStore {
                 let pos = Point(x: inProject.map(\.position.x).min() ?? 80, y: (inProject.map(\.position.y).max() ?? -200) + 320)
                 data.insert(v, projectID: pid, at: pos)
             case .shopping(let names):
-                for n in names { addShopping(n) }
+                for n in names { addShoppingText(n) }
             }
             data.reminders.remember(id)
         }
@@ -728,7 +822,10 @@ final class AppStore {
 
     func updateRecipe(_ id: UUID, _ mutate: (inout Recipe) -> Void) {
         guard let i = data.recipes.firstIndex(where: { $0.id == id }) else { return }
+        let cooked = { (r: Recipe) in !r.steps.isEmpty && r.steps.allSatisfy(\.done) }
+        let before = cooked(data.recipes[i])
         mutate(&data.recipes[i])
+        if !before, cooked(data.recipes[i]) { data.recipes[i].lastCookedAt = Date() }
         changed(tasks: false)
     }
 
@@ -773,25 +870,11 @@ final class AppStore {
 
     func deleteRecipe(_ id: UUID) {
         checkpoint("Rezept löschen", .recipes)
-        if let file = recipe(id)?.imageFile { RecipeImages.remove(file) }
-        for file in recipe(id)?.galleryFiles ?? [] { RecipeImages.remove(file) }
+        // The photos stay until quitting, so ⌘Z brings the recipe back complete.
+        recipeImagesToRemove.formUnion([recipe(id)?.imageFile].compactMap { $0 } + (recipe(id)?.galleryFiles ?? []))
         data.recipes.removeAll { $0.id == id }
+        toast = Toast(text: "Rezept gelöscht")
         if openRecipeID == id { openRecipeID = nil }
-        changed(tasks: false)
-    }
-
-    /// Puts the ingredients (scaled to `servings`) on the shopping list.
-    func addIngredientsToShopping(_ r: Recipe, servings: Int) {
-        let factor = Double(servings) / Double(max(r.servings, 1))
-        for ing in r.ingredients {
-            let name = ing.name
-            guard !name.isEmpty else { continue }
-            addShopping(name)
-            if let i = data.shopping.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }),
-               let a = ing.amount {
-                data.shopping[i].note = RecipeFormat.amount(a * factor, unit: ing.unit)
-            }
-        }
         changed(tasks: false)
     }
 
@@ -824,20 +907,64 @@ final class AppStore {
 
     // MARK: - People
 
+    /// The person with this name, added when there is none. Only for explicit "add person" actions.
     @discardableResult
-    func person(named name: String) -> Person {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        if let p = data.people.first(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) { return p }
-        let p = Person(name: trimmed, colorIndex: data.people.count)
-        data.people.append(p)
-        changed(tasks: false)
-        return p
+    func person(named name: String) -> Person? {
+        let before = data.people.count
+        guard let id = data.addPerson(named: name) else { return nil }
+        if data.people.count != before { changed(tasks: false) }
+        return data.people.first { $0.id == id }
     }
 
-    func renamePerson(_ id: UUID, to name: String) {
-        guard let i = data.people.firstIndex(where: { $0.id == id }) else { return }
-        data.people[i].name = name
+    /// Answer for a name heard in a task but not in the people list (applies to every task waiting on it).
+    func answerPendingName(_ name: String, _ choice: NameChoice) {
+        checkpoint(choice == .create ? "Person anlegen" : "Name zuordnen")
+        data.answerPendingName(name, choice)
+        changed()
+    }
+
+    /// Renames a person. Refused (false) when another person already has that name or it is empty.
+    @discardableResult
+    func renamePerson(_ id: UUID, to name: String) -> Bool {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard let i = data.people.firstIndex(where: { $0.id == id }), !n.isEmpty,
+              !data.personNameTaken(n, except: id) else { return false }
+        data.people[i].name = n
         changed(tasks: false)
+        return true
+    }
+
+    private static func loadFilter() -> TaskFilter {
+        guard let d = UserDefaults.standard.data(forKey: "tasks.filter"),
+              let f = try? JSONDecoder().decode(TaskFilter.self, from: d) else { return TaskFilter() }
+        return f
+    }
+
+    // MARK: - Time slots (hobby projects)
+
+    /// Projects whose tasks get time suggestions (DIY & Co.).
+    var hobbyProjectIDs: Set<UUID> { Set(data.projects.filter(SlotSuggester.isHobbyProject).map(\.id)) }
+
+    /// Fresh suggestions for open hobby tasks, in the order they come up.
+    func slotSuggestions(projectID: UUID? = nil, skipped: Set<UUID> = []) -> [(task: TaskItem, slot: TimeSlot)] {
+        let ids = projectID.map { hobbyProjectIDs.contains($0) ? [$0] : [] }.map(Set.init) ?? hobbyProjectIDs
+        guard !ids.isEmpty else { return [] }
+        let tasks = SlotSuggester.candidates(in: data, projectIDs: ids).filter { !skipped.contains($0.id) }
+        let found = SlotSuggester().suggest(for: tasks, data: data)
+        return tasks.compactMap { t in found[t.id].map { (t, $0) } }.sorted { $0.slot.start < $1.slot.start }
+    }
+
+    /// Takes a suggested (or chosen) block: the task gets that day as its timebox.
+    func setSlot(_ slot: TimeSlot?, for id: UUID) {
+        edit(id, slot == nil ? "Zeitfenster entfernen" : "Zeitfenster übernehmen") { t in
+            t.slot = slot
+            if let s = slot {
+                let day = Cal.day(s.start)
+                // A longer timebox stays; a missing or shorter one becomes the slot's day.
+                if let i = t.interval, i.start <= day, i.end >= day { return }
+                t.start = day; t.end = max(day, t.end ?? day)
+            }
+        }
     }
 
     func recolorPerson(_ id: UUID) {
@@ -862,13 +989,14 @@ final class AppStore {
     // MARK: - Quick add
 
     @discardableResult
-    func quickAdd(_ text: String, at position: Point, parent: UUID? = nil) -> UUID? {
+    func quickAdd(_ text: String, at position: Point, parent: UUID? = nil, names: [String: NameChoice] = [:]) -> UUID? {
         // Same reading as Spotlight and the shortcut: holidays, "für Dominik", "bis Freitag", "!!", "2w", "#meilenstein".
         let v = TypedTaskParser.parse(text, knownPeople: data.people.map(\.name), projects: data.projects.map(\.name))
         guard !v.title.isEmpty else { return nil }
         let id = addTask(title: v.title, at: position, parent: parent, kind: v.kind ?? .task,
                          select: true, editTitle: false)
-        let people = v.people.map { person(named: $0).id }
+        // Unknown names are never added silently: answered in the dictation, otherwise asked in the details.
+        let people = data.resolvePeople(v.people, choices: names)
         let projectID = v.projectName.flatMap { n in data.projects.first { $0.name.caseInsensitiveCompare(n) == .orderedSame }?.id }
         update(id) { t in
             if let p = v.priority { t.priority = p }
@@ -876,10 +1004,25 @@ final class AppStore {
                 t.start = v.start ?? v.due.map { min(Cal.day(Date()), $0) }
                 t.end = v.due ?? v.start
             }
-            if !v.notes.isEmpty { t.notes = v.notes.map { "– " + $0 }.joined(separator: "\n") }
+            t.recurrence = v.recurrence
+            t.isSomeday = v.someday
+            var lines = v.notes
+            if let m = v.clock {
+                // "um 15 Uhr" becomes a real time slot on that day instead of a remark.
+                let day = t.end ?? Cal.day(Date())
+                if let at = Cal.shared.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: day) {
+                    t.slot = TimeSlot(start: at, minutes: 60)
+                    if t.interval == nil { t.start = day; t.end = day }
+                    lines.removeAll { $0 == VoiceTask.clockNote(m) }
+                }
+            }
+            if !lines.isEmpty { t.notes = lines.map { "– " + $0 }.joined(separator: "\n") }
             if let projectID, parent == nil { t.projectID = projectID }
-            t.people = Array(Set(t.people + people))
+            t.people += people.ids.filter { !t.people.contains($0) }
+            if !people.pending.isEmpty { t.pendingPeople = people.pending }
+            for n in people.skipped { t.notes = TaskItem.noteNamed(n, to: t.notes) }
         }
+        if people.ids.count > 0 || !people.skipped.isEmpty { changed(tasks: false) }
         return id
     }
 
@@ -1055,6 +1198,11 @@ final class AppStore {
 
     func deleteNote(_ id: UUID) {
         checkpoint("Notiz löschen", .notes)
+        // Empty notes are not worth keeping; everything else waits 30 days in the trash.
+        if let n = note(id), !n.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(n.attachments ?? []).isEmpty {
+            data.trashedNotes.insert(TrashedNote(note: n), at: 0)
+        }
+        toast = Toast(text: "Notiz gelöscht")
         data.notes.removeAll { $0.id == id }
         for i in data.tasks.indices where data.tasks[i].noteID == id { data.tasks[i].noteID = nil }
         if openNoteID == id { openNoteID = data.notes.first?.id }
@@ -1108,12 +1256,13 @@ final class AppStore {
         let minX = data.tasks.map(\.position.x).min() ?? 80
         let pos = Point(x: minX - 300, y: 80 + Double(fromNotes % 8) * 150)
         let id = addTask(title: s.title, at: pos, kind: s.kind ?? .task, select: false, editTitle: false)
-        let people = s.people.map { person(named: $0).id }
+        let people = data.resolvePeople(s.people)
         update(id) { t in
             t.noteID = noteID
+            if !people.pending.isEmpty { t.pendingPeople = people.pending }
             if let p = s.priority { t.priority = p }
             if let d = s.due { t.end = d; t.start = s.start ?? d }
-            t.people = people
+            t.people = people.ids
         }
         if let noteID { markHandled(s.key, in: noteID) }
         return id
@@ -1121,16 +1270,28 @@ final class AppStore {
 
     // MARK: - Shopping
 
-    func addShopping(_ name: String, emoji: String? = nil, category: String? = nil, noteID: UUID? = nil) {
+    func addShopping(_ name: String, emoji: String? = nil, category: String? = nil, noteID: UUID? = nil, quantity: Quantity? = nil) {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return }
         let guess = Catalog.guess(n)
         if let i = data.shopping.firstIndex(where: { $0.name.caseInsensitiveCompare(n) == .orderedSame }) {
+            // Bought earlier: a fresh start. Still open: the amounts add up.
+            if data.shopping[i].done { data.shopping[i].quantities = nil; data.shopping[i].note = nil }
             data.shopping[i].done = false
+            if let quantity {
+                let old = data.shopping[i].note
+                if data.shopping[i].quantities == nil, let o = old, let q = Quantity.split(o + " x").0 { data.shopping[i].quantities = [q] }
+                let known = data.shopping[i].quantities
+                let sum = Quantity.adding(quantity, to: known ?? [])
+                data.shopping[i].quantities = sum
+                data.shopping[i].note = (known == nil ? old.map { $0 + " + " } ?? "" : "") + (Quantity.label(sum) ?? "")
+            }
             if let category { data.shopping[i].categoryID = category } // picked by hand: wins over the old one
         } else {
-            data.shopping.append(ShoppingItem(name: n, emoji: emoji ?? guess.emoji,
-                                              categoryID: category ?? guess.categories.first ?? "sonstiges", noteID: noteID))
+            var item = ShoppingItem(name: n, emoji: emoji ?? guess.emoji,
+                                    categoryID: category ?? guess.categories.first ?? "sonstiges", noteID: noteID)
+            if let quantity { item.quantities = [quantity]; item.note = quantity.label }
+            data.shopping.append(item)
         }
         changed(tasks: false)
     }
@@ -1155,6 +1316,7 @@ final class AppStore {
     func removeShopping(_ id: UUID) {
         checkpoint("Artikel entfernen", .shopping)
         data.shopping.removeAll { $0.id == id }
+        toast = Toast(text: "Artikel entfernt")
         changed(tasks: false)
     }
 
@@ -1186,6 +1348,7 @@ final class AppStore {
         guard let r = data.receipts.first(where: { $0.id == id }) else { return }
         checkpoint("Beleg löschen", .receipts)
         data.receipts.removeAll { $0.id == id }
+        toast = Toast(text: "Beleg gelöscht")
         receiptFilesToTrash.insert(r.file)
         changed(tasks: false)
     }
@@ -1193,8 +1356,11 @@ final class AppStore {
     /// Files of receipts deleted in this run. They stay until quitting, so ⌘Z works, and then go to the
     /// macOS trash (never removed for good by orguys).
     @ObservationIgnored private var receiptFilesToTrash: Set<String> = []
+    @ObservationIgnored private var recipeImagesToRemove: Set<String> = []
     func trashDeletedReceiptFiles() {
         guard !isPreview else { return }
+        let photos = Set(data.recipes.flatMap { [$0.imageFile].compactMap { $0 } + ($0.galleryFiles ?? []) })
+        for f in recipeImagesToRemove where !photos.contains(f) { RecipeImages.remove(f) }
         let used = Set(data.receipts.map(\.file))
         for f in receiptFilesToTrash where !used.contains(f) {
             try? FileManager.default.trashItem(at: ReceiptFiles.url(f), resultingItemURL: nil)
@@ -1407,6 +1573,7 @@ extension AppStore {
         selection = nil
         selectedIDs = []
         pruneGroups()
+        toast = Toast(text: ids.count == 1 ? "Aufgabe gelöscht" : "\(ids.count) Aufgaben gelöscht")
         changed()
     }
 
@@ -1525,4 +1692,14 @@ struct SwapRequest: Identifiable, Equatable {
     let recipeID: UUID
     let ingredientID: UUID
     var id: UUID { ingredientID }
+}
+
+extension AppStore {
+    /// Notes stay in the trash for 30 days.
+    func purgeTrash(now: Date = Date()) {
+        let limit = Cal.add(days: -TrashedNote.days, to: now)
+        guard data.trashedNotes.contains(where: { $0.deletedAt < limit }) else { return }
+        for n in data.trashedNotes where n.deletedAt < limit { AttachmentFiles.removed.formUnion((n.note.attachments ?? []).map(\.file)) }
+        mutate { $0.trashedNotes.removeAll { $0.deletedAt < limit } }
+    }
 }

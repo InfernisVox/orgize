@@ -9,7 +9,7 @@ final class CalendarSync {
 
     private(set) var status: Status = .idle
     @ObservationIgnored let auth = GoogleAuth()
-    @ObservationIgnored private let store: AppStore
+    @ObservationIgnored let store: AppStore
     @ObservationIgnored private var exportTask: Task<Void, Never>?
     @ObservationIgnored private var timer: Timer?
 
@@ -118,7 +118,7 @@ final class CalendarSync {
         }
     }
 
-    private func api() async throws -> GoogleCalendarAPI {
+    func api() async throws -> GoogleCalendarAPI {
         let token = try await auth.validAccessToken(clientID: settings.clientID)
         return GoogleCalendarAPI(token: token)
     }
@@ -254,23 +254,61 @@ struct GoogleCalendarAPI {
             let data = try await request("/calendars/\(Self.enc(calendarID))/events", query: q)
             let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             for i in obj?["items"] as? [[String: Any]] ?? [] {
-                guard let id = i["id"] as? String, (i["status"] as? String) != "cancelled",
-                      let s = i["start"] as? [String: Any], let e = i["end"] as? [String: Any],
-                      let (start, allDay) = Self.parse(s), let (end, _) = Self.parse(e) else { continue }
-                let props = (i["extendedProperties"] as? [String: Any])?["private"] as? [String: Any]
-                let colorID = i["colorId"] as? String
-                out.append(CalendarEvent(id: id, calendarID: calendarID, title: i["summary"] as? String ?? "(Ohne Titel)",
-                                         start: start, end: end, isAllDay: allDay,
-                                         colorHex: colorID.map { GoogleEventColor.byID($0).hex } ?? calendarColor,
-                                         isFromOrgize: props?["orgizeID"] != nil,
-                                         colorID: colorID,
-                                         location: (i["location"] as? String).map { String($0.prefix(300)) },
-                                         details: (i["description"] as? String).map { String($0.prefix(2000)) }))
+                if let e = Self.event(i, calendarID: calendarID, calendarColor: calendarColor) { out.append(e) }
             }
             pageToken = obj?["nextPageToken"] as? String
         } while pageToken != nil
         return out
     }
+
+    /// Creates or changes an ordinary event and returns it as Google stored it.
+    func saveEvent(_ d: EventDraft, color: String?) async throws -> CalendarEvent {
+        // PATCH merges objects, so the unused kind of date has to be cleared explicitly.
+        func when(_ date: Date) -> [String: Any] {
+            d.allDay ? ["date": Self.dayFormatter.string(from: date), "dateTime": NSNull()]
+                     : ["dateTime": Self.timeFormatter.string(from: date), "date": NSNull(), "timeZone": TimeZone.current.identifier]
+        }
+        var body: [String: Any] = ["summary": d.title, "start": when(d.realStart), "end": when(d.realEnd)]
+        // Untouched long texts stay as they are: orguys only keeps the beginning of a description.
+        if d.location != (d.original?.location ?? "") { body["location"] = d.location }
+        if d.details != (d.original?.details ?? "") { body["description"] = d.details }
+        let path = "/calendars/\(Self.enc(d.calendarID))/events"
+        let data = if let o = d.original {
+            try await request(path + "/\(Self.enc(o.id))", method: "PATCH", body: body)
+        } else {
+            try await request(path, method: "POST", body: body)
+        }
+        guard let i = try JSONSerialization.jsonObject(with: data) as? [String: Any], let e = Self.event(i, calendarID: d.calendarID, calendarColor: color) else {
+            throw GoogleError.badResponse
+        }
+        return e
+    }
+
+    private static func event(_ i: [String: Any], calendarID: String, calendarColor: String?) -> CalendarEvent? {
+        guard let id = i["id"] as? String, (i["status"] as? String) != "cancelled",
+              let s = i["start"] as? [String: Any], let e = i["end"] as? [String: Any],
+              let (start, allDay) = parse(s), let (end, _) = parse(e) else { return nil }
+        let props = (i["extendedProperties"] as? [String: Any])?["private"] as? [String: Any]
+        let colorID = i["colorId"] as? String
+        var out = CalendarEvent(id: id, calendarID: calendarID, title: i["summary"] as? String ?? "(Ohne Titel)",
+                                start: start, end: end, isAllDay: allDay,
+                                colorHex: colorID.map { GoogleEventColor.byID($0).hex } ?? calendarColor,
+                                isFromOrgize: props?["orgizeID"] != nil,
+                                colorID: colorID,
+                                location: (i["location"] as? String).map { String($0.prefix(300)) },
+                                details: (i["description"] as? String).map { String($0.prefix(2000)) })
+        let points = (i["conferenceData"] as? [String: Any])?["entryPoints"] as? [[String: Any]]
+        out.link = i["hangoutLink"] as? String ?? points?.first { $0["entryPointType"] as? String == "video" }?["uri"] as? String
+        return out
+    }
+
+    /// RFC 3339 with offset, for timed events ("2026-12-27T10:00:00+01:00").
+    nonisolated(unsafe) private static let timeFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.timeZone = .current
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
 
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -292,7 +330,7 @@ struct GoogleCalendarAPI {
         return nil
     }
 
-    /// Creates or updates the all-day event for a task. Returns the event id.
+    /// Creates or updates the event for a task (all-day, or timed when it has a slot). Returns the event id.
     func upsert(task t: TaskItem, calendarID: String, colorID: String) async throws -> String {
         guard let i = t.interval else { throw GoogleError.badResponse }
         let prefix: String = switch t.kind {
@@ -307,8 +345,8 @@ struct GoogleCalendarAPI {
         let body: [String: Any] = [
             "summary": prefix + (t.title.isEmpty ? "Ohne Titel" : t.title) + (t.isDone ? " ✓" : ""),
             "description": description,
-            "start": ["date": Self.dayFormatter.string(from: i.start)],
-            "end": ["date": Self.dayFormatter.string(from: Cal.add(days: 1, to: i.end))],
+            "start": t.slot.map { ["dateTime": Self.timeFormatter.string(from: $0.start)] } ?? ["date": Self.dayFormatter.string(from: i.start)],
+            "end": t.slot.map { ["dateTime": Self.timeFormatter.string(from: $0.end)] } ?? ["date": Self.dayFormatter.string(from: Cal.add(days: 1, to: i.end))],
             "colorId": colorID,
             "transparency": "transparent",
             "extendedProperties": ["private": ["orgizeID": t.id.uuidString]],

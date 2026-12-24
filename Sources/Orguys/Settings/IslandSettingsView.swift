@@ -64,6 +64,9 @@ struct IslandSettingsCards: View {
                 SettingRow(title: "Musik", detail: "Was in Musik oder Spotify läuft, mit Pause und Weiter. macOS fragt beim ersten Mal, ob orguys die App steuern darf.") {
                     Toggle("", isOn: bind(\.showMusic)).toggleStyle(ShadSwitch()).labelsHidden()
                 }
+                SettingRow(title: "Ablage", detail: "Dateien auf die Island ziehen und später woanders wieder herausziehen. Die Dateien bleiben, wo sie sind.") {
+                    Toggle("", isOn: bind(\.showShelf)).toggleStyle(ShadSwitch()).labelsHidden()
+                }
                 if s.showTasks && s.showNotes {
                     SettingRow(title: "Reihenfolge") {
                         SegmentedTabs(items: [(false, "Aufgaben links"), (true, "Notizen links")],

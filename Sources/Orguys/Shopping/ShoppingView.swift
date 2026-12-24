@@ -17,9 +17,15 @@ struct ShoppingView: View {
         let bought = store.data.shopping.filter(\.done).sorted { $0.createdAt > $1.createdAt }
         MaybeScroll(scrolls: scrolls) {
             VStack(alignment: .leading, spacing: Theme.xl) {
+                SegmentedTabs(items: [(AppStore.ShoppingTab.list, "Einkaufsliste"), (.pantry, "Vorrat")], selection: Binding(get: { store.shoppingTab }, set: { store.shoppingTab = $0 }), fill: false).fixedSize()
+                if store.shoppingTab == .pantry {
+                    PageHeader(title: "Vorrat", subtitle: store.data.pantry.count == 1 ? "1 Artikel" : "\(store.data.pantry.count) Artikel") { EmptyView() }
+                    PantryView()
+                } else {
                 PageHeader(title: "Einkaufsliste", subtitle: "\(open.count) offen") {
                     HStack(spacing: Theme.s) {
                         if !bought.isEmpty {
+                            Button("Gekaufte in den Vorrat") { store.boughtToPantry() }.buttonStyle(OutlineButtonStyle())
                             Button("Gekaufte leeren") { store.clearBoughtShopping() }.buttonStyle(OutlineButtonStyle())
                         }
                         Button {
@@ -52,6 +58,7 @@ struct ShoppingView: View {
                         .onTapGesture { self.exportMessage = nil }
                         .transition(.opacity)
                 }
+                ShoppingShareBar()
                 addField
                 if open.isEmpty {
                     VStack(spacing: 6) {
@@ -96,6 +103,7 @@ struct ShoppingView: View {
                         }
                     }
                 }
+                }
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, Theme.s)
@@ -107,7 +115,7 @@ struct ShoppingView: View {
     }
 
     private var addField: some View {
-        let guess = Catalog.guess(input)
+        let guess = Catalog.guess(Quantity.split(input).1)
         let matches = input.count >= 2
             ? Catalog.products.filter { p in p.name.lowercased().hasPrefix(input.lowercased()) || p.keywords.contains { $0.hasPrefix(input.lowercased()) } }.prefix(5)
             : []
@@ -118,7 +126,7 @@ struct ShoppingView: View {
                     .textFieldStyle(.plain)
                     .font(.ui(17))
                     .focused($inputFocused)
-                    .onSubmit { store.addShopping(input); input = "" }
+                    .onSubmit { store.addShoppingText(input); input = "" }
                 if !input.isEmpty {
                     Text(Catalog.category(guess.categories.first ?? "sonstiges").name)
                         .font(.ui(12)).foregroundStyle(.secondary)
@@ -154,7 +162,9 @@ struct ShoppingTile: View {
                     .font(.ui(13, .medium))
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
+                if let n = item.note, !n.isEmpty { Text(n).font(.ui(11)).lineLimit(1).minimumScaleFactor(0.8).opacity(0.85) }
             }
+            .padding(.horizontal, 4)
             .foregroundStyle(item.done ? Color.secondary : Theme.beige)
             .frame(width: 104, height: 104)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(tint.opacity(item.done ? 0.15 : 0.9)))

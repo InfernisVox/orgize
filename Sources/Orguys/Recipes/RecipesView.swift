@@ -13,6 +13,8 @@ struct RecipesView: View {
             if let r = store.recipe(store.openRecipeID) {
                 RecipeDetail(recipeID: r.id, scrolls: scrolls).id(r.id)
                     .transition(.opacity.combined(with: .offset(x: 12)))
+            } else if store.showMealPlan {
+                MealPlanView(scrolls: scrolls).transition(.opacity)
             } else {
                 grid.transition(.opacity)
             }
@@ -163,7 +165,16 @@ struct RecipeCard: View {
                     Spacer(minLength: 0)
                     Menu {
                         if let s = recipe.sourceURL, let u = URL(string: s) { Button("Quelle öffnen") { NSWorkspace.shared.open(u) } }
-                        Button("Zutaten auf Einkaufsliste") { store.addIngredientsToShopping(recipe, servings: recipe.servings) }
+                        Button("Zutaten auf Einkaufsliste") { store.addIngredients(store.scaled(recipe, servings: recipe.servings).filter { !store.inPantry($0.name) }, from: recipe.title) }
+                        Menu("Einplanen") {
+                            ForEach(0..<7, id: \.self) { n in
+                                let d = Cal.add(days: n, to: Cal.day(Date()))
+                                Button(n == 0 ? "Heute Abend" : n == 1 ? "Morgen Abend" : Fmt.weekdayDay.string(from: d)) {
+                                    store.planMeal(MealPlanEntry(day: d, meal: .dinner, recipeID: recipe.id, servings: recipe.servings))
+                                    store.toast = .init(text: "\(recipe.title) eingeplant")
+                                }
+                            }
+                        }
                         CategoryMenu(recipe: recipe)
                         Divider()
                         Button("Löschen", role: .destructive) { store.deleteRecipe(recipe.id) }
@@ -368,6 +379,7 @@ struct RecipeDetail: View {
     @ViewState private var editing = false
     @AppStorage("recipe.showTimeline") private var showTimeline = false
     @AppStorage("recipe.fullText") private var fullStepText = false
+    @AppStorage("recipe.keepAwake") private var keepAwake = true
 
     var body: some View {
         let base = store.recipe(recipeID) ?? Recipe(title: "")
@@ -385,6 +397,7 @@ struct RecipeDetail: View {
         .animation(Theme.snappy, value: cardRight)
         .animation(Theme.snappy, value: cardMinimized)
         .animation(Theme.snappy, value: done)
+        .modifier(KeepAwake(trigger: done))
         .onAppear { if self.servings == 0 { self.servings = r.servings } }
         .onChange(of: share.servingsVersion) {
             if share.isSharing(r.id), let n = share.remoteServings { withAnimation(Theme.snappy) { self.servings = n } }
@@ -483,7 +496,15 @@ struct RecipeDetail: View {
                         Spacer(minLength: 4)
                         let n = share.doneBy.values.filter { $0 == name }.count
                         if n > 0 { Text("\(n) ✓").font(.ui(12)).foregroundStyle(Theme.mutedText).monospacedDigit() }
+                        Button { Task { await share.remove(name) } } label: {
+                            Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.mutedText)
+                                .frame(width: 22, height: 22).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(name) aus der Sitzung entfernen")
+                        .accessibilityLabel("\(name) entfernen")
                     }
+                    .contextMenu { Button("\(name) entfernen", role: .destructive) { Task { await share.remove(name) } } }
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
                 }
             }
@@ -539,6 +560,7 @@ struct RecipeDetail: View {
                         if editing { IngredientEditor(recipe: store.recipe(recipeID) ?? r) } else { IngredientList(recipe: r, servings: servings, swappable: true) }
                     }
                     .pageCard(padding: Theme.l)
+                    RecipePersonal(recipe: r)
                     if let m = r.displayMacros { MacroBars(macros: m).pageCard(padding: Theme.l) }
                     if r.steps.count > 1 {
                         Button { withAnimation(Theme.snappy) { showTimeline.toggle() } } label: {
@@ -548,10 +570,7 @@ struct RecipeDetail: View {
                         .buttonStyle(OutlineButtonStyle(height: 36))
                     }
                     HStack(spacing: Theme.s) {
-                        Button { store.addIngredientsToShopping(r, servings: servings) } label: {
-                            Label("Auf Einkaufsliste", systemImage: "cart.badge.plus")
-                        }
-                        .buttonStyle(OutlineButtonStyle(height: 36))
+                        AddIngredientsButton(recipe: store.recipe(recipeID) ?? r, servings: servings)
                         if let s = r.sourceURL, let u = URL(string: s) {
                             Button { NSWorkspace.shared.open(u) } label: { Label("Quelle", systemImage: "arrow.up.right") }
                                 .buttonStyle(OutlineButtonStyle(height: 36))
@@ -584,6 +603,7 @@ struct RecipeDetail: View {
                                 Label(showTimeline ? "Zeitstrahl ausblenden" : "Als Zeitstrahl zeigen", systemImage: "chart.bar.xaxis")
                             }
                             Toggle("Schritte als ganzer Text", isOn: $fullStepText)
+                            Toggle("Bildschirm anlassen", isOn: $keepAwake)
                         } label: { Image(systemName: "ellipsis") }
                             .menuStyle(.button).menuIndicator(.hidden).buttonStyle(GhostButtonStyle()).fixedSize()
                         if done > 0 && !editing {
@@ -736,7 +756,7 @@ struct StepRow: View {
                     .help(fullText ? "" : step.text)
                     if step.minutes != nil || step.passive == true {
                         HStack(spacing: 6) {
-                            if let m = step.minutes { Badge(text: RecipeFormat.duration(m), systemImage: "timer") }
+                            if let m = step.minutes, step.done { Badge(text: RecipeFormat.duration(m), systemImage: "timer") }
                             if step.passive == true { Badge(text: "läuft nebenbei", systemImage: "hourglass") }
                         }
                     }
@@ -759,11 +779,32 @@ struct StepRow: View {
             .opacity(step.done ? 0.7 : 1)
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .bottomTrailing) { if !step.done { timerButton.padding(Theme.m) } }
         .onHover { hover = $0 }
         .animation(Theme.quick, value: hover)
         .animation(Theme.snappy, value: step.done)
         .animation(Theme.snappy, value: current)
         .animation(.spring(response: 0.28, dampingFraction: 0.55), value: stamp)
+    }
+
+    /// Sits on top of the row, since the whole row is already the button that ticks the step.
+    @ViewBuilder private var timerButton: some View {
+        // Only where the recipe names a time itself; `step.minutes` may be an estimate for the timeline.
+        if let m = RecipeStructure.timerMinutes(step.text) {
+            if let t = CookTimers.shared.timer(for: step.id) {
+                Button { CookTimers.shared.remove(t.id) } label: {
+                    TimelineView(.periodic(from: .now, by: 1)) { c in
+                        Label(t.rang ? "fertig" : clockText(max(0, t.end.timeIntervalSince(c.date))), systemImage: t.rang ? "bell.fill" : "timer").monospacedDigit()
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle(height: 28)).help("Timer beenden")
+            } else {
+                Button { CookTimers.shared.start("Schritt \(index)" + (recipe.map { " · \($0.title)" } ?? ""), minutes: m, step: step.id) } label: {
+                    Label("Timer \(RecipeFormat.duration(m))", systemImage: "play.fill")
+                }
+                .buttonStyle(OutlineButtonStyle(height: 28))
+            }
+        }
     }
 }
 

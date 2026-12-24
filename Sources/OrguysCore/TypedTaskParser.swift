@@ -53,6 +53,10 @@ public enum TypedTaskParser {
         // "… Oma zu besuchen" (from "Erinnere mich, …") → "Oma besuchen"
         text = text.replacingOccurrences(of: #"(?i)\szu\s+(\p{L}+en)\s*$"#, with: " $1 ", options: .regularExpression)
 
+        // "jeden Montag", "alle 2 Wochen": before weekdays and numbers are read as dates.
+        var recurrence: Recurrence?
+        if let r = Recurrence.parse(text) { recurrence = r.rule; text = " " + r.rest + " " }
+
         func take(_ pattern: String) -> [String]? {
             guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
                   let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
@@ -79,11 +83,14 @@ public enum TypedTaskParser {
         }
         // Time of day: kept as a note, out of the title ("um 15 Uhr", "15:30", "14.30 Uhr")
         var notes: [String] = []
+        var clock: Int?
         if let g = take(#"\b(?:um\s+|ab\s+|gegen\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*uhr\b"#) ?? take(#"\b(?:um\s+|ab\s+|gegen\s+)?(\d{1,2}):(\d{2})\b"#),
            let h = Int(g[1]), h < 24 {
-            notes.append(String(format: "um %02d:%02d Uhr", h, Int(g[2]) ?? 0))
+            clock = h * 60 + min(Int(g[2]) ?? 0, 59)
+            notes.append(VoiceTask.clockNote(clock!))
         }
 
+        let someday = text.range(of: #"(?i)\birgendwann\b"#, options: .regularExpression) != nil
         // Importance
         var priority: Priority?
         if take(#"(?<=\s)!!!(?=\s)"#) != nil || take(#"\b(sehr dringend|dringend|asap|sofort|eilt|p1)\b"#) != nil { priority = .urgent }
@@ -268,6 +275,7 @@ public enum TypedTaskParser {
         }
         if due == nil, start == nil, let n = durationDays { start = today; due = Cal.add(days: n - 1, to: today) }
         if let s = start, let d = due, s > d { start = d }
+        if let r = recurrence, due == nil, start == nil { due = r.first(from: today); start = due }
 
         // Title: what is left.
         var title = text.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
@@ -287,6 +295,9 @@ public enum TypedTaskParser {
         if title.isEmpty { title = "Neue Aufgabe" }
         var v = VoiceTask(title: title, notes: notes, start: start, due: due, priority: priority, people: people, projectName: project)
         v.kind = kind
+        v.recurrence = recurrence
+        v.clock = clock
+        if someday, due == nil, start == nil { v.someday = true }
         return v
     }
 }

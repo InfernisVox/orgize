@@ -138,6 +138,16 @@ enum PreviewRenderer {
                        scheme: scheme, to: dir.appendingPathComponent("voice-review-\(suffix).png"))
                 render(VoiceTasksSheet(request: req, step: .categories, drafts: drafts).environment(store), size: CGSize(width: 580, height: 520),
                        scheme: scheme, to: dir.appendingPathComponent("voice-categories-\(suffix).png"))
+                let named: [VoiceTasksSheet.Draft] = [.init(text: "Kartons tragen mit Dominic"), .init(text: "Geschenk für Leonie kaufen")]
+                render(VoiceTasksSheet(request: req, step: .people, drafts: named).environment(store), size: CGSize(width: 580, height: 420),
+                       scheme: scheme, to: dir.appendingPathComponent("voice-people-\(suffix).png"))
+                if scheme == .light {
+                    let people = store.data.people.count
+                    let before = Set(store.data.tasks.map(\.id))
+                    store.addDictatedTasks(named.map { ($0.id, $0.text, pid, nil) }, names: ["leonie": .create])
+                    let new = store.data.tasks.filter { !before.contains($0.id) }
+                    print("PEOPLE-CHECK:", store.data.people.count - people, "neu;", new.map { "\($0.title) people=\($0.people.count) pending=\($0.pendingPeople ?? [])" })
+                }
             }
             store.updateShare { $0.serverURL = "https://orgize-share.vercel.app" }
             render(RecipesView(scrolls: false).environment(store).environment(share), size: CGSize(width: 1200, height: 900),
@@ -209,7 +219,8 @@ enum PreviewRenderer {
             island.atNotch = atNotch
             island.hasNotch = true
             island.topInset = floating ? 8 : 32
-            let wing = CGFloat(s.wingWidth)
+            let wing = IslandView.wingWidth(s, store.planner)
+            island.wingWidth = wing
             island.collapsedSize = atNotch ? CGSize(width: 200 + wing * 2, height: 32) : CGSize(width: 160 + wing * 2, height: floating ? 34 : 32)
             island.expandedSize = CGSize(width: s.width, height: s.height)
             render(IslandView(onOpen: { _ in }, onCollapse: {}).environment(store).environment(share).environment(island),

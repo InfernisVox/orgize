@@ -33,7 +33,21 @@ public enum Cal {
     public static func isWeekend(_ d: Date) -> Bool { shared.isDateInWeekend(d) }
 }
 
-// MARK: - Holidays (Baden-Württemberg)
+// MARK: - Holidays
+
+public enum GermanState: String, Codable, CaseIterable, Identifiable, Sendable {
+    case bw, by, be, bb, hb, hh, he, mv, ni, nw, rp, sl, sn, st, sh, th
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .bw: "Baden-Württemberg"; case .by: "Bayern"; case .be: "Berlin"; case .bb: "Brandenburg"; case .hb: "Bremen"
+        case .hh: "Hamburg"; case .he: "Hessen"; case .mv: "Mecklenburg-Vorpommern"; case .ni: "Niedersachsen"
+        case .nw: "Nordrhein-Westfalen"; case .rp: "Rheinland-Pfalz"; case .sl: "Saarland"; case .sn: "Sachsen"
+        case .st: "Sachsen-Anhalt"; case .sh: "Schleswig-Holstein"; case .th: "Thüringen"
+        }
+    }
+}
+
 
 public enum Holidays {
     /// Gregorian Easter Sunday (anonymous algorithm).
@@ -49,32 +63,54 @@ public enum Holidays {
         return Cal.shared.date(from: DateComponents(year: year, month: month, day: day))!
     }
 
-    public static func badenWuerttemberg(year: Int) -> [Date: String] {
+    public static func badenWuerttemberg(year: Int) -> [Date: String] { days(year: year, state: .bw) }
+
+    /// Holidays that apply in the whole state (not only in some towns).
+    public static func days(year: Int, state: GermanState) -> [Date: String] {
         func d(_ m: Int, _ day: Int) -> Date { Cal.shared.date(from: DateComponents(year: year, month: m, day: day))! }
         let e = easter(year)
-        return [
+        var out: [Date: String] = [
             d(1, 1): "Neujahr",
-            d(1, 6): "Heilige Drei Könige",
             Cal.add(days: -2, to: e): "Karfreitag",
             Cal.add(days: 1, to: e): "Ostermontag",
             d(5, 1): "Tag der Arbeit",
             Cal.add(days: 39, to: e): "Christi Himmelfahrt",
             Cal.add(days: 50, to: e): "Pfingstmontag",
-            Cal.add(days: 60, to: e): "Fronleichnam",
             d(10, 3): "Tag der Deutschen Einheit",
-            d(11, 1): "Allerheiligen",
             d(12, 25): "1. Weihnachtstag",
             d(12, 26): "2. Weihnachtstag",
         ]
+        if [.bw, .by, .st].contains(state) { out[d(1, 6)] = "Heilige Drei Könige" }
+        if state == .be || (state == .mv && year >= 2023) { out[d(3, 8)] = "Internationaler Frauentag" }
+        if state == .bb { out[e] = "Ostersonntag"; out[Cal.add(days: 49, to: e)] = "Pfingstsonntag" }
+        if [.bw, .by, .he, .nw, .rp, .sl].contains(state) { out[Cal.add(days: 60, to: e)] = "Fronleichnam" }
+        if state == .sl { out[d(8, 15)] = "Mariä Himmelfahrt" }
+        if state == .th, year >= 2019 { out[d(9, 20)] = "Weltkindertag" }
+        if [.bb, .hb, .hh, .mv, .ni, .sn, .st, .sh, .th].contains(state) { out[d(10, 31)] = "Reformationstag" }
+        if [.bw, .by, .nw, .rp, .sl].contains(state) { out[d(11, 1)] = "Allerheiligen" }
+        if state == .sn { // Wednesday before 23 November
+            var day = d(11, 22)
+            while Cal.shared.component(.weekday, from: day) != 4 { day = Cal.add(days: -1, to: day) }
+            out[day] = "Buß- und Bettag"
+        }
+        return out
     }
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [Int: [Date: String]] = [:]
+    nonisolated(unsafe) private static var state: GermanState = .bw
+
+    /// Which state's holidays `name(for:)` knows (set from the settings).
+    public static func use(_ s: GermanState) {
+        lock.lock(); defer { lock.unlock() }
+        guard s != state else { return }
+        state = s; cache = [:]
+    }
 
     public static func name(for date: Date) -> String? {
         let year = Cal.shared.component(.year, from: date)
         lock.lock(); defer { lock.unlock() }
-        if cache[year] == nil { cache[year] = badenWuerttemberg(year: year) }
+        if cache[year] == nil { cache[year] = days(year: year, state: state) }
         return cache[year]?[Cal.day(date)]
     }
 }
@@ -220,7 +256,8 @@ public struct Planner {
         let today = Cal.day(now)
         if let i = t.interval {
             let daysLeft = Cal.days(from: today, to: i.end)
-            if daysLeft < 0 { s += 80 }                     // overdue
+            // Overdue; among otherwise equal tasks the one that is late the longest comes first.
+            if daysLeft < 0 { s += 80 + Double(min(-daysLeft, 90)) * 0.01 }
             else if daysLeft <= 7 { s += Double(7 - daysLeft) * 8 }
             if i.start <= today && today <= i.end { s += 25 } // currently scheduled
             if Cal.days(from: today, to: i.start) > 14 { s -= 30 } // far future
@@ -231,7 +268,7 @@ public struct Planner {
     }
 
     public var actionable: [TaskItem] {
-        data.tasks.filter { !$0.isDone && $0.kind != .phase && $0.kind != .appointment }
+        data.tasks.filter { !$0.isDone && $0.isSomeday != true && $0.kind != .phase && $0.kind != .appointment }
     }
 
     /// Pinned focus task, otherwise the most important actionable task.
@@ -394,7 +431,7 @@ public extension Planner {
         }
     }
 
-    /// Open tasks coming up next (overdue first, then by start/due date). Used by the island.
+    /// Open tasks coming up next (overdue first, the longest overdue leading, then by start/due date). Used by the island.
     func upcoming(limit: Int = 6) -> [TaskItem] {
         let today = Cal.day(now)
         return actionable
@@ -402,6 +439,9 @@ public extension Planner {
             .sorted { a, b in
                 let ao = a.interval!.end < today, bo = b.interval!.end < today
                 if ao != bo { return ao }
+                // The longest overdue leads, so the days late shown in the notch keep counting up instead of
+                // falling back to 1 when another task becomes overdue.
+                if ao, a.interval!.end != b.interval!.end { return a.interval!.end < b.interval!.end }
                 let ad = max(a.interval!.start, today), bd = max(b.interval!.start, today)
                 if ad != bd { return ad < bd }
                 return score(a) > score(b)

@@ -77,6 +77,8 @@ struct OrguysApp: App {
                 .keyboardShortcut("n")
             Button("Neuer Subtask der Auswahl") { post(.orgizeNewNode, true) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("Suchen und Befehle …") { store.showPalette.toggle() }
+                .keyboardShortcut("k")
             Button("Schnell hinzufügen …") { store.showQuickAdd.toggle() }
                 .keyboardShortcut(.space, modifiers: .option)
             Button("Aufgaben diktieren …") { store.showQuickAdd = false; store.voiceTasks = VoiceTasksRequest() }
@@ -156,6 +158,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     WindowSnapshot.runIfRequested(store: store)
                 } else {
                     EnergyMonitor.shared.start()
+                    NotificationService.shared.start(store: store)
+                    BackupService.shared.start(store: store)
+                    GlobalHotKey.shared.apply()
+                    store.purgeTrash()
+                    store.onChanged = { [weak store] in
+                        guard let store else { return }
+                        NotificationService.shared.refresh()
+                        DockBadge.update(store)
+                        ShoppingShareSession.shared.syncLocal()
+                    }
+                    ShoppingShareSession.shared.resume(store: store)
+                    DockBadge.update(store)
+                    // The dictation puts "REC" there; afterwards the number comes back.
+                    NotificationCenter.default.addObserver(forName: .orguysDockBadge, object: nil, queue: .main) { [weak store] _ in
+                        MainActor.assumeIsolated { if let store { DockBadge.update(store) } }
+                    }
                     IslandController.shared.start(store: store)
                     AppDelegate.reminders?.start()
                     AppDelegate.macCalendars?.start()
@@ -172,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppDelegate.store?.saveNow()
             EnergyMonitor.shared.sample(); EnergyMonitor.shared.save()
             AppDelegate.store?.trashDeletedReceiptFiles()
+            if let d = AppDelegate.store?.data { AttachmentFiles.trashUnused(d) }
             return AppDelegate.cookShare?.runningSession
         }
         if let running { CookShareSession.endOnQuit(server: running.server, id: running.id) }

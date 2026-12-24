@@ -16,7 +16,11 @@ struct AddToOrgizeIntent: AppIntent {
             store.capture(text)
         } else {
             // App not fully up yet: write straight to the data file.
-            var data = DataFile.load() ?? AppData()
+            // An unreadable file must not be overwritten with a single note.
+            guard let loaded = DataFile.load() ?? (FileManager.default.fileExists(atPath: DataFile.url.path) ? nil : AppData()) else {
+                return .result(dialog: "Die Daten von orguys sind gerade nicht lesbar. Öffne die App und versuche es noch einmal.")
+            }
+            var data = loaded
             var note = Note(body: "Eingang\n- " + text)
             note.isPinned = true
             data.notes.insert(note, at: 0)

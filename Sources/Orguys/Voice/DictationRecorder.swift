@@ -7,8 +7,11 @@ import Speech
 /// Live German speech-to-text with macOS's own on-device recogniser (SpeechAnalyzer, macOS 26).
 /// Audio never leaves the Mac. The first time, macOS may fetch its German speech model once, like the translation languages.
 ///
-/// Privacy: the microphone only runs while orguys is the active app. Leaving orguys (other app, hide, minimise),
-/// locking the screen, sleep or a user switch stop the recording at once; what was recognised so far is kept.
+/// Privacy: a recording that started by itself (opening the dictation) only runs while orguys is the active app.
+/// A recording started with the record button keeps running when you switch to another app or window, so you can
+/// read along elsewhere; macOS shows its microphone indicator and the Dock icon shows "REC" meanwhile, and it stops
+/// after `backgroundLimit`. Locking the screen, sleep or a user switch always stop at once.
+/// What was recognised so far is kept.
 @MainActor @Observable
 final class DictationRecorder {
     enum State: Equatable { case idle, preparing(String), listening, finishing, failed(String) }
@@ -38,6 +41,11 @@ final class DictationRecorder {
     /// Bumped by every teardown: a start that is still preparing sees it and never opens the microphone.
     private var generation = 0
     private var guardTokens: [(NotificationCenter, NSObjectProtocol)] = []
+    /// Started by pressing the record button: may continue while orguys is in the background.
+    private(set) var explicit = false
+    /// Longest a recording runs while orguys is not in front.
+    static let backgroundLimit: Duration = .seconds(10 * 60)
+    private var backgroundTimer: Task<Void, Never>?
 
     /// orguys is the app in front (and not hidden). The microphone may only run then.
     private var inFront: Bool { NSApp.isActive && !NSApp.isHidden }
@@ -47,9 +55,12 @@ final class DictationRecorder {
         return interruptedText
     }
 
-    func start() async {
+    /// `explicit`: the user pressed the record button (only then may the recording continue in the background).
+    func start(explicit: Bool = false) async {
         guard !isRunning else { return }
+        // Starting always needs orguys in front, also for a pressed button.
         guard inFront else { notice = "Das Mikrofon startet nur, wenn orguys im Vordergrund ist."; return }
+        self.explicit = explicit
         generation += 1
         let my = generation
         finalText = ""; liveText = ""; notice = nil; interruptedText = nil
@@ -102,12 +113,14 @@ final class DictationRecorder {
             }
             try await analyzer.start(inputSequence: stream)
             // Something stopped us while preparing (left the app, cancelled): never open the microphone then.
-            guard generation == my, inFront else {
+            // A pressed record button may open it while you already switched away; it is then marked at once.
+            guard generation == my, inFront || explicit else {
                 if generation == my { await teardown(); state = .idle }
                 return
             }
             try startEngine(format: format, into: cont)
             state = .listening
+            if !inFront { wentToBackground() }
         } catch {
             guard generation == my else { return }
             await teardown()
@@ -122,15 +135,33 @@ final class DictationRecorder {
         let app = NotificationCenter.default
         let ws = NSWorkspace.shared.notificationCenter
         let dnc = DistributedNotificationCenter.default()
-        let events: [(NotificationCenter, Notification.Name, String)] = [
-            (app, NSApplication.didResignActiveNotification, "orguys nicht mehr im Vordergrund war"),
-            (app, NSApplication.didHideNotification, "orguys ausgeblendet wurde"),
-            (app, NSWindow.didMiniaturizeNotification, "das Fenster minimiert wurde"),
+        // Always stop: the Mac is left alone or someone else uses it.
+        var events: [(NotificationCenter, Notification.Name, String)] = [
             (ws, NSWorkspace.willSleepNotification, "der Mac schlafen geht"),
             (ws, NSWorkspace.screensDidSleepNotification, "der Bildschirm ausging"),
             (ws, NSWorkspace.sessionDidResignActiveNotification, "der Benutzer gewechselt wurde"),
             (dnc, Notification.Name("com.apple.screenIsLocked"), "der Mac gesperrt wurde"),
+            (dnc, Notification.Name("com.apple.screensaver.didstart"), "der Bildschirmschoner startete"),
         ]
+        if explicit {
+            // Pressed by hand: switching apps is fine, but never longer than the limit and always visible.
+            for name in [NSApplication.didResignActiveNotification, NSApplication.didHideNotification] {
+                let t = app.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.wentToBackground() }
+                }
+                guardTokens.append((app, t))
+            }
+            let back = app.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.cameToFront() }
+            }
+            guardTokens.append((app, back))
+        } else {
+            events += [
+                (app, NSApplication.didResignActiveNotification, "orguys nicht mehr im Vordergrund war"),
+                (app, NSApplication.didHideNotification, "orguys ausgeblendet wurde"),
+                (app, NSWindow.didMiniaturizeNotification, "das Fenster minimiert wurde"),
+            ]
+        }
         for (center, name, reason) in events {
             let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.interrupt(because: reason) }
@@ -142,6 +173,24 @@ final class DictationRecorder {
     private func removeGuards() {
         for (center, token) in guardTokens { center.removeObserver(token) }
         guardTokens = []
+        cameToFront()
+    }
+
+    /// Recording on while orguys is in the background: mark the Dock icon and start the time limit.
+    private func wentToBackground() {
+        guard isRunning, explicit, backgroundTimer == nil else { return }
+        NSApp.dockTile.badgeLabel = "REC"
+        let my = generation
+        backgroundTimer = Task { [weak self] in
+            try? await Task.sleep(for: Self.backgroundLimit)
+            guard !Task.isCancelled, let self, self.generation == my else { return }
+            self.interrupt(because: "sie 10 Minuten im Hintergrund lief")
+        }
+    }
+
+    private func cameToFront() {
+        backgroundTimer?.cancel(); backgroundTimer = nil
+        if NSApp.dockTile.badgeLabel == "REC" { NSApp.dockTile.badgeLabel = nil; NotificationCenter.default.post(name: .orguysDockBadge, object: nil) }
     }
 
     /// Cuts the microphone at once (synchronously), then finishes recognising what was already heard.

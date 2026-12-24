@@ -56,6 +56,8 @@ struct NoteEditor: View {
     @ViewState private var aiExtra: NoteAnalysis?
     @ViewState private var aiBusy = false
     @ViewState private var slash = SlashMenu()
+    /// Title the links of other notes use.
+    @ViewState private var title = ""
 
     var body: some View {
         let note = store.note(noteID) ?? Note()
@@ -69,6 +71,7 @@ struct NoteEditor: View {
                 }
                 .padding(.horizontal, 5)
                 NoteTagBar(note: note).padding(.horizontal, 5)
+                NoteToolbar(note: note, menu: slash)
                 MarkdownEditor(text: Binding(get: { store.note(noteID)?.body ?? "" },
                                              set: { store.setNoteBody(noteID, $0) }), menu: slash)
                     .id(noteID)
@@ -86,8 +89,10 @@ struct NoteEditor: View {
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
-                        Text("/ für Blöcke").font(.ui(11)).foregroundStyle(Theme.mutedText.opacity(0.7)).padding(6)
+                        Text("/ für Blöcke, [[ für Notizen").font(.ui(11)).foregroundStyle(Theme.mutedText.opacity(0.7)).padding(6)
                     }
+                AttachmentsView(items: note.attachments ?? []) { store.setNoteAttachments(noteID, $0) }
+                    .padding(.horizontal, 5).padding(.bottom, Theme.m)
             }
             .frame(maxWidth: 760)
             .padding(.horizontal, Theme.xxl)
@@ -112,8 +117,33 @@ struct NoteEditor: View {
             aiExtra = extra
             if let n = store.note(noteID) { analysis = store.suggestions(for: n, extra: extra) }
         }
+        .onAppear {
+            title = note.title
+            slash.noteTitles = { store.sortedNotes.filter { $0.id != noteID && !$0.title.contains("[") && !$0.title.contains("]") }.map(\.title) }
+            slash.openLink = { store.openNote(titled: $0) }
+            slash.pasteImage = { png in
+                let f = FileManager.default.temporaryDirectory.appendingPathComponent("Bild \(Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted))).png")
+                defer { try? FileManager.default.removeItem(at: f) }
+                do {
+                    try png.write(to: f)
+                    store.setNoteAttachments(noteID, (store.note(noteID)?.attachments ?? []) + [try AttachmentFiles.add(f)])
+                } catch { NSAlert(error: error).runModal() }
+            }
+        }
+        // Links to this note follow its first line, once you stop typing there or leave.
+        .task(id: note.title) {
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { followTitle() }
+        }
+        .onDisappear { followTitle() }
         .onChange(of: store.data.tasks.count) { refresh() }
         .onChange(of: store.data.shopping.count) { refresh() }
+    }
+
+    private func followTitle() {
+        guard let n = store.note(noteID), !title.isEmpty, n.title != title else { return }
+        store.renameLinks(from: title, note: noteID)
+        title = n.title
     }
 
     private func refresh() {
@@ -177,6 +207,7 @@ struct NoteEditor: View {
                             ForEach(analysis.products) { ProductSuggestionCard(p: $0, noteID: noteID) }
                         }
                     }
+                    BacklinksSection(note: note)
                     if !linked.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             SectionLabel("Verknüpfte Knoten")
@@ -242,7 +273,7 @@ struct TaskSuggestionCard: View {
                 Spacer()
                 Button { store.markHandled(s.key, in: noteID) } label: { Image(systemName: "xmark") }
                     .buttonStyle(GhostButtonStyle(padding: 4)).font(.ui(11))
-                    .help("Ignorieren")
+                    .help("Ignorieren").accessibilityLabel("Ignorieren")
             }
         }
         .padding(Theme.m)
@@ -274,7 +305,7 @@ struct ProductSuggestionCard: View {
             Spacer(minLength: 0)
             Button { store.markHandled(p.key, in: noteID) } label: { Image(systemName: "xmark") }
                 .buttonStyle(GhostButtonStyle(padding: 4)).font(.ui(11))
-                .help("Ignorieren")
+                .help("Ignorieren").accessibilityLabel("Ignorieren")
         }
         .padding(Theme.m)
         .cardStyle(radius: 10)

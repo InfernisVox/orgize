@@ -149,4 +149,23 @@ import Testing
         #expect(pos[c1.id]!.x != pos[c2.id]!.x)
         for p in pos.values { #expect(p.x.truncatingRemainder(dividingBy: 24) == 0 && p.y.truncatingRemainder(dividingBy: 24) == 0) }
     }
+
+    /// The notch shows the first upcoming task: its days late must keep counting past a week, also when
+    /// another task becomes overdue (which used to take the lead with "1 day late").
+    @Test func longestOverdueStaysFirst() {
+        let due = Cal.shared.date(from: DateComponents(year: 2026, month: 12, day: 13))!
+        var late = TaskItem(title: "Pitch"); late.start = Cal.add(days: -6, to: due); late.end = due
+        var newer = TaskItem(title: "Zahlen", priority: .urgent)
+        newer.start = Cal.add(days: 5, to: due); newer.end = Cal.add(days: 7, to: due)
+        var d = AppData(); d.tasks = [newer, late]
+        for n in 1...40 {
+            let now = Cal.add(days: n, to: due)
+            let first = Planner(d, now: now).upcoming(limit: 1).first
+            if n > 7 { #expect(first?.id == late.id) }
+            #expect(Cal.days(from: late.end!, to: now) == n)
+            #expect(Fmt.due(late.end!, now: now) == (n == 1 ? "seit gestern fällig" : "\(n) Tage überfällig"))
+        }
+        d.tasks[0].priority = late.priority
+        #expect(Planner(d, now: Cal.add(days: 8, to: due)).focus?.id == late.id)
+    }
 }

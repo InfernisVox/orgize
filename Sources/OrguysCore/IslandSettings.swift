@@ -35,6 +35,8 @@ public struct IslandSettings: Codable, Hashable, Sendable {
     public var notesFirst = false
     /// Shows what Music or Spotify is playing, with play/pause and skip.
     public var showMusic = false
+    /// Row for files dropped on the island; only shown while something lies there.
+    public var showShelf = true
     public var taskCount = 6
     public var look: Look = .black
     /// Look `gradient`: how strongly the green gradient shows when open (0 = black, 1 = full).
@@ -79,7 +81,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case placement, topOffset, floatX, floatY, width, height, wingWidth, cornerRadius, display, trigger, hoverDelay
-        case hideInFullscreen, haptics, leftWing, rightWing, showTasks, showNotes, notesFirst, showMusic, taskCount, look, gradientStrength
+        case hideInFullscreen, haptics, leftWing, rightWing, showTasks, showNotes, notesFirst, showMusic, showShelf, taskCount, look, gradientStrength
     }
 
     /// Tolerant: every field is optional, unknown enum values fall back to the default.
@@ -92,6 +94,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
         width = v(.width, d.width); height = v(.height, d.height)
         wingWidth = v(.wingWidth, d.wingWidth); cornerRadius = v(.cornerRadius, d.cornerRadius)
         display = v(.display, d.display); trigger = v(.trigger, d.trigger); hoverDelay = v(.hoverDelay, d.hoverDelay)
+        showShelf = v(.showShelf, d.showShelf)
         hideInFullscreen = v(.hideInFullscreen, d.hideInFullscreen); haptics = v(.haptics, d.haptics)
         leftWing = v(.leftWing, d.leftWing); rightWing = v(.rightWing, d.rightWing)
         showTasks = v(.showTasks, d.showTasks); showNotes = v(.showNotes, d.showNotes); notesFirst = v(.notesFirst, d.notesFirst)

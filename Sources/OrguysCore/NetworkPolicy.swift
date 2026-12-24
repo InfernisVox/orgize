@@ -15,7 +15,7 @@ public enum NetworkFeature: String, CaseIterable, Codable, Sendable, Identifiabl
         switch self {
         case .googleCalendar: "Google Kalender"
         case .recipeImport: "Rezepte aus Links laden"
-        case .cookShare: "Gemeinsam kochen"
+        case .cookShare: "Gemeinsam kochen und einkaufen"
         }
     }
 
@@ -23,7 +23,7 @@ public enum NetworkFeature: String, CaseIterable, Codable, Sendable, Identifiabl
         switch self {
         case .googleCalendar: "Termine lesen und Aufgaben eintragen. Nur oauth2.googleapis.com und www.googleapis.com."
         case .recipeImport: "Nur die Seite, deren Link du einfügst, und ihre Fotos. Nichts im lokalen Netz."
-        case .cookShare: "Nur zur Adresse deines eigenen Vercel-Projekts und nur während einer Koch-Sitzung."
+        case .cookShare: "Nur zur Adresse deines eigenen Vercel-Projekts und nur während du ein Rezept oder die Einkaufsliste teilst."
         }
     }
 

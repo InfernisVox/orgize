@@ -397,14 +397,23 @@ private struct PrintIngredientGrid: View {
     let factor: Double
     let servings: Int
     var body: some View {
-        let per = max(1, (items.count + 2) / 3)
+        // nil = the "Gewürze & Würzmittel" heading before the seasoning.
+        let rows: [IngredientTotal?] = items.enumerated().flatMap { k, t -> [IngredientTotal?] in
+            t.condiment && k > 0 && !items[k - 1].condiment ? [nil, t] : [t]
+        }
+        let per = max(1, (rows.count + 2) / 3)
         VStack(alignment: .leading, spacing: 0) {
             PrintColumnHead(title: "Zutaten", sub: "für \(servings) \(servings == 1 ? "Portion" : "Portionen") · \(items.count) Zutaten")
             HStack(alignment: .top, spacing: 18) {
                 ForEach(0..<3, id: \.self) { c in
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(items.enumerated().dropFirst(c * per).prefix(per)), id: \.offset) { _, ing in
-                            PrintIngredientRow(ing: ing, factor: factor)
+                        ForEach(Array(rows.enumerated().dropFirst(c * per).prefix(per)), id: \.offset) { _, row in
+                            if let ing = row {
+                                PrintIngredientRow(ing: ing, factor: factor)
+                            } else {
+                                Text(IngredientTotals.seasoningTitle).font(.ui(8, .semibold)).foregroundStyle(Print.muted)
+                                    .padding(.top, 6).padding(.bottom, 2)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)

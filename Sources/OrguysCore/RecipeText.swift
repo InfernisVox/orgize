@@ -8,8 +8,10 @@ public enum RecipeText {
         var out = [r.title]
         out.append(meta(r, servings: servings, kcal: kcal).joined(separator: " · "))
         out += ["", "ZUTATEN"]
-        out += IngredientTotals.of(r).map { t in
-            "• " + (t.amountText(factor: factor).map { "\($0) " } ?? "") + t.name + (t.note.map { " (\($0))" } ?? "")
+        let totals = IngredientTotals.of(r)
+        for (k, t) in totals.enumerated() {
+            if t.condiment, k > 0, !totals[k - 1].condiment { out += ["", IngredientTotals.seasoningTitle] }
+            out.append("• " + (t.amountText(factor: factor).map { "\($0) " } ?? "") + t.name + (t.note.map { " (\($0))" } ?? ""))
         }
         out += ["", "ZUBEREITUNG"]
         for (i, text) in r.steps.enumerated() {

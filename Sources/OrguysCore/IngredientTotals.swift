@@ -15,6 +15,10 @@ public struct IngredientTotal: Hashable, Sendable {
     public var note: String?
     /// Positions of the merged ingredients in the recipe's list.
     public var indices: [Int]
+    /// Seasoning rather than a real ingredient: salt, spices, herbs, oil, vinegar, sauces, a spoon of sugar …
+    public var condiment: Bool = false
+    /// Rough weight of all of it (grams), for the order; nil when it cannot be told.
+    public var grams: Double? = nil
 
     public func amountText(factor: Double) -> String? {
         amounts.isEmpty ? nil : amounts.map { RecipeFormat.amount($0.value * factor, unit: $0.unit) }.joined(separator: " + ")
@@ -61,8 +65,64 @@ public enum IngredientTotals {
                 else { amounts.append(.init(value: a, unit: unit)) }
             }
             let note = idx.count == 1 ? items[idx[0]].note : purpose(idx.map { items[$0].note }, parts: parts)
-            return IngredientTotal(name: items[idx[0]].name, amounts: amounts, note: note, indices: idx)
+            let weights = idx.map { i in
+                RecipeParser.estimatedGrams(RecipeIngredient(text: "", amount: items[i].amount, unit: items[i].unit,
+                                                             name: items[i].name, note: items[i].note))
+            }
+            let grams = weights.contains(where: { $0 == nil }) && weights.allSatisfy({ $0 == nil }) ? nil : weights.compactMap { $0 }.reduce(0, +)
+            var t = IngredientTotal(name: items[idx[0]].name, amounts: amounts, note: note, indices: idx)
+            t.grams = grams
+            t.condiment = isCondiment(items[idx[0]].name, grams: grams)
+            return t
         }
+        .enumerated()
+        // Real ingredients first, then seasoning; each by amount, the largest first; unknown amounts last.
+        .sorted { a, b in
+            if a.element.condiment != b.element.condiment { return !a.element.condiment }
+            switch (a.element.grams, b.element.grams) {
+            case let (x?, y?) where x != y: return x > y
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return a.offset < b.offset
+            }
+        }
+        .map(\.element)
+    }
+
+    /// Heading above the seasoning part of the list.
+    public static let seasoningTitle = "Gewürze & Würzmittel"
+
+    /// Always seasoning, whatever the amount. Matched as a word or the start or end of one
+    /// ("Meersalz", "Pfefferkörner", "Kreuzkümmel"), so "gesalzene Butter" is not salt.
+    static let seasonings = ["salz", "pfeffer", "zimt", "muskat", "paprikapulver", "rosenpaprika", "kurkuma", "kümmel",
+                             "koriander", "garam masala", "curry", "chiliflocken", "chilipulver", "cayenne", "oregano",
+                             "thymian", "rosmarin", "basilikum", "petersilie", "schnittlauch", "dill", "minze", "majoran",
+                             "salbei", "estragon", "liebstöckel", "lorbeer", "nelke", "kardamom", "anis", "piment",
+                             "fenchelsaat", "vanille", "backpulver", "natron", "sahnesteif", "agar", "gelatine", "abrieb",
+                             "gewürz", "senf", "sojasauce", "sojasoße", "fischsauce", "fischsoße", "austern", "worcester",
+                             "sriracha", "tabasco", "kala namak", "msg", "glutamat", "hühnerpulver", "brühpulver",
+                             "salt", "pepper", "cinnamon", "spice", "soy sauce"]
+    /// Seasoning only up to this many grams: a spoon of sugar or oil, not 200 g sugar in a jam,
+    /// 150 ml oil in a cake or a glass of wine in a sauce.
+    static let smallSeasonings: [(String, Double)] = [
+        ("öl", 100), ("oil", 100), ("essig", 100), ("sauce", 60), ("soße", 60), ("sosse", 60), ("ketchup", 60),
+        ("sirup", 30), ("honig", 30), ("dicksaft", 30), ("zucker", 30), ("tomatenmark", 40), ("saft", 30), ("stärke", 40),
+        ("wein", 30), ("paste", 40), ("brühe", 30), ("fond", 30), ("chili", 40), ("ingwer", 40), ("sesam", 30),
+        ("mayonnaise", 40),
+    ]
+    /// Main ingredients that only sound like seasoning ("Vanille-Proteinpulver").
+    static let notSeasoning = ["proteinpulver", "erdnussbutter", "nussbutter"]
+
+    public static func isCondiment(_ name: String, grams: Double?) -> Bool {
+        let n = name.lowercased()
+        if notSeasoning.contains(where: { n.contains($0) }) { return false }
+        let words = n.split(whereSeparator: { !$0.isLetter }).map(String.init)
+        func named(_ k: String) -> Bool {
+            k.contains(" ") ? n.contains(k) : words.contains { $0 == k || $0.hasSuffix(k) || (k.count >= 4 && $0.hasPrefix(k)) }
+        }
+        if seasonings.contains(where: named) { return true }
+        guard let limit = smallSeasonings.first(where: { named($0.0) })?.1 else { return false }
+        return (grams ?? 0) <= limit
     }
 
     /// "Päckchen, Kartoffeln · frisch gehackt"; "Päckchen (fest), Salat"; without parts the distinct notes.

@@ -104,12 +104,29 @@ struct IngredientTotalTests {
         ], steps: [RecipeStep(text: "Päckchen: …"), RecipeStep(text: "Glasur: …"), RecipeStep(text: "Salat: …"),
                    RecipeStep(text: "Kartoffeln: …")])
         let t = IngredientTotals.of(r)
-        #expect(t.map(\.name) == ["Salz", "Rosmarin", "Zimt", "Ahornsirup", "Pilze"])
-        #expect(t[0].amountText(factor: 1) == "1 ½ TL" && t[0].note == "Päckchen, Salat, Kartoffeln")
-        #expect(t[0].indices == [0, 5, 7])
-        #expect(t[1].amountText(factor: 1) == "3 TL" && t[1].note == "Päckchen, Kartoffeln · frisch gehackt")
-        #expect(t[2].amountText(factor: 1) == "⅓ TL + 1 Prise" && t[2].note == "Päckchen, Glasur")
-        #expect(t[3].amountText(factor: 2) == "2 EL + 2 TL")
-        #expect(t[4].note == "Päckchen", "a single entry keeps its own note")
+        func line(_ name: String) -> IngredientTotal { t.first { $0.name == name }! }
+        #expect(t.count == 5 && t.first?.name == "Pilze", "real ingredients before the seasoning")
+        #expect(line("Salz").amountText(factor: 1) == "1 ½ TL" && line("Salz").note == "Päckchen, Salat, Kartoffeln")
+        #expect(line("Salz").indices == [0, 5, 7])
+        #expect(line("Rosmarin").amountText(factor: 1) == "3 TL" && line("Rosmarin").note == "Päckchen, Kartoffeln · frisch gehackt")
+        #expect(line("Zimt").amountText(factor: 1) == "⅓ TL + 1 Prise" && line("Zimt").note == "Päckchen, Glasur")
+        #expect(line("Ahornsirup").amountText(factor: 2) == "2 EL + 2 TL")
+        #expect(line("Pilze").note == "Päckchen", "a single entry keeps its own note")
+    }
+}
+
+struct IngredientOrderTests {
+    @Test func ingredientsByAmountThenSeasoning() {
+        func ing(_ a: Double?, _ u: String?, _ name: String) -> RecipeIngredient { RecipeIngredient(text: "", amount: a, unit: u, name: name) }
+        let r = Recipe(title: "K", ingredients: [
+            ing(1, "Prise", "Salz"), ing(100, "g", "Zucker"), ing(2, "EL", "Olivenöl"), ing(250, "g", "Mehl"),
+            ing(2, nil, "Eier"), ing(1, "TL", "Zucker, braun"), ing(1, "Pck", "Backpulver"), ing(200, "ml", "Rotwein"),
+            ing(1, "EL", "Shaoxing-Kochwein"),
+        ])
+        let t = IngredientTotals.of(r)
+        #expect(t.filter { !$0.condiment }.map(\.name) == ["Mehl", "Rotwein", "Eier", "Zucker"],
+                "200 ml wine and 100 g sugar are ingredients, by weight")
+        #expect(Set(t.filter(\.condiment).map(\.name)) == ["Salz", "Olivenöl", "Zucker, braun", "Backpulver", "Shaoxing-Kochwein"])
+        #expect(t.last?.name == "Salz", "a pinch is the smallest")
     }
 }

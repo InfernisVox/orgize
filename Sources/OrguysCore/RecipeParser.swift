@@ -479,19 +479,31 @@ public enum RecipeParser {
         }
     }
 
+    /// The nutrition table's entry for an ingredient: the most specific (longest) matching key.
+    static func lookup(_ i: RecipeIngredient) -> Nutrient? {
+        let name = i.name.lowercased()
+        let words = Set(name.split(whereSeparator: { !$0.isLetter }).map(String.init))
+        return table.compactMap { n -> (Nutrient, Int)? in
+            var k = n.keys.filter { key in key.count <= 3 ? words.contains(key) : name.contains(key) }.map(\.count).max()
+            // "Sesamöl", "Kokosöl": oil, not sesame or coconut.
+            if n.keys.contains("öl"), let oil = words.filter({ $0.hasSuffix("öl") }).map(\.count).max() { k = max(k ?? 0, oil) }
+            return k.map { (n, $0) }
+        }.max { $0.1 < $1.1 }?.0
+    }
+
+    /// Rough weight in grams ("1 EL Öl" ≈ 13 g, "2 Zehen" ≈ 10 g), to compare amounts in different units.
+    public static func estimatedGrams(_ raw: RecipeIngredient) -> Double? {
+        let i = NutritionData.normalized(raw)
+        guard let n = lookup(i) else {
+            // Unknown ingredient: a piece ("1 Lorbeerblatt") cannot be weighed; units can.
+            let u = (i.unit ?? "").lowercased()
+            return ["", "stück", "stk", "stk."].contains(u) ? nil : grams(i, Nutrient(keys: [], kcal: 0, p: 0, c: 0, f: 0))
+        }
+        return grams(i, n)
+    }
+
     public static func estimateMacros(_ ingredients: [RecipeIngredient], servings: Int) -> Macros? {
         var kcal = 0.0, p = 0.0, c = 0.0, f = 0.0, matched = 0
-        func lookup(_ i: RecipeIngredient) -> Nutrient? {
-            let name = i.name.lowercased()
-            let words = Set(name.split(whereSeparator: { !$0.isLetter }).map(String.init))
-            // Prefer the most specific (longest) matching key.
-            return table.compactMap { n -> (Nutrient, Int)? in
-                var k = n.keys.filter { key in key.count <= 3 ? words.contains(key) : name.contains(key) }.map(\.count).max()
-                // "Sesamöl", "Kokosöl": oil, not sesame or coconut.
-                if n.keys.contains("öl"), let oil = words.filter({ $0.hasSuffix("öl") }).map(\.count).max() { k = max(k ?? 0, oil) }
-                return k.map { (n, $0) }
-            }.max { $0.1 < $1.1 }?.0
-        }
         for raw in ingredients {
             var i = NutritionData.normalized(raw)
             var hit = lookup(i)

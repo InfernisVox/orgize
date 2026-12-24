@@ -119,7 +119,7 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
                        minutes: s.minutes, passive: s.passive == true ? true : nil,
                        timer: RecipeStructure.timerMinutes(s.text))
         }
-        overview = IngredientTotals.of(self).map { SharedTotal(ings: $0.indices, note: $0.note) }
+        overview = IngredientTotals.of(self).map { SharedTotal(ings: $0.indices, note: $0.note, condiment: $0.condiment ? true : nil) }
     }
 
     /// Every text a translation has to cover (title, ingredients, steps and their short lines), each once.
@@ -205,7 +205,9 @@ public struct SharedTranslation: Codable, Hashable, Sendable {
 public struct SharedTotal: Codable, Hashable, Sendable {
     public var ings: [Int]
     public var note: String?
-    public init(ings: [Int], note: String?) { self.ings = ings; self.note = note }
+    /// Seasoning (salt, spices, oil …): listed after the real ingredients under its own heading.
+    public var condiment: Bool?
+    public init(ings: [Int], note: String?, condiment: Bool? = nil) { self.ings = ings; self.note = note; self.condiment = condiment }
 }
 
 public enum CookEvent: Equatable, Sendable {

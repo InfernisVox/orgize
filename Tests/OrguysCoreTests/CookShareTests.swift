@@ -180,10 +180,11 @@ struct SharedOverviewTests {
             RecipeIngredient(text: "", amount: 1, unit: "TL", name: "Salz", note: "Salat"),
         ], steps: [RecipeStep(text: "Päckchen: Pilze braten."), RecipeStep(text: "Salat: anmachen.")])
         let s = SharedRecipe(r)
-        #expect(s.overview == [SharedTotal(ings: [0, 2], note: "Päckchen, Salat"), SharedTotal(ings: [1], note: "Päckchen")])
+        #expect(s.overview == [SharedTotal(ings: [1], note: "Päckchen"), SharedTotal(ings: [0, 2], note: "Päckchen, Salat", condiment: true)],
+                "the mushrooms first, the salt with the seasoning")
         #expect(s.translatableTexts.contains("Päckchen, Salat"))
         let en = s.withEnglish(["Päckchen, Salat": "Parcels, salad"])
-        #expect(en.en?.overview == ["Parcels, salad", "Päckchen"])
+        #expect(en.en?.overview == ["Päckchen", "Parcels, salad"])
         let back = try JSONDecoder().decode(SharedRecipe.self, from: JSONEncoder().encode(en))
         #expect(back.overview == s.overview)
     }

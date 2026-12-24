@@ -298,6 +298,11 @@ struct IngredientList: View {
             ForEach(Array(totals.enumerated()), id: \.offset) { i, total in
                 let members = total.indices.map { recipe.ingredients[$0] }
                 let ing = members[0]
+                // Real ingredients first, then seasoning under its own small heading.
+                if total.condiment, i > 0, !totals[i - 1].condiment {
+                    Text(IngredientTotals.seasoningTitle).font(.ui(compact ? 11.5 : 12, .medium)).foregroundStyle(Theme.mutedText)
+                        .padding(.top, compact ? 8 : 18).padding(.bottom, compact ? 0 : 2)
+                }
                 HStack(alignment: .firstTextBaseline, spacing: Theme.m) {
                     Text(total.amountText(factor: factor) ?? "")
                         .font(.ui(compact ? 13 : 14, .medium)).monospacedDigit()
@@ -324,7 +329,9 @@ struct IngredientList: View {
                 .swapMenu(swappable ? recipe.id : nil, ing)
                 .padding(.vertical, compact ? 0 : 9)
                 .overlay(alignment: .bottom) {
-                    if !compact && i < totals.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) }
+                    if !compact && i < totals.count - 1 && totals[i + 1].condiment == total.condiment {
+                        Rectangle().fill(Theme.border).frame(height: 1)
+                    }
                 }
             }
         }

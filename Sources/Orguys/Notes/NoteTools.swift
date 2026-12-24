@@ -29,6 +29,7 @@ struct NoteToolbar: View {
             Menu {
                 Button("Als Markdown sichern …") { NoteExport.markdown(note) }
                 Button("Als PDF sichern …") { NoteExport.pdf(note) }
+                Button(note.isLocked == true ? "Sperre aufheben" : "Sperren") { store.setNoteLocked(note.id, note.isLocked != true) }
                 Button("Markdown kopieren") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(note.body, forType: .string)

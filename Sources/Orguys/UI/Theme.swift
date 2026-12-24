@@ -84,10 +84,8 @@ enum Theme {
     static let sliderKnob = dynamic(light: "#FFFFFF", dark: "#F5F5E8")        // white / Beige 100
 
     static func dynamic(light: String, dark: String) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return NSColor(Color(hex: isDark ? dark : light))
-        })
+        // Resolved once: AppKit asks again for every view that is drawn, and reading the hex text each time adds up.
+        dynamicNS(light: NSColor(Color(hex: light)), dark: NSColor(Color(hex: dark)))
     }
 
     /// Geist (the shadcn typeface) when installed, otherwise the system font.
@@ -721,10 +719,7 @@ struct AppBackdrop: View {
                                        .init(color: Color(hex: "#010703"), location: 0.35),
                                        .init(color: .black, location: 0.75)],
                                startPoint: .bottomLeading, endPoint: .topTrailing)
-                Image(decorative: Grain.tile, scale: 2)
-                    .resizable(resizingMode: .tile)
-                    .blendMode(.screen)
-                    .opacity(0.05)
+                Image(decorative: Grain.window, scale: 2).resizable(resizingMode: .tile)
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -740,20 +735,26 @@ struct AppBackdrop: View {
 }
 
 /// A 256×256 tile of deterministic monochrome noise (same recipe as the app icon's grain).
+/// White with the noise as its transparency: looks exactly like grey noise blended with "screen", but the window
+/// server can lay it over the page without a separate blending pass.
 enum Grain {
-    static let tile: CGImage = {
+    static let window = tile(0.05)
+    static let island = tile(0.06)
+
+    private static func tile(_ strength: Double) -> CGImage {
         let px = 256
         var seed: UInt64 = 0x9E3779B97F4A7C15
-        var bytes = [UInt8](repeating: 0, count: px * px)
-        for i in bytes.indices {
+        var bytes = [UInt8](repeating: 0, count: px * px * 4)
+        for i in 0..<px * px {
             seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
-            bytes[i] = UInt8(truncatingIfNeeded: seed >> 56)
+            let a = UInt8((Double(UInt8(truncatingIfNeeded: seed >> 56)) * strength).rounded())
+            for c in 0..<4 { bytes[i * 4 + c] = a } // premultiplied white
         }
         let provider = CGDataProvider(data: Data(bytes) as CFData)!
-        return CGImage(width: px, height: px, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: px,
-                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+        return CGImage(width: px, height: px, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: px * 4,
+                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
-    }()
+    }
 }
 
 // MARK: - Loading, skeletons, hover icons

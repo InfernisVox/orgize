@@ -366,8 +366,7 @@ struct BoardView: View {
 
     /// The filter from the bar above (shared with the list): matches stay, their parents stay faded for context.
     private var filterSets: (matches: Set<UUID>, context: Set<UUID>)? {
-        guard store.taskFilter.isActive else { return nil }
-        return store.taskFilter.visibleIDs(in: store.data.tasks.filter(inProject))
+        store.filterSets(in: store.currentProjectID)
     }
 
     private func passesFilter(_ t: TaskItem) -> Bool {
@@ -401,7 +400,7 @@ struct BoardView: View {
     }
 
     func screenFrame(_ id: UUID) -> CGRect? {
-        guard let t = store.task(id), isVisible(t) else { return nil }
+        guard let t = store.planner.byID[id], isVisible(t) else { return nil }
         let o = screenOrigin(t)
         let s = sizes[id] ?? Self.defaultSize
         return CGRect(x: o.x, y: o.y, width: s.width * zoom, height: s.height * zoom)

@@ -95,14 +95,14 @@ public enum RecipeMetric {
     /// °F → °C and inches → cm inside step text.
     public static func stepText(_ text: String) -> String {
         var t = text
-        if let re = try? NSRegularExpression(pattern: #"(\d{3})\s*(?:°|º|degrees?\s*)\s*F(?:ahrenheit)?\b"#, options: .caseInsensitive) {
+        if let re = try? CachedRegex.get(pattern: #"(\d{3})\s*(?:°|º|degrees?\s*)\s*F(?:ahrenheit)?\b"#, options: .caseInsensitive) {
             for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)).reversed() {
                 guard let r = Range(m.range, in: t), let nr = Range(m.range(at: 1), in: t), let f = Double(t[nr]) else { continue }
                 let c = Int((((f - 32) * 5 / 9) / 5).rounded() * 5)
                 t.replaceSubrange(r, with: "\(c) °C")
             }
         }
-        if let re = try? NSRegularExpression(pattern: #"(\d+(?:[.,]\d+)?)(?:\s*-\s*(\d+(?:[.,]\d+)?))?\s*(?:-?inch(?:es)?|-?zoll|")"#, options: .caseInsensitive) {
+        if let re = try? CachedRegex.get(pattern: #"(\d+(?:[.,]\d+)?)(?:\s*-\s*(\d+(?:[.,]\d+)?))?\s*(?:-?inch(?:es)?|-?zoll|")"#, options: .caseInsensitive) {
             for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)).reversed() {
                 guard let r = Range(m.range, in: t), let ar = Range(m.range(at: 1), in: t),
                       let a = Double(t[ar].replacingOccurrences(of: ",", with: ".")) else { continue }

@@ -201,6 +201,104 @@ enum WindowSnapshot {
             }),
             ("x-end", { IslandShelf.shared.clear(); FocusTimer.shared.stop(); UserDefaults.standard.removeObject(forKey: "gantt.critical") }),
         ]
+        var extra: NSWindow?
+        func show<V: View>(_ v: V, _ size: NSSize) {
+            extra?.close()
+            let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: 200, y: 200), size: size), styleMask: [.titled], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: v.environment(store).preferredColorScheme(.dark).frame(width: size.width, height: size.height).background(Theme.surface))
+            w.orderFront(nil); extra = w
+        }
+        func shootExtra(_ name: String) {
+            guard let v = extra?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+        }
+        let busiest = store.data.projects.max { a, b in store.data.tasks.filter { $0.projectID == a.id }.count < store.data.tasks.filter { $0.projectID == b.id }.count }?.id
+        let newSteps: [(String, () -> Void)] = [
+            ("n-about", {
+                store.currentProjectID = busiest; store.taskView = .board; store.section = .projects
+                if let t = store.data.tasks.first(where: { $0.projectID == busiest && !$0.isDone && $0.archivedAt == nil }) {
+                    store.edit(t.id, "Test") { $0.summary = "Kurz klären, wer den Raum aufschließt."; $0.links = [TaskLink.make("https://example.org/plan", title: "Plan"), TaskLink.make("mail@example.org", title: "")].compactMap { $0 } }
+                    store.selection = t.id
+                }
+            }),
+            ("n-list", { store.selection = nil; store.taskView = .list }),
+            ("n-home", { store.section = .home }),
+            ("n-review", { show(ReviewSheet(projects: (store.reviewsDue.isEmpty ? store.data.projects : store.reviewsDue).map(\.id), close: {}), NSSize(width: 640, height: 640)) }),
+            ("n-review2", { shootExtra("review")
+                if let b = store.data.projects.first(where: { $0.id == busiest }) { show(SaveTemplateSheet(project: b, close: {}), NSSize(width: 480, height: 380)) } }),
+            ("n-template", { shootExtra("save-template")
+                if let b = busiest { store.saveTemplate(name: "Workshop", from: b, people: true) }
+                show(TemplatesSheet(close: {}), NSSize(width: 560, height: 480)) }),
+            ("n-template2", { shootExtra("templates"); extra?.close()
+                if let t = store.data.templates.first {
+                    let n = store.data.tasks.count, id = store.addProject(from: t, name: "Workshop im Mai", start: Cal.add(days: 30, to: Cal.day(Date())))
+                    print("CHECK template", store.data.tasks.count - n, "tasks, first", store.data.tasks.filter { $0.projectID == id }.compactMap(\.start).min() as Any)
+                    store.currentProjectID = id; store.taskView = .board; store.section = .projects
+                } }),
+            ("n-pantry", {
+                let names = store.data.recipes.prefix(2).flatMap(\.ingredients).map(\.name)
+                store.mutate { d in d.pantry = names.enumerated().filter { $0.offset % 5 != 4 }.map { i, n in PantryItem(name: n, emoji: "🥕", expires: i < 3 ? Cal.add(days: i, to: Cal.day(Date())) : nil) }
+                    + [PantryItem(name: "Joghurt", emoji: "🥛", expires: Cal.add(days: -2, to: Cal.day(Date())))] }
+                store.openRecipeID = nil; store.recipeFilter = .pantry; store.section = .recipes
+            }),
+            ("n-pantry-empty", { store.mutate { $0.pantry = [] } }),
+            ("n-photo", { store.recipeFilter = .all
+                let page = URL(fileURLWithPath: dir).appendingPathComponent("seite.png"); FeatureSelfTest.samplePage(to: page)
+                show(PhotoHarness(start: []).padding(24), NSSize(width: 540, height: 420)) }),
+            ("n-photo-read", { shootExtra("photo-empty"); importing = true
+                show(PhotoHarness(start: [URL(fileURLWithPath: dir).appendingPathComponent("seite.png")]) { importing = false }.padding(24), NSSize(width: 540, height: 420)) }),
+            ("n-photo-done", { shootExtra("photo") }),
+            ("n-lock-note", { shootExtra("photo2"); extra?.close()
+                AppLock.shared.authenticate = { _ in .yes }; AppLock.shared.isPossible = { true }
+                let id = store.newNote(body: "# Tagebuch\nGeheim"); store.setNoteLocked(id, true); store.openNoteID = id; store.section = .notes }),
+            ("n-unlocked", { Task { _ = await AppLock.shared.unlock("x") } }),
+            ("n-lock-receipts", { AppLock.shared.lock(); store.setReceiptsLocked(true); store.section = .receipts }),
+            ("n-settings", { store.settingsTab = .general; store.section = .settings
+                show(VStack(spacing: 20) { BackupCard(); LockCard() }.padding(24), NSSize(width: 820, height: 900)) }),
+            ("n-settings2", { shootExtra("backup"); show(NewPasswordSheet(title: "Passwort für Backups", done: { _ in }, close: {}), NSSize(width: 440, height: 330)) }),
+            ("n-event", { shootExtra("password"); extra?.close()
+                store.updateIsland { $0 = IslandSettings() }
+                let now = Date()
+                var e = CalendarEvent(id: "t", calendarID: "c", title: "Jour fixe Gestaltung", start: now.addingTimeInterval(725), end: now.addingTimeInterval(2525), isAllDay: false, colorHex: "#E0A030", isFromOrgize: false)
+                e.link = "https://meet.google.com/abc-defg-hij"
+                store.mutate { $0.events = [e] }
+                store.setIslandEnabled(true); IslandController.shared.start(store: store) }),
+            ("n-event-closed", { shootIsland("event-closed"); IslandController.shared.peek() }),
+            ("n-event-open", { shootIsland("event-open"); store.updateIsland { $0.wingWidth = 0 } }),
+            ("n-event-wait", {}), ("n-event-wait2", {}),
+            ("n-event-nowings", { shootIsland("event-nowings"); store.settingsTab = .everywhere }),
+            ("n-end", {}),
+        ]
+        // Overview at several sizes: panels open, a tall timeline without the cluster, wide, smallest window, many projects.
+        func overview(_ w: CGFloat, _ h: CGFloat, cluster: Bool, dock: Double?) {
+            let u = UserDefaults.standard
+            u.set(cluster, forKey: "cluster.sidebar"); u.set(dock != nil, forKey: "dock.visible"); if let dock { u.set(dock, forKey: "dock.height") }
+            NSApp.windows.first { $0.isVisible && $0.frame.width > 600 }?.setContentSize(NSSize(width: w, height: h))
+        }
+        let overviewSteps: [(String, () -> Void)] = [
+            ("ov-default", { store.currentProjectID = nil; store.taskView = .board; store.section = .projects; overview(1320, 840, cluster: true, dock: 300) }),
+            ("ov-tall-dock", { overview(1320, 820, cluster: false, dock: 477) }), ("ov-tall-dock2", {}),
+            ("ov-wide", { overview(1760, 1040, cluster: true, dock: nil) }),
+            ("ov-min", { overview(980, 620, cluster: true, dock: 300) }),
+            ("ov-many", { overview(1320, 840, cluster: true, dock: nil)
+                for n in ["Umzug in die neue Wohnung organisieren", "Steuer", "Garten", "Portfolio", "Reise"] { _ = store.addProject(name: n) }; store.currentProjectID = nil }),
+            ("ov-end", { for k in ["cluster.sidebar", "dock.visible", "dock.height"] { UserDefaults.standard.removeObject(forKey: k) } }),
+        ]
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "overview" { run(overviewSteps); return }
+        // Home at several sizes, also scrolled down.
+        func homeSize(_ w: CGFloat, _ h: CGFloat) { NSApp.windows.first { $0.isVisible && $0.frame.width > 600 }?.setContentSize(NSSize(width: w, height: h)) }
+        func homeScroll(_ y: CGFloat) {
+            func f(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(f) }
+            for sv in NSApp.windows.compactMap({ $0.contentView }).flatMap(f) { sv.contentView.scroll(to: NSPoint(x: 0, y: y)); sv.reflectScrolledClipView(sv.contentView) }
+        }
+        let homeSteps: [(String, () -> Void)] = [
+            ("h-default", { store.section = .home; homeSize(1320, 820) }), ("h-scrolled", { homeScroll(620) }),
+            ("h-tall", { homeScroll(0); homeSize(1320, 1700) }), ("h-wide", { homeSize(1760, 1040) }), ("h-min", { homeSize(980, 620) }), ("h-end", {}),
+        ]
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "home" { run(homeSteps); return }
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "new" { run(newSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "extras" { run(extraSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "island" { run(islandSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "share" { run(shareSteps); return }
@@ -317,7 +415,7 @@ enum WindowSnapshot {
         var i = 0
         func next() {
             // Text recognition can take minutes the first time.
-            if importing, i < steps.count, steps[i].0 == "receipts-done" {
+            if importing, i < steps.count, steps[i].0.hasSuffix("-done") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { next() }; return
             }
             guard i < steps.count else { NSApp.terminate(nil); return }
@@ -344,6 +442,17 @@ enum WindowSnapshot {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { next() }
         }
+    }
+}
+
+private struct PhotoHarness: View {
+    let start: [URL]
+    var done: () -> Void = {}
+    @ViewState private var text = ""
+    @ViewState private var error: String?
+    @ViewState private var reading = false
+    var body: some View {
+        RecipePhotoField(text: $text, error: $error, reading: $reading, start: start).onChange(of: reading) { _, r in if !r { done() } }
     }
 }
 

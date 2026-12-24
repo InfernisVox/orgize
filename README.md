@@ -54,15 +54,29 @@ Jedes Rezept hat eine Kategorie (Hauptgericht, Vorspeise, Suppe, Beilage, Desser
 
 **Essensplan und Vorrat:** *Rezepte → Essensplan* verteilt Rezepte auf die Woche; „Zutaten auf Einkaufsliste“ zählt gleiche Zutaten zusammen und lässt aus, was im Vorrat liegt. Der Vorrat (*Einkaufsliste → Vorrat*) kennt Ablaufdaten. „2 l Milch“ wird in Menge und Artikel getrennt, gleiche Artikel addieren sich.
 
+**Was kann ich kochen?** *Rezepte → Aus dem Vorrat* sortiert deine Rezepte danach, was da ist. Was bald abläuft, steht vorn, Fehlendes geht mit einem Klick auf die Einkaufsliste. Abgelaufenes zählt nicht mit, Gewürze, Öl und Wasser setzt orguys voraus.
+
+**Rezept aus Foto:** Beim Hinzufügen eines Rezepts *Foto* wählen und Kochbuchseiten (Fotos, Scans, PDF) hineinziehen. Die Texterkennung von macOS liest sie auf dem Mac, danach steht der Text zum Prüfen neben dem Bild. Das Foto selbst wird nicht gespeichert.
+
 **Beim Kochen:** Timer aus den Schritten, Bildschirm bleibt an, dazu Sterne, eigene Notiz und „zuletzt gekocht“.
 
 **Planen:** Wiederkehrende Aufgaben („jeden Montag“), Checklisten, Dateien an Aufgaben, „Irgendwann“, gespeicherte Filter, Überfälliges gesammelt verschieben, Kanban als dritte Ansicht und ein 25-Minuten-Fokus-Timer. Im Kalender gibt es Tag, Woche und Monat; in der Tagesansicht ziehst du Aufgaben auf eine Uhrzeit. Termine lassen sich anlegen, ändern und verschieben, Videotermine haben „Beitreten“. Im Zeitplan markiert „Kritischer Pfad“ die Kette, die das Ende bestimmt, und „Plan festhalten“ zeigt spätere Abweichungen als Linie unter den Balken.
+
+**Kurzbeschreibung und Links:** Jede Aufgabe kann eine Kurzbeschreibung und Links (Webseiten, Mailadressen) tragen. Beides steht auf der Karte, in der Liste und im Kanban und wird bei der Suche gefunden.
+
+**Rückblick:** Projekte kommen in einem eigenen Abstand zur Durchsicht, ab Werk jede Woche. Die Startseite meldet sich, sobald etwas ansteht. *Rückblick* zeigt Überfälliges, Kommendes, Undatiertes und Geschafftes, „Durchgesehen“ setzt das nächste Datum.
+
+**Projektvorlagen:** Rechtsklick auf ein Projekt sichert es als Vorlage, mit Subtasks, Verbindungen und Abständen zwischen den Terminen. *+ → Aus Vorlage* legt daraus ein neues Projekt an, gerechnet ab dem Start oder rückwärts vom Ende.
 
 **Suche und Befehle:** `⌘K` durchsucht alles und führt Befehle aus. `⌥ Leertaste` öffnet die Schnelleingabe auch, wenn eine andere App vorn ist (abschaltbar).
 
 **Notizen verbinden:** `[[` verlinkt andere Notizen; die Verweise stehen rechts unter „Verlinkt von“ und folgen, wenn sich ein Titel ändert. Dazu Inhaltsverzeichnis, Tabellen (`/tabelle`, `⇥` springt weiter und richtet Spalten aus), Dateien, eingefügte Bilder, Suchen und Ersetzen, Export als Markdown oder PDF und ein Papierkorb für 30 Tage.
 
 **Backups und Start:** *Einstellungen → Allgemein*: Start beim Anmelden, Mitteilungen, Zahl am Dock, Backups mit einstellbarem Abstand (ab Werk aus), Export und Import aller Daten. Lässt sich die Datendatei nicht lesen, wird sie nie überschrieben, sondern beiseitegelegt.
+
+**Verschlüsselte Backups:** *Einstellungen → Allgemein → Backups verschlüsseln* schreibt neue Stände nur noch mit Passwort (AES-256-GCM, Schlüssel aus dem Passwort per PBKDF2 mit 600.000 Runden). Das Passwort speichert orguys nicht, der Schlüssel liegt im Schlüsselbund. Ist das Passwort weg, öffnet die Dateien auf einem anderen Mac niemand mehr. Auch „Alles exportieren“ geht mit Passwort. Die Arbeitsdatei `data.json` und die Kopie vom letzten Start bleiben unverschlüsselt.
+
+**Sperre:** Belege und einzelne Notizen lassen sich mit Touch ID oder dem Mac-Passwort sperren. Die Sperre schließt sich, wenn der Bildschirm sperrt, der Mac schläft oder orguys fünf Minuten im Hintergrund war. Titel gesperrter Notizen bleiben sichtbar. Sie verdeckt nur die Ansicht in orguys; die Dateien auf der Festplatte schützt FileVault, sofern es eingeschaltet ist.
 
 **Tags für Notizen:** Unter dem Titel bekommt jede Notiz Tags wie DIY, Langzeitprojekt oder eigene. In der Seitenleiste filterst du danach. Wählst du bei einer Schnellnotiz in der Island eine Kategorie, wird sie Titel und Tag der Notiz.
 
@@ -76,7 +90,7 @@ Jedes Rezept hat eine Kategorie (Hauptgericht, Vorspeise, Suppe, Beilage, Desser
 
 **Siri:** „Hey Siri, neue Aufgabe in orguys“ (oder „Aufgabe in orguys anlegen“). Siri fragt, was eingetragen werden soll, und du kannst frei reden, auch eine Minute lang. orguys macht daraus eine kurze Aufgabe: Titel in wenigen Worten, Termin („bis Freitag“, „ab Montag … bis zum 20.12.“), Priorität („dringend“, „wichtig“, „keine Eile“), bekannte Personen, das genannte Projekt und Subtasks bei Aufzählungen („erstens …, zweitens …“). Übrige wichtige Details landen als Stichpunkte in den Notizen der Aufgabe, Füllwörter und Begründungen fallen weg. Siri bestätigt kurz, was angelegt wurde. Mit eingeschaltetem Apple Intelligence fasst das On-Device-Modell zusammen, sonst läuft die Erkennung regelbasiert. Beides bleibt auf dem Mac. Der Befehl steht auch in der Kurzbefehle-App.
 
-**iPhone (über Erinnerungen):** In *Einstellungen → iPhone* verbindest du orguys mit der Erinnerungen-Liste „orguys“ (wird bei Bedarf im iCloud-Konto angelegt). Was du auf dem iPhone dort einträgst, holt orguys ab, sobald iCloud es auf den Mac bringt, beim Aktivieren der App und alle 5 Minuten. Danach wird der Eintrag in Erinnerungen abgehakt.
+**iPhone (über Erinnerungen):** In *Einstellungen → iPhone* verbindest du orguys mit der Erinnerungen-Liste „orguys“ (wird bei Bedarf im iCloud-Konto angelegt). Was du auf dem iPhone dort einträgst, holt orguys ab, sobald iCloud es auf den Mac bringt, beim Aktivieren der App und zur Sicherheit alle 30 Minuten. Danach wird der Eintrag in Erinnerungen abgehakt.
 - „Hey Siri, erinnere mich in orguys an Folien vorbereiten bis Freitag“ → Aufgabe mit Termin.
 - „Hey Siri, füge Milch und Eier zu orguys hinzu“, „Einkauf: Milch, Eier“ oder „Schrauben kaufen“ → Einkaufsliste.
 - Datum wird zum Zeitraum, `!!!` zu „dringend“, Uhrzeit und Notizen werden Stichpunkte. Nennst du ein Projekt („… für Masterarbeit“), landet die Aufgabe dort, sonst im gewählten Projekt.
@@ -87,6 +101,8 @@ orguys baut dafür keine eigene Verbindung auf und liest nur diese Liste.
 **Spotlight:** `⌘ Leertaste`, „Zu orguys hinzufügen“ eintippen, Text eingeben. Der Text landet in der angehefteten Notiz „Eingang“, erkannte Aufgaben erscheinen dort als Vorschläge. Alternativ `orguys://capture?text=…` (das alte `orgize://` geht weiter).
 
 **Island:** Beim Überfahren der Notch (ohne Notch: oben mittig in der Menüleiste) klappt eine schwarze Island auf. Zugeklappt zeigt sie links nur die Zahl der offenen Aufgaben dieser Woche. Sie wächst aus der Notch nach unten auf und zieht sich beim Verlassen wieder hinein. Aufgeklappt zeigt sie die nächsten Aufgaben zum Abhaken, Subtasks eingerückt unter ihrer Aufgabe, und vier Schnellnotizen, die du über Dreieck, Kreis, Raute und Rechteck wechselst. Der Senden-Knopf unten rechts im Feld macht daraus eine vollständige Notiz mit Stichpunkten. Ein Klick auf eine Aufgabe öffnet sie in orguys. Abschaltbar in den Einstellungen. Dateien, die du auf die Island ziehst, bleiben dort als Ablage liegen, bis du sie woanders herausziehst; laufende Timer stehen auch dort.
+
+**Nächster Termin in der Island:** Kurz vor einem Termin (ab Werk 15 Minuten) zählt der rechte Flügel herunter. Aufgeklappt stehen Titel, Zeit und Ort oben, bei Videokonferenzen mit „Beitreten“. Dafür läuft kein Dauer-Takt: orguys wacht nur auf, wenn sich die Anzeige ändert.
 
 **Zeitplan:** Gestaltet nach der Figma-Vorlage. Gesamtaufgaben sind lila, Subtasks gelb bzw. hellgelb, Reviews orange, Abgaben rot, Termine grün. Meilensteine erscheinen als rote Raute, Präsentationen als blaue. Die Kopfzeile zeigt nur die Tageszahlen; Wochenenden sind etwas heller hinterlegt, Feiertage deines Bundeslands zartrot, Phasen lila. Einen Balken verschiebst du durch Ziehen, die rechte Kante ändert die Dauer. Ziehen in einer leeren Zeile setzt einen Zeitraum.
 
@@ -101,7 +117,7 @@ orguys baut dafür keine eigene Verbindung auf und liest nur diese Liste.
 Alle Daten liegen in `~/Library/Application Support/Orgize/data.json` (der Ordner behält den alten Namen, Belege liegen daneben in `receipts`) (Ordner `0700`, Datei `0600`, also nur für deinen Benutzer lesbar). Beim Start legt orguys daneben eine Sicherungskopie `data.backup.json` an. Die App baut von sich aus nur Verbindungen zu `oauth2.googleapis.com` und `www.googleapis.com` auf und auch das nur, wenn der Kalender verbunden ist. Einzige Ausnahme: Fügst du bei den Rezepten einen Link ein, lädt orguys genau diese Seite und ihr Foto.
 
 - **Nur HTTPS, TLS 1.2+.** Zertifikate prüft macOS. `http://` wird auf `https://` gehoben.
-- **Google (`GoogleHTTP`):** jede Anfrage gegen die Host-Liste geprüft, keine Weiterleitungen, flüchtige Sitzung ohne Cookies, Cache und gespeicherte Zugangsdaten, Antworten höchstens 8 MB. Anmeldung mit PKCE und `state`, Rückleitung nur an `127.0.0.1`. Rechte: Kalenderliste lesen, Termine lesen/schreiben, sonst nichts. Token und Client-Secret liegen im Schlüsselbund (`WhenUnlockedThisDeviceOnly`, kein iCloud-Abgleich). „Trennen“ widerruft den Zugang bei Google.
+- **Google (`GoogleHTTP`):** jede Anfrage gegen die Host-Liste geprüft, keine Weiterleitungen, flüchtige Sitzung ohne Cookies, Cache und gespeicherte Zugangsdaten, Antworten höchstens 8 MB. Anmeldung mit PKCE und `state`, Rückleitung nur an `127.0.0.1`. Rechte: Kalenderliste lesen, Termine lesen/schreiben, sonst nichts. Token und Client-Secret liegen im Anmelde-Schlüsselbund dieses Macs, nur für orguys lesbar, kein iCloud-Abgleich. „Trennen“ widerruft den Zugang bei Google.
 - **iPhone:** läuft über die Erinnerungen-Liste „orguys“, die Apple per iCloud abgleicht. orguys liest sie lokal über EventKit, nur diese Liste, und hakt übernommene Einträge ab.
 - **Gemeinsam kochen:** nur während einer Koch-Sitzung und nur zur eingetragenen Adresse deines eigenen Vercel-Projekts, HTTPS mit TLS 1.2+, ohne Weiterleitungen, Cookies oder Cache. Übertragen werden Titel, Zutaten, Schritte, Portionen und Haken, verschlüsselt mit AES-256-GCM; kein Foto, keine Quelle. Der Schlüssel zum Anlegen von Sitzungen liegt im Schlüsselbund.
 - **Rezept-Links:** keine Adressen im lokalen Netz (localhost, 10.x, 192.168.x, `.local` …), Weiterleitungen nur zu anderen öffentlichen HTTPS-Adressen, Seite höchstens 5 MB, Bild 12 MB, Inhaltstyp wird geprüft, keine Cookies. Fotos werden verkleinert neu kodiert unter `images/` gespeichert, Metadaten des Originals fallen weg.
@@ -136,7 +152,7 @@ Vorschaubilder der Views ohne Bildschirmaufnahme: `.build/debug/Orguys --render-
 
 - Im macOS-27-SDK ist `@State` ein Compiler-Makro, dessen Plugin nur mit Xcode ausgeliefert wird. Das Projekt nutzt deshalb `@ViewState`, einen Alias auf den klassischen Property-Wrapper (`UI/Theme.swift`).
 - `--build-system native` ist nötig, weil das neue SwiftPM-Buildsystem ohne Xcode nicht startet.
-- Die App ist ad hoc signiert. Nach einem neuen Build fragt macOS deshalb unter Umständen einmal nach, ob orguys auf den Schlüsselbund-Eintrag zugreifen darf.
+- Die App läuft mit Hardened Runtime: Andere Programme können keinen Code in orguys laden und so dessen Rechte (Mikrofon, Kalender, Erinnerungen) mitbenutzen. Sie ist ad hoc signiert. Nach einem neuen Build fragt macOS deshalb unter Umständen einmal nach, ob orguys auf den Schlüsselbund-Eintrag zugreifen darf.
 - Die Metadaten für die Spotlight-Aktion erzeugt Xcode normalerweise mit `appintentsmetadataprocessor`, der in den Command Line Tools fehlt. `scripts/make-intents-metadata.py` schreibt sie stattdessen im selben Format.
 - Das Widget läuft in der Sandbox und liest die Datendatei über eine schreibgeschützte Ausnahme (`Packaging/Widget.entitlements`), daher ist keine App Group mit Developer-Account nötig. Mit `ORGIZE_SIGN_IDENTITY="Developer ID Application: …"` signiert das Skript mit deinem eigenen Zertifikat.
 

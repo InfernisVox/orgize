@@ -68,7 +68,7 @@ public enum RecipeStructure {
     public static func minutes(in text: String) -> Int? {
         let t = text.lowercased()
         let pattern = #"(\d+)(?:\s*(?:-|–|bis|to)\s*(\d+))?\s*(minuten|minute|min|minutes|stunden|stunde|std|hours|hour|hrs|hr)\b"#
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+        guard let re = try? CachedRegex.get(pattern: pattern) else { return nil }
         var total = 0
         for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)) {
             func g(_ i: Int) -> String? { Range(m.range(at: i), in: t).map { String(t[$0]) } }

@@ -42,7 +42,7 @@ public struct TaskFilter: Codable, Hashable, Sendable {
         let q = text.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty {
             let words = q.lowercased().split(separator: " ").map(String.init)
-            let hay = (t.title + " " + t.notes).lowercased()
+            let hay = (t.title + " " + t.searchText).lowercased()
             if !words.allSatisfy({ hay.contains($0) }) { return false }
         }
         let today = Cal.day(now)

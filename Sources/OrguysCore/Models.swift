@@ -157,6 +157,9 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     public var baselineEnd: Date? = nil
     /// Minutes counted by the focus timer.
     public var trackedMinutes: Int? = nil
+    /// "Kurzbeschreibung": one or two sentences shown right on the node, unlike the longer notes.
+    public var summary: String? = nil
+    public var links: [TaskLink]? = nil
 
     public init(
         id: UUID = UUID(),
@@ -212,7 +215,8 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     /// Content fingerprint for calendar export.
     public var exportFingerprint: String {
         let f = ISO8601DateFormatter()
-        return [title, notes, kind.rawValue, status.rawValue,
+        // exportText equals the notes without summary and links, so events exported earlier stay untouched.
+        return [title, exportText, kind.rawValue, status.rawValue,
                 start.map(f.string) ?? "-", end.map(f.string) ?? "-",
                 slot.map { f.string(from: $0.start) + "+\($0.minutes)" } ?? "-"].joined(separator: "|")
     }
@@ -354,6 +358,10 @@ public struct AppData: Codable, Sendable {
     public var holidayState: GermanState = .bw
     public var mealPlan: [MealPlanEntry] = []
     public var pantry: [PantryItem] = []
+    /// Whole projects to start again with all tasks and relative dates.
+    public var templates: [ProjectTemplate] = []
+    /// Receipts are only shown after Touch ID or the Mac's password.
+    public var receiptsLocked = false
 
     public init() {}
 
@@ -361,7 +369,7 @@ public struct AppData: Codable, Sendable {
         case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
         case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
         case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars, translateRecipes, colorNames, groups, presets, network, receipts
-        case savedFilters, trashedNotes, notifications, backup, holidayState, mealPlan, pantry
+        case savedFilters, trashedNotes, notifications, backup, holidayState, mealPlan, pantry, templates, receiptsLocked
     }
 
     // Tolerant decoding so new fields never break old data files.
@@ -401,6 +409,8 @@ public struct AppData: Codable, Sendable {
         holidayState = (try? c.decodeIfPresent(GermanState.self, forKey: .holidayState)) ?? .bw
         mealPlan = (try? c.decodeIfPresent([MealPlanEntry].self, forKey: .mealPlan)) ?? []
         pantry = (try? c.decodeIfPresent([PantryItem].self, forKey: .pantry)) ?? []
+        templates = (try? c.decodeIfPresent([ProjectTemplate].self, forKey: .templates)) ?? []
+        receiptsLocked = (try? c.decodeIfPresent(Bool.self, forKey: .receiptsLocked)) ?? false
         if let n = try? c.decodeIfPresent(NetworkSettings.self, forKey: .network) {
             network = n
         } else {
@@ -469,6 +479,8 @@ public struct Note: Codable, Identifiable, Hashable, Sendable {
     /// Free tags like „DIY“ or „Langzeitprojekt“. Optional so older data files still load.
     public var tags: [String]?
     public var attachments: [Attachment]? = nil
+    /// Only shown after Touch ID or the Mac's password (see AppLock).
+    public var isLocked: Bool? = nil
 
     public init(id: UUID = UUID(), body: String = "", createdAt: Date = Date(), tags: [String]? = nil) {
         self.tags = tags
@@ -563,6 +575,9 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     /// Matching Google Calendar event colour ("1"…"11"). Events in this colour belong to the project,
     /// exported tasks get it, and the project takes on that colour everywhere (board, Gantt, cluster).
     public var googleColorID: String? = nil
+    /// "Rückblick": days between two reviews (nil = weekly, 0 = never) and when the last one was.
+    public var reviewDays: Int? = nil
+    public var reviewedAt: Date? = nil
 
     public init(id: UUID = UUID(), name: String, colorIndex: Int, createdAt: Date = Date(), googleColorID: String? = nil) {
         self.id = id; self.name = name; self.colorIndex = colorIndex; self.createdAt = createdAt

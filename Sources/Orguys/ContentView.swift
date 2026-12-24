@@ -61,6 +61,16 @@ struct ContentView: View {
         .sheet(item: Binding(get: { store.voiceTasks }, set: { store.voiceTasks = $0 })) { req in
             VoiceTasksSheet(request: req).environment(store)
         }
+        .sheet(item: Binding(get: { store.sheet }, set: { store.sheet = $0 })) { s in
+            Group {
+                switch s {
+                case .review(let ids): ReviewSheet(projects: ids) { store.sheet = nil }
+                case .saveTemplate(let id): if let p = store.project(id) { SaveTemplateSheet(project: p) { store.sheet = nil } }
+                case .templates: TemplatesSheet { store.sheet = nil }
+                }
+            }
+            .environment(store).tint(Theme.accent).foregroundStyle(Theme.foreground).preferredColorScheme(.dark)
+        }
         .animation(.spring(duration: 0.3), value: showDetails)
         .animation(.easeOut(duration: 0.18), value: store.section)
         .tint(Theme.accent)
@@ -367,6 +377,12 @@ struct TopBar: View {
                 ForEach(store.data.projects) { p in Button(p.name) { store.openProject(p.id) } }
                 Divider()
                 Button("Neues Projekt") { store.addProject() }
+                if !store.data.templates.isEmpty { Button("Neues Projekt aus Vorlage …") { store.sheet = .templates } }
+                if let p = store.currentProject {
+                    Divider()
+                    Button("„\(p.name)“ durchsehen …") { store.sheet = .review([p.id]) }
+                    Button("„\(p.name)“ als Vorlage sichern …") { store.sheet = .saveTemplate(p.id) }
+                }
             } label: {
                 HStack(spacing: 6) {
                     if let p = store.currentProject { ProjectDot(color: Color(hex: p.colorHex)) }
@@ -478,7 +494,7 @@ struct TopBar: View {
         case .settings:
             EmptyView()
         default:
-            Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
+            Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)) + " · KW \(Cal.weekNumber(Date()))")
                 .font(.ui(13)).foregroundStyle(Theme.mutedText)
         }
     }

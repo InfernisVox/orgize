@@ -61,6 +61,15 @@ struct IslandSettingsCards: View {
                     Toggle("", isOn: bind(\.showNotes)).toggleStyle(ShadSwitch()).labelsHidden()
                         .disabled(s.showNotes && !s.showTasks)
                 }
+                SettingRow(title: "Nächster Termin", detail: "Zählt im rechten Flügel herunter. Geöffnet steht der Termin oben, bei Videokonferenzen mit „Beitreten“.") {
+                    HStack(spacing: Theme.m) {
+                        if s.showEvent {
+                            Picker("", selection: bind(\.eventLead)) { ForEach(IslandSettings.leads, id: \.self) { Text($0 == 60 ? "ab 1 Std. vorher" : "ab \($0) Min. vorher").tag($0) } }
+                                .labelsHidden().fixedSize()
+                        }
+                        Toggle("", isOn: bind(\.showEvent)).toggleStyle(ShadSwitch()).labelsHidden().accessibilityLabel("Nächster Termin")
+                    }
+                }
                 SettingRow(title: "Musik", detail: "Was in Musik oder Spotify läuft, mit Pause und Weiter. macOS fragt beim ersten Mal, ob orguys die App steuern darf.") {
                     Toggle("", isOn: bind(\.showMusic)).toggleStyle(ShadSwitch()).labelsHidden()
                 }

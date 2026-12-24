@@ -54,9 +54,17 @@ cp "$OUT/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 python3 scripts/make-intents-metadata.py "$APP/Contents/Resources"
 
 echo "› Signing ($SIGN_ID)…"
-codesign --force --sign "$SIGN_ID" --timestamp=none "$APP/Contents/Frameworks/llama.framework"
-codesign --force --sign "$SIGN_ID" --entitlements Packaging/Widget.entitlements --timestamp=none "$APPEX"
-codesign --force --sign "$SIGN_ID" --entitlements Packaging/App.entitlements --timestamp=none "$APP"
+# Hardened runtime: no other program can load code into orguys (DYLD_INSERT_LIBRARIES, debugger) and use its
+# access to the microphone, calendars and reminders.
+APP_ENT="$OUT/App.entitlements"
+cp Packaging/App.entitlements "$APP_ENT"
+if [[ "$SIGN_ID" == "-" ]]; then
+  # Without a team ID macOS cannot see that llama.framework belongs to the app and would refuse to load it.
+  /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$APP_ENT"
+fi
+codesign --force --sign "$SIGN_ID" --options runtime --timestamp=none "$APP/Contents/Frameworks/llama.framework"
+codesign --force --sign "$SIGN_ID" --options runtime --entitlements Packaging/Widget.entitlements --timestamp=none "$APPEX"
+codesign --force --sign "$SIGN_ID" --options runtime --entitlements "$APP_ENT" --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"
 if [[ "$SIGN_ID" == "-" ]]; then
   echo "! Ad-hoc signiert: Spotlight- und Siri-Aktionen laufen damit nicht (macOS verlangt ein Apple-Zertifikat mit Team-ID)."

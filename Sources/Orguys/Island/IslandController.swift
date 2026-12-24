@@ -90,6 +90,7 @@ final class IslandController {
         guard let store else { return }
         if store.data.islandEnabled { show(); layout(); updateFullscreen() } else { hide() }
         let s = store.data.island
+        if store.data.islandEnabled && s.showEvent { EventClock.shared.start(store: store) } else { EventClock.shared.stop() }
         if store.data.islandEnabled && (s.showMusic || s.leftWing == .music || s.rightWing == .music) {
             NowPlaying.shared.start()
         } else {
@@ -418,7 +419,7 @@ final class IslandController {
 
     // MARK: Opening orguys
 
-    enum OpenAction { case task(UUID), note(UUID), home }
+    enum OpenAction { case task(UUID), note(UUID), event(String), home }
 
     func openApp(_ action: OpenAction) {
         guard let store else { return }
@@ -429,6 +430,11 @@ final class IslandController {
         case .note(let id):
             store.openNoteID = id
             store.section = .notes
+        case .event(let id):
+            if let e = store.data.events.first(where: { $0.id == id }) {
+                store.calendarWeek = Cal.week(containing: e.start).start; store.calendarDay = Cal.day(e.start); store.selectedEventIDs = [id]
+            }
+            store.section = .calendar
         case .home:
             store.section = .home
         }
@@ -442,6 +448,7 @@ final class IslandController {
             switch action {
             case .task(let id): url = "orgize://task/\(id.uuidString)"
             case .note(let id): url = "orgize://note/\(id.uuidString)"
+            case .event: url = "orgize://calendar"
             case .home: url = "orgize://home"
             }
             NSWorkspace.shared.open(URL(string: url)!)

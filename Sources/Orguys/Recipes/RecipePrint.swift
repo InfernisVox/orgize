@@ -33,7 +33,13 @@ enum RecipeExport {
     /// A PDF in the temporary folder for the share menu (macOS clears that folder by itself).
     static func temporaryPDF(_ r: Recipe, servings: Int) -> URL? {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("orguys-teilen", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // Earlier ones have long been sent (an hour, because AirDrop reads the file while it sends).
+        for old in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            if let d = (try? old.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, d < Date().addingTimeInterval(-3600) {
+                try? FileManager.default.removeItem(at: old)
+            }
+        }
         let url = dir.appendingPathComponent(fileName(r))
         return writePDF(r, servings: servings, to: url) ? url : nil
     }

@@ -148,7 +148,7 @@ public struct Quantity: Codable, Hashable, Sendable {
     /// "2 l Milch" → 2 l, Milch. "7 Up" and "3-Korn-Brot" keep their number only when nothing would be left.
     public static func split(_ text: String) -> (Quantity?, String) {
         let t = text.trimmingCharacters(in: .whitespaces)
-        guard let re = try? NSRegularExpression(pattern: #"^(\d+(?:[.,]\d+)?)\s*([\p{L}]+\.?)?\s*(.*)$"#),
+        guard let re = try? CachedRegex.get(pattern: #"^(\d+(?:[.,]\d+)?)\s*([\p{L}]+\.?)?\s*(.*)$"#),
               let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) else { return (nil, t) }
         func g(_ i: Int) -> String { Range(m.range(at: i), in: t).map { String(t[$0]) } ?? "" }
         guard let n = Double(g(1).replacingOccurrences(of: ",", with: ".")), n > 0, n < 100_000 else { return (nil, t) }
@@ -167,7 +167,7 @@ public enum MeetingLink {
     /// cannot put any other page behind "Beitreten".
     public static func find(in texts: [String?]) -> URL? {
         for t in texts.compactMap({ $0 }) {
-            guard let re = try? NSRegularExpression(pattern: #"https://[^\s<>"']+"#, options: .caseInsensitive) else { return nil }
+            guard let re = try? CachedRegex.get(pattern: #"https://[^\s<>"']+"#, options: .caseInsensitive) else { return nil }
             for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)) {
                 guard let r = Range(m.range, in: t) else { continue }
                 let s = String(t[r]).replacingOccurrences(of: "&amp;", with: "&").trimmingCharacters(in: CharacterSet(charactersIn: ".,;)]"))
@@ -216,7 +216,7 @@ public enum CriticalPath {
 public enum NoteLinks {
     /// Titles written as [[Titel]] in a note.
     public static func targets(in body: String) -> [String] {
-        guard let re = try? NSRegularExpression(pattern: #"\[\[([^\[\]\n]+)\]\]"#) else { return [] }
+        guard let re = try? CachedRegex.get(pattern: #"\[\[([^\[\]\n]+)\]\]"#) else { return [] }
         return re.matches(in: body, range: NSRange(body.startIndex..., in: body)).compactMap { m in
             Range(m.range(at: 1), in: body).map { body[$0].trimmingCharacters(in: .whitespaces) }
         }

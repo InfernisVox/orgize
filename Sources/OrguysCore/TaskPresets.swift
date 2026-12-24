@@ -22,6 +22,8 @@ public struct TaskPreset: Codable, Identifiable, Hashable, Sendable {
         public var y: Double = 0
         /// Index of the step this one is a subtask of.
         public var parent: Int?
+        public var summary: String? = nil
+        public var links: [TaskLink]? = nil
 
         public init(title: String, notes: String = "", days: Double, daysMax: Double? = nil,
                     x: Double = 0, y: Double = 0, parent: Int? = nil) {
@@ -96,8 +98,10 @@ public struct TaskPreset: Codable, Identifiable, Hashable, Sendable {
             } else if let h = t.estimateHours, h > 0 {
                 days = max(0.5, (h / 8 * 2).rounded() / 2)
             }
-            return Step(title: t.title, notes: t.notes, days: days, x: t.position.x - minX, y: t.position.y - minY,
-                        parent: t.parentID.flatMap { index[$0] })
+            var step = Step(title: t.title, notes: t.notes, days: days, x: t.position.x - minX, y: t.position.y - minY,
+                            parent: t.parentID.flatMap { index[$0] })
+            step.summary = t.summary; step.links = t.links
+            return step
         }
         let links = dependencies.compactMap { d -> Link? in
             guard let a = index[d.from], let b = index[d.to] else { return nil }

@@ -228,7 +228,7 @@ public enum ReceiptParser {
     }
 
     private static func matches(_ pattern: String, _ s: String) -> [[String]] {
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        guard let re = try? CachedRegex.get(pattern: pattern) else { return [] }
         let ns = s as NSString
         return re.matches(in: s, range: NSRange(location: 0, length: ns.length)).map { m in
             (0..<m.numberOfRanges).map { m.range(at: $0).location == NSNotFound ? "" : ns.substring(with: m.range(at: $0)) }

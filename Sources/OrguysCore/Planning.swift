@@ -118,7 +118,21 @@ public enum Holidays {
 // MARK: - Planning queries
 
 /// Fast lookups over an `AppData` snapshot. Build once per render pass.
+/// Answers that need sorting or date arithmetic (focus, this week, conflicts …) are worked out on first use and
+/// kept: a snapshot never changes, and the views ask for them many times per frame.
 public struct Planner {
+    /// Copies of a planner share it. Like the planner itself it stays on one thread.
+    private final class Memo {
+        var scores: [UUID: Double] = [:]
+        var focus: TaskItem??
+        var thisWeek: [TaskItem]?
+        var upcoming: [TaskItem]?
+        var conflicts: [UUID: [Conflict]] = [:]
+        var allConflicts: [Conflict]?
+        var openCount: Int?
+        var runningToday: [TaskItem]?
+    }
+    private let memo = Memo()
     public let data: AppData
     public let byID: [UUID: TaskItem]
     public let children: [UUID: [TaskItem]]
@@ -245,6 +259,15 @@ public struct Planner {
     /// Higher = more important right now.
     public func score(_ t: TaskItem) -> Double {
         if t.isDone { return -.infinity }
+        // Only for tasks as they are in the snapshot (callers may pass a changed copy).
+        guard let known = byID[t.id], known == t else { return freshScore(t) }
+        if let s = memo.scores[t.id] { return s }
+        let s = freshScore(t)
+        memo.scores[t.id] = s
+        return s
+    }
+
+    private func freshScore(_ t: TaskItem) -> Double {
         var s: Double
         switch t.priority {
         case .low: s = 10
@@ -274,24 +297,32 @@ public struct Planner {
     /// Pinned focus task, otherwise the most important actionable task.
     /// A parent with open subtasks yields its most important subtask only when it is not pinned.
     public var focus: TaskItem? {
-        if let pinned = data.tasks.first(where: { $0.isFocus && !$0.isDone }) { return pinned }
-        return actionable.max { score($0) < score($1) }
+        if let f = memo.focus { return f }
+        let f = data.tasks.first(where: { $0.isFocus && !$0.isDone })
+            ?? actionable.map { ($0, score($0)) }.max { $0.1 < $1.1 }?.0
+        memo.focus = .some(f)
+        return f
     }
 
     /// Open tasks whose timebox overlaps the current week, most important first.
     public var thisWeek: [TaskItem] {
+        if let t = memo.thisWeek { return t }
         let w = Cal.week(containing: now)
         let lastDay = Cal.add(days: -1, to: w.end)
-        return data.tasks
+        let out = data.tasks
             .filter { t in
                 guard t.kind != .phase, let i = t.interval else { return false }
                 if t.isDone, let c = t.completedAt, c < w.start { return false }
                 return i.start <= lastDay && i.end >= w.start
             }
+            .map { (task: $0, score: score($0)) }
             .sorted { a, b in
-                if a.isDone != b.isDone { return !a.isDone }
-                return score(a) > score(b)
+                if a.task.isDone != b.task.isDone { return !a.task.isDone }
+                return a.score > b.score
             }
+            .map(\.task)
+        memo.thisWeek = out
+        return out
     }
 
     public var overdue: [TaskItem] {
@@ -338,6 +369,11 @@ public enum Fmt {
     }
 
     /// "heute", "morgen", "in 3 Tagen", "seit 2 Tagen überfällig"
+    /// How long something is overdue: "seit gestern", "seit 11 Tagen".
+    public static func delay(_ end: Date, now: Date = Date()) -> String {
+        let n = Cal.days(from: end, to: now)
+        return n <= 1 ? "seit gestern" : "seit \(n) Tagen"
+    }
     public static func due(_ end: Date, now: Date = Date()) -> String {
         let n = Cal.days(from: now, to: end)
         switch n {
@@ -379,6 +415,13 @@ public struct Conflict: Identifiable, Hashable, Sendable {
 
 public extension Planner {
     func conflicts(of id: UUID) -> [Conflict] {
+        if let c = memo.conflicts[id] { return c }
+        let c = findConflicts(of: id)
+        memo.conflicts[id] = c
+        return c
+    }
+
+    private func findConflicts(of id: UUID) -> [Conflict] {
         guard let t = byID[id], !t.isDone, let i = t.interval else { return [] }
         var out: [Conflict] = []
         if let pid = t.parentID, let p = byID[pid], let pi = p.interval {
@@ -414,39 +457,49 @@ public extension Planner {
 
     /// Every conflict, reported once (on the later/child side).
     var allConflicts: [Conflict] {
-        data.tasks.flatMap { conflicts(of: $0.id) }.filter { $0.kind != .childEndsLater }
+        if let c = memo.allConflicts { return c }
+        let c = data.tasks.flatMap { conflicts(of: $0.id) }.filter { $0.kind != .childEndsLater }
+        memo.allConflicts = c
+        return c
     }
 
     /// Open tasks of this week plus overdue ones (shown on the collapsed island).
     var openCount: Int {
-        Set((thisWeek + overdue).filter { !$0.isDone }.map(\.id)).count
+        if let n = memo.openCount { return n }
+        let n = Set((thisWeek + overdue).filter { !$0.isDone }.map(\.id)).count
+        memo.openCount = n
+        return n
     }
 
     /// Open tasks whose time span includes today (what runs in parallel right now).
     var runningToday: [TaskItem] {
+        if let t = memo.runningToday { return t }
         let today = Cal.day(now)
-        return data.tasks.filter { t in
+        let out = data.tasks.filter { t in
             guard !t.isDone, let i = t.interval ?? (kids(t.id).isEmpty ? nil : span(of: t.id)) else { return false }
             return i.start <= today && today <= i.end
         }
+        memo.runningToday = out
+        return out
     }
 
     /// Open tasks coming up next (overdue first, the longest overdue leading, then by start/due date). Used by the island.
     func upcoming(limit: Int = 6) -> [TaskItem] {
+        if let all = memo.upcoming { return Array(all.prefix(limit)) }
         let today = Cal.day(now)
-        return actionable
-            .filter { $0.interval != nil }
+        let all = actionable
+            .compactMap { t in t.interval.map { (task: t, start: max($0.start, today), end: $0.end, score: score(t)) } }
             .sorted { a, b in
-                let ao = a.interval!.end < today, bo = b.interval!.end < today
+                let ao = a.end < today, bo = b.end < today
                 if ao != bo { return ao }
                 // The longest overdue leads, so the days late shown in the notch keep counting up instead of
                 // falling back to 1 when another task becomes overdue.
-                if ao, a.interval!.end != b.interval!.end { return a.interval!.end < b.interval!.end }
-                let ad = max(a.interval!.start, today), bd = max(b.interval!.start, today)
-                if ad != bd { return ad < bd }
-                return score(a) > score(b)
+                if ao, a.end != b.end { return a.end < b.end }
+                if a.start != b.start { return a.start < b.start }
+                return a.score > b.score
             }
-            .prefix(limit)
-            .map { $0 }
+            .map(\.task)
+        memo.upcoming = all
+        return Array(all.prefix(limit))
     }
 }

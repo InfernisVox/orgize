@@ -35,6 +35,8 @@ struct InspectorView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
 
+            TaskAboutEditor(taskID: task.id)
+
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel("Notizen")
                 TextEditor(text: binding(\.notes))

@@ -44,7 +44,7 @@ public enum NamedDays {
     public static func next(_ name: String, after today: Date) -> Date? {
         let n = name.lowercased().replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         guard let entry = days.first(where: { e in
-            (try? NSRegularExpression(pattern: "^(?:" + e.0 + ")$", options: .caseInsensitive))
+            (try? CachedRegex.get(pattern: "^(?:" + e.0 + ")$", options: .caseInsensitive))
                 .map { $0.firstMatch(in: n, range: NSRange(n.startIndex..., in: n)) != nil } ?? false
         }) else { return nil }
         let day = Cal.day(today)

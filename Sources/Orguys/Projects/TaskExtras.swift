@@ -107,7 +107,8 @@ struct TaskExtrasSection: View {
     }
 
     @ViewBuilder private var links: some View {
-        let urls = Self.urls(in: task.notes)
+        let kept = Set((task.links ?? []).map(\.url))
+        let urls = Self.urls(in: task.notes).filter { !kept.contains($0.absoluteString) }
         if !urls.isEmpty {
             FlowLayout(spacing: 6) {
                 ForEach(urls, id: \.self) { u in
@@ -342,11 +343,13 @@ private struct KanbanCard: View {
                     .foregroundStyle(task.isDone ? Theme.mutedText : Theme.foreground).lineLimit(3)
                 Spacer(minLength: 0)
             }
+            if let s = task.summary { Text(s).font(.ui(12)).foregroundStyle(Theme.mutedText).lineLimit(2) }
             FlowLayout(spacing: 5) {
                 if store.currentProjectID == nil, let p = store.project(task.projectID) { Badge(text: p.name) }
                 if task.priority != .normal { PriorityBadge(priority: task.priority) }
                 if let i = task.interval { Badge(text: late ? Fmt.due(i.end) : Fmt.range(i), systemImage: "calendar", style: late ? .soft(.red) : .outline) }
                 TaskExtraBadges(task: task)
+                TaskLinkChips(task: task, limit: 3)
             }
             if !task.people.isEmpty { AvatarStack(task.people.compactMap(planner.person), size: 20) }
         }

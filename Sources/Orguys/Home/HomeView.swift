@@ -10,10 +10,11 @@ struct HomeView: View {
     var body: some View {
         let planner = store.planner
         let conflicts = planner.allConflicts
+        let overdue = DayPlan.overdue(store.data)
         MaybeScroll(scrolls: scrolls) {
-            VStack(alignment: .leading, spacing: Theme.xl) {
+            VStack(alignment: .leading, spacing: Theme.gutter) {
                 header(planner)
-                statRow(planner, conflicts: conflicts.count)
+                statRow(planner, conflicts: conflicts.count, overdue: overdue.count)
                 // Same 4-column gutter grid as the tiles above: each column spans two tiles.
                 ColumnGrid(columns: 2, spacing: Theme.gutter) {
                     VStack(spacing: Theme.gutter) {
@@ -22,10 +23,15 @@ struct HomeView: View {
                                 FocusCard(task: focus, planner: planner) { reveal(focus.id) }
                             }
                         }
+                        if !overdue.isEmpty { overdueCard(overdue, planner) }
                         card("Als Nächstes", symbol: "arrow.forward.circle") {
-                            let next = planner.upcoming(limit: 7).filter { $0.id != planner.focus?.id }
+                            // Overdue tasks have their own card, what ends today stands under "Heute".
+                            let next = planner.upcoming(limit: .max).filter { t in
+                                t.id != planner.focus?.id && t.interval.map { $0.end >= Cal.add(days: 1, to: Cal.day(Date())) } == true
+                            }.prefix(5)
                             if next.isEmpty {
-                                empty("Nichts geplant. Gib Aufgaben einen Zeitraum, dann erscheinen sie hier.")
+                                empty(store.data.tasks.contains { !$0.isDone } ? "Nach heute ist nichts geplant."
+                                      : "Nichts geplant. Gib Aufgaben einen Zeitraum, dann erscheinen sie hier.")
                             }
                             ForEach(next) { t in
                                 TaskLine(task: t, planner: planner, style: .large) { reveal(t.id) }
@@ -42,19 +48,22 @@ struct HomeView: View {
                                 }
                             }
                         }
+                        notesCard
+                        // Without the overdue card this column is the short one.
+                        if overdue.isEmpty { shoppingCard }
                     }
 
                     VStack(spacing: Theme.gutter) {
                         todayCard(planner)
+                        let due = store.reviewsDue
+                        if !due.isEmpty { ReviewCard(due: due) }
                         projectsCard(planner)
                         if let r = store.data.recipes.max(by: { ($0.lastCookedAt ?? .distantPast) < ($1.lastCookedAt ?? .distantPast) }), r.lastCookedAt != nil { recipeCard(r) }
-                        notesCard
-                        shoppingCard
+                        if !overdue.isEmpty { shoppingCard }
                     }
                 }
             }
             .padding(.horizontal, Theme.page)
-            .padding(.top, Theme.s)
             .padding(.top, Theme.l)
             .padding(.bottom, Theme.xxl)
             .frame(maxWidth: 1040)
@@ -62,26 +71,37 @@ struct HomeView: View {
         }
     }
 
+    /// One line: the date stands in the bar above.
     private func header(_ planner: Planner) -> some View {
         let hour = Cal.shared.component(.hour, from: Date())
         let greeting = hour < 11 ? "Guten Morgen" : (hour < 18 ? "Hallo" : "Guten Abend")
         let week = planner.thisWeek
         let done = week.filter(\.isDone).count
-        return VStack(alignment: .leading, spacing: Theme.m) {
-            PageHeader(title: greeting,
-                       subtitle: Date().formatted(.dateTime.weekday(.wide).day().month(.wide)) + " · KW \(Cal.weekNumber(Date()))")
+        return HStack(spacing: Theme.m) {
+            Text(greeting).font(Typo.title)
+            Spacer(minLength: Theme.m)
             if !week.isEmpty {
-                HStack(spacing: Theme.m) {
-                    ProgressLine(done: done, total: week.count).frame(width: 160)
-                    Text("\(done) von \(week.count) Aufgaben dieser Woche erledigt")
-                        .font(Typo.callout).foregroundStyle(.secondary)
-                }
+                Text("\(done) von \(week.count) Aufgaben dieser Woche erledigt")
+                    .font(Typo.subhead).foregroundStyle(Theme.mutedText).lineLimit(1)
+                ProgressLine(done: done, total: week.count).frame(width: 120).accessibilityHidden(true)
             }
         }
     }
 
-    /// KPI tiles (shadcn dashboard style).
-    private func statRow(_ planner: Planner, conflicts: Int) -> some View {
+    /// Everything past its date, the longest first. It stands above what comes next, so it does not crowd that out.
+    private func overdueCard(_ late: [TaskItem], _ planner: Planner) -> some View {
+        card("Überfällig", symbol: "clock.badge.exclamationmark", tint: Theme.red, action: ("Alle \(late.count)", openList)) {
+            ForEach(late.prefix(5)) { t in
+                TaskLine(task: t, planner: planner, style: .large, showsDelay: true) { reveal(t.id) }
+            }
+        }
+    }
+
+    /// The list of all projects; its bar moves overdue tasks together.
+    private func openList() { store.openProject(nil); store.taskView = .list }
+
+    /// Slim number tiles.
+    private func statRow(_ planner: Planner, conflicts: Int, overdue: Int) -> some View {
         let open = store.data.tasks.filter { !$0.isDone }.count
         let doneWeek = store.data.tasks.filter { $0.completedAt.map { Cal.days(from: $0, to: Date()) < 7 } == true }.count
         return ColumnGrid(columns: 4, spacing: Theme.gutter) {
@@ -94,9 +114,13 @@ struct HomeView: View {
             StatTile(title: "Erledigt (7 Tage)", value: "\(doneWeek)", note: "Aufgaben", symbol: "checkmark.circle") {
                 store.openProject(nil)
             }
-            StatTile(title: "Konflikte", value: "\(conflicts)", note: conflicts == 0 ? "alles im Plan" : "Termine prüfen",
-                     symbol: "exclamationmark.triangle", tint: conflicts > 0 ? Theme.conflict : nil) {
-                if let c = planner.allConflicts.first { store.reveal(c.taskID) } else { store.openProject(nil) }
+            if conflicts > 0 {
+                StatTile(title: "Konflikte", value: "\(conflicts)", note: "Termine prüfen", symbol: "exclamationmark.triangle", tint: Theme.conflict) {
+                    if let c = planner.allConflicts.first { store.reveal(c.taskID) }
+                }
+            } else {
+                StatTile(title: "Überfällig", value: "\(overdue)", note: overdue == 0 ? "alles im Plan" : "in der Liste verschieben",
+                         symbol: "clock.badge.exclamationmark", tint: overdue > 0 ? Theme.red : nil, action: openList)
             }
         }
     }
@@ -147,21 +171,36 @@ struct HomeView: View {
             let events = planner.events(on: Date())
             let due = planner.data.tasks.filter { !$0.isDone && $0.interval.map { Cal.shared.isDateInToday($0.end) } == true }
             if events.isEmpty && due.isEmpty { empty("Keine Termine und nichts fällig.") }
-            ForEach(events) { e in
-              Button { store.section = .calendar } label: {
-                HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 2).fill(Color(hex: e.colorHex ?? "#3B82F6")).frame(width: 3, height: 16)
-                    Text(e.isAllDay ? "ganztägig" : e.start.formatted(.dateTime.hour().minute()))
-                        .font(.ui(12)).monospacedDigit().foregroundStyle(.secondary).frame(width: 58, alignment: .leading)
-                    Text(e.title).font(Typo.body).lineLimit(1)
-                    Spacer(minLength: 0)
+            if !events.isEmpty {
+                // Wakes up only when an appointment begins or ends.
+                TimelineView(.explicit([Date()] + DayAgenda.changes(events, on: Date()))) { _ in
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(DayAgenda.rows(events, on: Date())) { r in
+                            Button { store.section = .calendar } label: { eventRow(r) }.buttonStyle(.plain)
+                        }
+                    }
                 }
-                .contentShape(Rectangle())
-              }
-              .buttonStyle(.plain)
             }
             ForEach(due) { t in TaskLine(task: t, planner: planner, style: .large) { reveal(t.id) } }
         }
+    }
+
+    private func eventRow(_ r: DayAgenda.Row) -> some View {
+        let past = r.state == .past
+        return HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 2).fill(Color(hex: r.event.colorHex ?? "#3B82F6")).frame(width: 3, height: 16).opacity(past ? 0.4 : 1)
+            Text(r.time).font(.ui(12)).monospacedDigit().foregroundStyle(Theme.mutedText).frame(width: 58, alignment: .leading)
+            Text(r.event.title).font(Typo.body).lineLimit(1).foregroundStyle(past ? Theme.mutedText : Theme.foreground)
+            Spacer(minLength: Theme.s)
+            switch r.state {
+            case .now: Text("jetzt").font(.ui(12, .medium)).foregroundStyle(Theme.accent)
+            case .next: Text("als Nächstes").font(.ui(12, .medium)).foregroundStyle(Theme.accent)
+            case .past: Text("vorbei").font(.ui(12)).foregroundStyle(Theme.mutedText)
+            case .allDay, .later: EmptyView()
+            }
+        }
+        .frame(minHeight: 30)
+        .contentShape(Rectangle())
     }
 
     private var notesCard: some View {
@@ -169,9 +208,10 @@ struct HomeView: View {
             let notes = store.data.notes.sorted { $0.updatedAt > $1.updatedAt }.prefix(4)
             if notes.isEmpty { empty("Noch keine Notizen.") }
             ForEach(Array(notes)) { n in
-                let open = store.suggestions(for: n)
+                let open = n.isLocked == true ? NoteAnalysis() : store.suggestions(for: n)
                 Button { store.openNoteID = n.id; store.section = .notes } label: {
                     HStack {
+                        if n.isLocked == true { Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(Theme.mutedText) }
                         Text(n.title).font(Typo.body).lineLimit(1)
                         Spacer()
                         let c = open.tasks.count + open.products.count
@@ -298,20 +338,18 @@ struct StatTile: View {
     }
 
     private var tile: some View {
-        VStack(alignment: .leading, spacing: Theme.s) {
-            HStack {
-                Text(title).font(.ui(13, .medium)).foregroundStyle(Theme.mutedText)
-                Spacer()
-                HoverIcon(symbol: symbol, hover: hover, size: 16, tint: tint ?? Theme.mutedText)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(value).font(.ui(28, .semibold)).monospacedDigit().contentTransition(.numericText())
-                    .foregroundStyle(tint ?? Theme.foreground)
-                Text(note).font(.ui(12)).foregroundStyle(Theme.mutedText)
-            }
+        HStack(spacing: Theme.s) {
+            Text(value).font(Typo.title).monospacedDigit().contentTransition(.numericText())
+                .foregroundStyle(tint ?? Theme.foreground)
+            Text(title).font(Typo.subhead).foregroundStyle(Theme.mutedText).lineLimit(1)
+            Spacer(minLength: 0)
+            Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(tint ?? (hover ? Theme.accent : Theme.mutedText))
         }
-        .pageCard(padding: Theme.l)
+        .pageCard(padding: Theme.m)
         .hoverLift()
         .onHover { hover = $0 }
+        .help("\(value) \(title) · \(note)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(value) \(title), \(note)")
     }
 }

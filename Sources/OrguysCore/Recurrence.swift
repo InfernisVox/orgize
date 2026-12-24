@@ -91,7 +91,7 @@ public struct Recurrence: Codable, Hashable, Sendable {
     public static func parse(_ text: String) -> (rule: Recurrence, rest: String)? {
         var s = text
         func take(_ p: String) -> [String]? {
-            guard let re = try? NSRegularExpression(pattern: "(?<![\\p{L}\\d])(?:" + p + ")(?![\\p{L}\\d])", options: .caseInsensitive),
+            guard let re = try? CachedRegex.get(pattern: "(?<![\\p{L}\\d])(?:" + p + ")(?![\\p{L}\\d])", options: .caseInsensitive),
                   let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), let r = Range(m.range, in: s) else { return nil }
             let g = (0..<m.numberOfRanges).map { i in Range(m.range(at: i), in: s).map { String(s[$0]) } ?? "" }
             s.replaceSubrange(r, with: " ")

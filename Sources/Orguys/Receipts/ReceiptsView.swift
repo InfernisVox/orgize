@@ -17,6 +17,14 @@ struct ReceiptsView: View {
     enum Filter: Hashable { case all, open, category(TaxCategory) }
 
     var body: some View {
+        if AppLock.shared.hidesReceipts(store.data) {
+            LockedView(title: "Belege sind gesperrt", reason: "deine Belege zu zeigen")
+                // An open receipt must not stay in memory behind the lock and reappear.
+                .onAppear { openID = nil; search = "" }
+        } else { content }
+    }
+
+    @ViewBuilder private var content: some View {
         let all = store.data.receipts
         let years = Array(Set(all.map(\.year))).sorted(by: >)
         let shownYear = year.flatMap { years.contains($0) ? $0 : nil } ?? years.first ?? Calendar.current.component(.year, from: Date())
@@ -30,6 +38,10 @@ struct ReceiptsView: View {
                             Button { export(ofYear, shownYear) } label: { Label("Exportieren", systemImage: "square.and.arrow.up") }
                                 .buttonStyle(OutlineButtonStyle())
                                 .help("Alle Belege \(String(shownYear)) als Ordner mit Tabelle (CSV), nach Kategorie sortiert")
+                        }
+                        if store.data.receiptsLocked {
+                            Button { AppLock.shared.lock() } label: { Image(systemName: "lock.open") }.buttonStyle(IconButtonStyle())
+                                .help("Jetzt sperren").accessibilityLabel("Jetzt sperren")
                         }
                         Button { pick() } label: { Label("Beleg hinzufügen", systemImage: "plus") }
                             .buttonStyle(PrimaryButtonStyle(height: 32))
@@ -273,7 +285,7 @@ struct ReceiptSheet: View {
     var body: some View {
         if let r = store.data.receipts.first(where: { $0.id == id }) {
             HStack(spacing: 0) {
-                Button { NSWorkspace.shared.open(ReceiptFiles.url(r.file)) } label: {
+                Button { AttachmentFiles.open(ReceiptFiles.url(r.file)) } label: {
                     ReceiptThumb(file: r.file, side: 900, fill: false).frame(width: 360).frame(maxHeight: .infinity).clipped()
                 }
                 .buttonStyle(.plain).help("Original öffnen")

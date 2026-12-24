@@ -305,6 +305,10 @@ struct PantryView: View {
                     .frame(maxWidth: .infinity)
             }
             VStack(spacing: 0) { ForEach(items) { row($0) } }
+            if !items.isEmpty {
+                Button { store.openRecipeID = nil; store.recipeFilter = .pantry; store.section = .recipes } label: { Label("Was kann ich damit kochen?", systemImage: "fork.knife") }
+                    .buttonStyle(OutlineButtonStyle())
+            }
         }
     }
     private func add() { store.addPantry(input, expires: hasDate ? date : nil); input = "" }

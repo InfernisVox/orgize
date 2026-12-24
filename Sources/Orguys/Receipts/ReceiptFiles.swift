@@ -7,7 +7,8 @@ import OrguysCore
 /// The original photos, scans and PDFs, in the app's data folder (readable only by the user).
 enum ReceiptFiles {
     static var folder: URL { DataFile.folder.appendingPathComponent("receipts", isDirectory: true) }
-    static func url(_ file: String) -> URL { folder.appendingPathComponent((file as NSString).lastPathComponent) }
+    /// A name that leads out of the folder (only possible in an imported file) becomes one that does not exist.
+    static func url(_ file: String) -> URL { folder.appendingPathComponent(SafeFile.name(file) ?? "ungueltig") }
 
     static func isSupported(_ url: URL) -> Bool {
         guard let t = UTType(filenameExtension: url.pathExtension) else { return false }
@@ -26,10 +27,11 @@ enum ReceiptFiles {
     private static let cache: NSCache<NSString, NSImage> = { let c = NSCache<NSString, NSImage>(); c.countLimit = 80; return c }()
 
     /// First page or photo, at most `side` points large (thumbnails never keep full photos in memory).
-    static func preview(_ file: String, side: CGFloat) async -> NSImage? {
-        let key = "\(file)@\(Int(side))" as NSString
+    static func preview(_ file: String, side: CGFloat) async -> NSImage? { await thumbnail(url(file), side: side) }
+
+    static func thumbnail(_ u: URL, side: CGFloat) async -> NSImage? {
+        let key = "\(u.path)@\(Int(side))" as NSString
         if let hit = cache.object(forKey: key) { return hit }
-        let u = url(file)
         let cg = await Task.detached(priority: .userInitiated) { image(u, side: side * 2) }.value
         guard let cg else { return nil }
         let img = NSImage(cgImage: cg, size: NSSize(width: cg.width / 2, height: cg.height / 2))

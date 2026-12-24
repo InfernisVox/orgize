@@ -505,6 +505,7 @@ private struct GeneralSettings: View {
             }
         }
         BackupCard()
+        LockCard()
     }
 }
 
@@ -636,15 +637,17 @@ private struct PrivacySettings: View {
                 point("person.badge.key", "Minimale Rechte",
                       "Kalenderliste lesen, Termine lesen und schreiben. Kein Zugriff auf Gmail, Drive, Kontakte oder Kalender-Freigaben.")
                 point("lock.shield", "Token im Schlüsselbund",
-                      "Nur auf diesem Mac und nur lesbar, wenn er entsperrt ist. Kein Abgleich über iCloud. „Trennen“ widerruft den Zugang bei Google.")
+                      "Im Anmelde-Schlüsselbund dieses Macs, nur für orguys lesbar. Kein Abgleich über iCloud. „Trennen“ widerruft den Zugang bei Google.")
                 point("eye.slash", "Keine Cookies, kein Cache, keine Tracker",
                       "Jede Verbindung ist flüchtig und hinterlässt nichts auf der Platte.")
             }
             SettingsCard(title: "Wo deine Daten liegen", faq: true) {
                 point("doc.viewfinder", "Belege und Messwerte bleiben hier",
-                      "Kassenzettel liegen als Dateien im selben Ordner, gelesen werden sie von macOS auf diesem Mac. Auch die Werte unter „Leistung“ verlassen ihn nicht.")
+                      "Kassenzettel liegen als Dateien im selben Ordner, gelesen werden sie von macOS auf diesem Mac. Kochbuchfotos ebenso, sie werden danach nicht aufbewahrt. Auch die Werte unter „Leistung“ verlassen ihn nicht.")
                 point("internaldrive", "Lokal in einer Datei",
                       "\(DataFile.url.path), nur für deinen Benutzer lesbar. Beim Start wird daneben eine Sicherung angelegt.")
+                point("lock.shield", "Was verschlüsselt ist",
+                      "Zusätzliche Backups und Exporte, wenn du es unter „Allgemein“ einschaltest. Die Arbeitsdatei und die Kopie vom letzten Start nicht: sie schützt FileVault, sofern es auf deinem Mac eingeschaltet ist.")
                 point("photo", "Rezeptfotos werden neu kodiert",
                       "Verkleinert als JPEG gespeichert. Metadaten des Originals bleiben nicht erhalten.")
             }

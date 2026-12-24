@@ -19,7 +19,7 @@ struct GanttView: View {
     @AppStorage("gantt.critical") private var showCritical = false
     @AppStorage("gantt.scale") private var scale: Scale = .week
     @ViewState private var collapsed: Set<UUID> = []
-    @ViewState private var scrollX: CGFloat = 0
+    @ViewState private var scroll = GanttScroll()
     @ViewState private var hpos = ScrollPosition(edge: .leading)
     @ViewState private var preview: BarDrag?
     @ViewState private var showLegend = false
@@ -69,7 +69,7 @@ struct GanttView: View {
                             }
                             .onEnded { _ in dragBase = nil })
                         .onTapGesture(count: 2) { storedLeftW = Double(Self.leftWidth) })
-                GanttHeader(start: range.start, days: totalDays, dayW: dayW, scrollX: scrollX)
+                GanttHeader(start: range.start, days: totalDays, dayW: dayW, scroll: scroll)
                     .frame(height: Self.headerHeight)
                     .clipped()
             }
@@ -92,7 +92,7 @@ struct GanttView: View {
                             })
                     }
                     .scrollPosition($hpos)
-                    .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in scrollX = x }
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in scroll.x = x }
                 }
             }
         }
@@ -429,13 +429,19 @@ struct GanttView: View {
 
 // MARK: - Header
 
+/// How far the bars are scrolled. Only the header reads it, so scrolling does not rebuild the whole plan.
+@MainActor @Observable
+final class GanttScroll { var x: CGFloat = 0 }
+
 struct GanttHeader: View {
     let start: Date
     let days: Int
     let dayW: CGFloat
-    let scrollX: CGFloat
+    let scroll: GanttScroll
+    private var scrollX: CGFloat { scroll.x }
 
     var body: some View {
+        let scrollX = scroll.x
         Canvas { ctx, size in
             ctx.translateBy(x: -scrollX, y: 0)
             let first = max(0, Int(scrollX / dayW) - 1)

@@ -16,6 +16,8 @@ struct OrguysApp: App {
         PreviewRenderer.runIfRequested()
         LLMSelfTest.runIfRequested()
         SplitSelfTest.runIfRequested()
+        EditorSelfTest.runIfRequested()
+        ArchiveSelfTest.runIfRequested()
         DictationSelfTest.runIfRequested()
         #if DEBUG
         ShareSelfTest.runIfRequested()
@@ -154,7 +156,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             if let store = AppDelegate.store {
-                if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT"] != nil {
+                if FeatureSelfTest.runIfRequested(store: store) {
+                    return
+                } else if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT"] != nil {
                     WindowSnapshot.runIfRequested(store: store)
                 } else {
                     EnergyMonitor.shared.start()

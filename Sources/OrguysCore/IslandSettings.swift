@@ -37,6 +37,10 @@ public struct IslandSettings: Codable, Hashable, Sendable {
     public var showMusic = false
     /// Row for files dropped on the island; only shown while something lies there.
     public var showShelf = true
+    /// Counts down to the next appointment in the right wing, with "Beitreten" when open.
+    public var showEvent = true
+    /// Minutes before the start the countdown appears.
+    public var eventLead = 15
     public var taskCount = 6
     public var look: Look = .black
     /// Look `gradient`: how strongly the green gradient shows when open (0 = black, 1 = full).
@@ -48,6 +52,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
     public static let cornerRange: ClosedRange<Double> = 10...40
     public static let delayRange: ClosedRange<Double> = 0...1
     public static let taskCountRange: ClosedRange<Int> = 2...10
+    public static let leads = [5, 10, 15, 30, 60]
     public static let gradientRange: ClosedRange<Double> = 0.1...1
 
     public init() {}
@@ -64,6 +69,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
         s.cornerRadius = min(max(cornerRadius, Self.cornerRange.lowerBound), Self.cornerRange.upperBound)
         s.hoverDelay = min(max(hoverDelay, Self.delayRange.lowerBound), Self.delayRange.upperBound)
         s.gradientStrength = min(max(gradientStrength, Self.gradientRange.lowerBound), Self.gradientRange.upperBound)
+        s.eventLead = min(max(eventLead, 1), 120)
         s.taskCount = min(max(taskCount, Self.taskCountRange.lowerBound), Self.taskCountRange.upperBound)
         if !s.showTasks && !s.showNotes { s.showTasks = true }
         return s
@@ -81,7 +87,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case placement, topOffset, floatX, floatY, width, height, wingWidth, cornerRadius, display, trigger, hoverDelay
-        case hideInFullscreen, haptics, leftWing, rightWing, showTasks, showNotes, notesFirst, showMusic, showShelf, taskCount, look, gradientStrength
+        case hideInFullscreen, haptics, leftWing, rightWing, showTasks, showNotes, notesFirst, showMusic, showShelf, taskCount, look, gradientStrength, showEvent, eventLead
     }
 
     /// Tolerant: every field is optional, unknown enum values fall back to the default.
@@ -100,6 +106,7 @@ public struct IslandSettings: Codable, Hashable, Sendable {
         showTasks = v(.showTasks, d.showTasks); showNotes = v(.showNotes, d.showNotes); notesFirst = v(.notesFirst, d.notesFirst)
         showMusic = v(.showMusic, d.showMusic)
         taskCount = v(.taskCount, d.taskCount); look = v(.look, d.look)
+        showEvent = v(.showEvent, d.showEvent); eventLead = v(.eventLead, d.eventLead)
         gradientStrength = v(.gradientStrength, d.gradientStrength)
         self = self.clamped
     }

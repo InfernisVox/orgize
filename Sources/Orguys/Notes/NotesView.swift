@@ -7,7 +7,9 @@ struct NotesView: View {
 
     var body: some View {
         Group {
-            if let id = store.openNoteID, store.note(id) != nil {
+            if let id = store.openNoteID, let n = store.note(id), AppLock.shared.hides(n) {
+                LockedView(title: n.title, reason: "die Notiz „\(n.title)“ zu zeigen").id(id)
+            } else if let id = store.openNoteID, store.note(id) != nil {
                 NoteEditor(noteID: id).id(id)
                     .transition(.opacity)
             } else {
@@ -65,6 +67,10 @@ struct NoteEditor: View {
             VStack(alignment: .leading, spacing: Theme.m) {
                 HStack(spacing: Theme.s) {
                     Badge(text: note.updatedAt.formatted(.dateTime.day().month(.wide).year().hour().minute()), systemImage: "clock")
+                    if note.isLocked == true {
+                        Button { AppLock.shared.lock() } label: { Badge(text: "Jetzt sperren", systemImage: "lock.open") }.buttonStyle(.plain)
+                            .help("Alle gesperrten Notizen und Belege wieder verdecken")
+                    }
                     if note.isPinned { Badge(text: "Angeheftet", systemImage: "pin", style: .soft(Theme.accent)) }
                     let linked = store.data.tasks.filter { $0.noteID == note.id }.count
                     if linked > 0 { Badge(text: "\(linked) Aufgaben", systemImage: "square.stack.3d.up") }

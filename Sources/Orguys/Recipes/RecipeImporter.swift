@@ -189,13 +189,14 @@ final class SafeRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable
 /// Recipe photos: downscaled JPEGs in ~/Library/Application Support/Orgize/images.
 enum RecipeImages {
     static var folder: URL { DataFile.folder.appendingPathComponent("images", isDirectory: true) }
-    private static let cache = NSCache<NSString, NSImage>()
+    /// A decoded photo takes about 3 MB; the ones on screen plus some is enough.
+    private static let cache: NSCache<NSString, NSImage> = { let c = NSCache<NSString, NSImage>(); c.countLimit = 40; return c }()
 
     static func store(_ data: Data, id: UUID) -> String? { store(data, name: id.uuidString) }
 
     static func store(_ data: Data, name base: String) -> String? {
         guard let jpeg = safeDownscaled(data, maxSide: 960) else { return nil }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let name = "\(base).jpg"
         do { try jpeg.write(to: folder.appendingPathComponent(name), options: .atomic) } catch { return nil }
         DataFile.protect(folder.appendingPathComponent(name))

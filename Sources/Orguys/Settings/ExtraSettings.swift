@@ -91,89 +91,15 @@ struct NotificationCard: View {
     }
 }
 
-struct BackupCard: View {
-    @Environment(AppStore.self) private var store
-    @ViewState private var entries: [Backups.Entry] = []
-    @ViewState private var message: String?
-    @ViewState private var restoring: (label: String, data: AppData)?
-
-    var body: some View {
-        SettingsCard(title: "Backups", subtitle: "Eine Kopie vom letzten Start gibt es immer. Zusätzliche Stände legt orguys im gewählten Abstand an.") {
-            SettingRow(title: "Automatisch sichern", detail: entries.first.map { "Letztes Backup: \($0.date.formatted(date: .abbreviated, time: .shortened))" } ?? "Noch kein Backup.") {
-                Picker("Abstand", selection: Binding(get: { store.data.backup.interval }, set: { v in store.mutate { $0.backup.interval = v }; BackupService.shared.check(store); reload(after: 1) })) {
-                    ForEach(BackupInterval.allCases) { Text($0.label).tag($0) }
-                }
-                .labelsHidden().fixedSize()
-            }
-            if store.data.backup.interval != .off {
-                SettingRow(title: "Aufheben", detail: "Ältere Stände werden gelöscht.") {
-                    Picker("Anzahl", selection: Binding(get: { store.data.backup.keep }, set: { v in store.mutate { $0.backup.keep = v } })) {
-                        ForEach([5, 14, 30, 60], id: \.self) { Text("\($0) Stände").tag($0) }
-                    }
-                    .labelsHidden().fixedSize()
-                }
-            }
-            SettingRow(title: "Backups", detail: "Aufgaben, Notizen, Rezepte und Einstellungen, ohne Fotos und Belege.") {
-                HStack(spacing: Theme.s) {
-                    Menu("Wiederherstellen") {
-                        ForEach(entries.prefix(30)) { e in
-                            Button(e.date.formatted(date: .abbreviated, time: .shortened)) { ask(e.url, e.date.formatted(date: .abbreviated, time: .shortened)) }
-                        }
-                    }
-                    .menuStyle(.button).buttonStyle(OutlineButtonStyle()).fixedSize().disabled(entries.isEmpty)
-                    Button("Jetzt sichern") {
-                        do { try Backups.make(store.data, keep: 0); message = "Gesichert." } catch { message = error.localizedDescription }
-                        reload()
-                    }
-                    .buttonStyle(OutlineButtonStyle())
-                }
-            }
-            SettingRow(title: "Alles exportieren", detail: message ?? "Eine .zip-Datei mit Daten, Rezeptfotos, Belegen und Anhängen, zum Beispiel für einen neuen Mac.") {
-                HStack(spacing: Theme.s) {
-                    Button("Exportieren …") { export() }.buttonStyle(OutlineButtonStyle())
-                    Button("Importieren …") { importFile() }.buttonStyle(OutlineButtonStyle())
-                }
-            }
-        }
-        .onAppear { reload() }
-        .alert("Daten ersetzen?", isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } })) {
-            Button("Ersetzen", role: .destructive) {
-                guard let r = restoring else { return }
-                do {
-                    try Backups.make(store.data, keep: 0)
-                    store.replaceAll(with: r.data)
-                    message = "Geladen: \(r.label). Der Stand davor liegt unter Backups."
-                } catch { message = "Nicht geladen, weil der jetzige Stand nicht gesichert werden konnte: \(error.localizedDescription)" }
-                restoring = nil; reload()
-            }
-            Button("Abbrechen", role: .cancel) { restoring = nil }
-        } message: { Text("Alles in orguys wird durch „\(restoring?.label ?? "")“ ersetzt. Der jetzige Stand wird vorher gesichert.") }
-    }
-
-    private func reload(after s: Double = 0) { DispatchQueue.main.asyncAfter(deadline: .now() + s) { entries = Backups.list() } }
-    private func ask(_ url: URL, _ label: String) {
-        do { restoring = (label, try DataArchive.read(url)) } catch { message = error.localizedDescription }
-    }
-    private func export() {
-        let p = NSSavePanel()
-        p.allowedContentTypes = [.zip]
-        p.nameFieldStringValue = "orguys \(Date().formatted(.iso8601.year().month().day())).zip"
-        guard p.runModal() == .OK, let u = p.url else { return }
-        do { try DataArchive.export(store.data, to: u); message = "Exportiert: \(u.lastPathComponent)" } catch { message = error.localizedDescription }
-    }
-    private func importFile() {
-        let p = NSOpenPanel(); p.allowedContentTypes = [.zip, .json]
-        if p.runModal() == .OK, let u = p.url { ask(u, u.lastPathComponent) }
-    }
-}
-
 extension AppStore {
     /// Another state of the data (backup, import). Settings that belong to this Mac's Google login stay.
     func replaceAll(with d: AppData) {
         mutate(tasks: true) { cur in
-            let calendar = cur.calendar, network = cur.network, share = cur.share
+            let calendar = cur.calendar, network = cur.network, share = cur.share, encrypted = cur.backup.encrypted
             cur = d
             cur.calendar = calendar; cur.network = network; cur.share = share
+            // An older state must not quietly switch off the encryption of the backups.
+            cur.backup.encrypted = encrypted
         }
         undoManager.removeAllActions()
         selection = nil; selectedIDs = []; openRecipeID = nil; currentProjectID = nil

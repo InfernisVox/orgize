@@ -160,7 +160,7 @@ public enum NoteAnalyzer {
     public static func parseDate(_ lower: String, now: Date) -> (Date, String)? {
         let today = Cal.day(now)
         func find(_ pattern: String) -> (String, [String])? {
-            guard let re = try? NSRegularExpression(pattern: pattern),
+            guard let re = try? CachedRegex.get(pattern: pattern),
                   let m = re.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) else { return nil }
             var groups: [String] = []
             for i in 0..<m.numberOfRanges {

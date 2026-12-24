@@ -55,8 +55,8 @@ struct CommandPalette: View {
             guard !q.trimmingCharacters(in: .whitespaces).isEmpty else { hits = []; return }
             try? await Task.sleep(for: .milliseconds(80))
             guard !Task.isCancelled else { return }
-            let d = store.data
-            let found = await Task.detached(priority: .userInitiated) { GlobalSearch.run(q, in: d) }.value
+            let d = store.data, hide = !AppLock.shared.isOpen
+            let found = await Task.detached(priority: .userInitiated) { GlobalSearch.run(q, in: d, hideLocked: hide) }.value
             if !Task.isCancelled { hits = found }
         }
     }
@@ -100,8 +100,14 @@ struct CommandPalette: View {
             c("Neue Notiz", "⌥⌘N", "square.and.pencil") { store.newNote(); store.section = .notes },
             c("Tag planen", "Kalender", "calendar.day.timeline.left") { store.calendarMode = .day; store.calendarDay = Cal.day(Date()); store.section = .calendar },
             c("Essensplan", "Rezepte", "fork.knife.circle") { store.openRecipeID = nil; store.showMealPlan = true; store.section = .recipes },
+            c("Was kann ich kochen?", "Aus dem Vorrat", "cabinet") { store.openRecipeID = nil; store.recipeFilter = .pantry; store.section = .recipes },
             c("Vorrat", "Einkaufsliste", "cabinet") { store.shoppingTab = .pantry; store.section = .shopping },
             c("Kanban zeigen", "Projekte", "rectangle.split.3x1") { store.taskView = .kanban; store.section = .projects },
+            c("Rückblick starten", "Projekte durchsehen", "eye") {
+                let due = store.reviewsDue
+                store.sheet = .review((due.isEmpty ? store.data.projects.filter { ($0.reviewDays ?? 7) > 0 } : due).map(\.id))
+            },
+            c("Neues Projekt aus Vorlage", "Projekte", "square.on.square.dashed") { store.sheet = .templates },
             c("Überfällige auf heute verschieben", "Aufgaben", "clock.arrow.circlepath") {
                 store.reschedule(Set(DayPlan.overdue(store.data).map(\.id)), to: Date(), name: "Überfällige verschieben")
             },

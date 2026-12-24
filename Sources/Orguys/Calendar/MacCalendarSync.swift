@@ -120,7 +120,7 @@ final class MacCalendarSync {
                           title: e.title ?? "Termin", start: e.startDate,
                           end: e.isAllDay ? Cal.add(days: 1, to: Cal.day(e.endDate)) : e.endDate,
                           isAllDay: e.isAllDay, colorHex: Self.hex(e.calendar.color), isFromOrgize: false,
-                          location: e.location, details: e.notes)
+                          location: e.location.map { String($0.prefix(300)) }, details: e.notes.map { String($0.prefix(2000)) })
         }
         store.setEvents(events, fromMac: true)
     }

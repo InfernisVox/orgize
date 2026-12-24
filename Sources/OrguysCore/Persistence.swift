@@ -46,10 +46,13 @@ public enum DataFile {
     }
 
     public static func save(_ appData: AppData, to url: URL = DataFile.url) throws {
+        try write(encode(appData), to: url)
+    }
+
+    public static func write(_ data: Data, to url: URL = DataFile.url) throws {
         let dir = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let data = try encode(appData)
         try data.write(to: url, options: [.atomic])
         protect(url)
     }

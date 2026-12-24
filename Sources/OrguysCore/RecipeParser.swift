@@ -33,7 +33,7 @@ public enum RecipeParser {
 
     static func jsonLDObjects(in html: String) -> [Any] {
         let pattern = #"<script[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#
-        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return [] }
+        guard let re = try? CachedRegex.get(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return [] }
         var out: [Any] = []
         for m in re.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
             guard let r = Range(m.range(at: 1), in: html) else { continue }
@@ -154,7 +154,7 @@ public enum RecipeParser {
         let folder = "/" + shared.joined(separator: "/") + "/"
         let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
         let pattern = #"(?:src|data-src|data-lazy-src|data-original|srcset|data-srcset)\s*=\s*["']([^"']+)["']"#
-        guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return [] }
+        guard let re = try? CachedRegex.get(pattern: pattern, options: .caseInsensitive) else { return [] }
         var out: [URL] = []
         for m in re.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
             guard let r = Range(m.range(at: 1), in: html) else { continue }
@@ -174,7 +174,7 @@ public enum RecipeParser {
     static func isThumbnail(_ s: String) -> Bool {
         let patterns = [#"(\d{2,4})x(\d{2,4})"#, #"resize=(\d{2,4})%2c(\d{2,4})"#, #"[?&]w=(\d{2,4})()"#]
         for p in patterns {
-            guard let re = try? NSRegularExpression(pattern: p),
+            guard let re = try? CachedRegex.get(pattern: p),
                   let m = re.matches(in: s, range: NSRange(s.startIndex..., in: s)).last else { continue }
             let nums = (1...2).compactMap { Range(m.range(at: $0), in: s).flatMap { Int(s[$0]) } }
             if let big = nums.max() { return big < 400 }
@@ -257,13 +257,26 @@ public enum RecipeParser {
         let title = lines.isEmpty ? "Rezept" : lines.removeFirst()
         var ingredients: [RecipeIngredient] = [], steps: [String] = []
         var mode = 0 // 0 unknown, 1 ingredients, 2 steps
+        var servings: Int?, minutes: Int?, part: String?
         for raw in lines {
             let lower = raw.lowercased()
-            if lower.hasPrefix("zutaten") { mode = 1; continue }
+            if let m = timeLine(lower) { minutes = max(minutes ?? 0, m); continue }
+            if lower.hasPrefix("zutaten") {
+                mode = 1
+                servings = lower.range(of: #"\d{1,2}"#, options: .regularExpression).flatMap { Int(lower[$0]) } ?? servings
+                continue
+            }
             if lower.hasPrefix("zubereitung") || lower.hasPrefix("anleitung") || lower.hasPrefix("schritte") { mode = 2; continue }
             var line = raw
             for b in ["- ", "• ", "* ", "– "] where line.hasPrefix(b) { line = String(line.dropFirst(b.count)) }
-            let ing = parseIngredient(line)
+            // "Für den Teig:" names what the following ingredients are for.
+            if mode == 1, line.hasSuffix(":"), line.count < 50 {
+                let name = line.dropLast().replacingOccurrences(of: #"^für (den|die|das|dem|der)?\s*"#, with: "", options: [.regularExpression, .caseInsensitive])
+                part = name.trimmingCharacters(in: .whitespaces).isEmpty ? nil : name.trimmingCharacters(in: .whitespaces)
+                continue
+            }
+            var ing = parseIngredient(line)
+            if ing.note == nil, let part { ing.note = part }
             let looksLikeIngredient = ing.amount != nil && line.count < 60
             if mode == 1 || (mode == 0 && looksLikeIngredient) {
                 if mode == 1 && line.count > 80 { steps.append(line); mode = 2 } else { ingredients.append(ing) }
@@ -272,10 +285,20 @@ public enum RecipeParser {
             }
         }
         var r = Recipe(title: title, ingredients: ingredients, steps: simplify(steps).map { RecipeStep(text: $0) })
+        if let servings, servings > 0 { r.servings = servings }
+        if let minutes { r.totalMinutes = minutes }
         r.macros = estimateMacros(ingredients, servings: r.servings)
         r.category = RecipeCategory.guess(title: title)
         r.diet = RecipeDiet.guess(ingredients: ingredients)
         return r
+    }
+
+    /// "Zubereitungszeit: 1 Std. 20 Min." → 80. Only lines that say little else.
+    static func timeLine(_ lower: String) -> Int? {
+        guard lower.count < 60, lower.range(of: #"^(zubereitungs|gesamt|arbeits|back|koch|vorbereitungs)zeit\b"#, options: .regularExpression) != nil else { return nil }
+        func n(_ p: String) -> Int { lower.range(of: p, options: .regularExpression).flatMap { Int(lower[$0].prefix { $0.isNumber }) } ?? 0 }
+        let m = n(#"\d+ ?(std|stunde|h\b)"#) * 60 + n(#"\d+ ?min"#)
+        return m > 0 ? m : nil
     }
 
     // MARK: Ingredients
@@ -533,7 +556,7 @@ public enum RecipeParser {
         let entities = ["&amp;": "&", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&nbsp;": " ", "&lt;": "<", "&gt;": ">",
                         "&auml;": "ä", "&ouml;": "ö", "&uuml;": "ü", "&Auml;": "Ä", "&Ouml;": "Ö", "&Uuml;": "Ü", "&szlig;": "ß"]
         for (k, v) in entities { t = t.replacingOccurrences(of: k, with: v) }
-        if let re = try? NSRegularExpression(pattern: "&#(\\d+);") {
+        if let re = try? CachedRegex.get(pattern: "&#(\\d+);") {
             for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)).reversed() {
                 if let r = Range(m.range, in: t), let nr = Range(m.range(at: 1), in: t),
                    let code = UInt32(t[nr]), let sc = Unicode.Scalar(code) {

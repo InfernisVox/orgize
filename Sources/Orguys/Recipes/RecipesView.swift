@@ -15,6 +15,8 @@ struct RecipesView: View {
                     .transition(.opacity.combined(with: .offset(x: 12)))
             } else if store.showMealPlan {
                 MealPlanView(scrolls: scrolls).transition(.opacity)
+            } else if store.recipeFilter == .pantry && store.recipeSearch.isEmpty {
+                PantryRecipesView(scrolls: scrolls).transition(.opacity)
             } else {
                 grid.transition(.opacity)
             }
@@ -31,7 +33,7 @@ struct RecipesView: View {
         let q = store.recipeSearch.trimmingCharacters(in: .whitespaces).lowercased()
         return store.data.recipes.filter { r in
             let f: Bool = switch store.recipeFilter {
-            case .all: true
+            case .all, .pantry: true
             case .favorites: r.isFavorite
             case .quick: (r.minutes ?? 999) <= 30
             case .source(let h): r.sourceHost == h
@@ -79,7 +81,7 @@ struct RecipesView: View {
 
     private var title: String {
         switch store.recipeFilter {
-        case .all: "Rezepte"
+        case .all, .pantry: "Rezepte"
         case .favorites: "Favoriten"
         case .quick: "Schnelle Rezepte"
         case .source(let h): h
@@ -164,7 +166,7 @@ struct RecipeCard: View {
                     .buttonStyle(OutlineButtonStyle())
                     Spacer(minLength: 0)
                     Menu {
-                        if let s = recipe.sourceURL, let u = URL(string: s) { Button("Quelle öffnen") { NSWorkspace.shared.open(u) } }
+                        if let u = SafeFile.webURL(recipe.sourceURL) { Button("Quelle öffnen") { NSWorkspace.shared.open(u) } }
                         Button("Zutaten auf Einkaufsliste") { store.addIngredients(store.scaled(recipe, servings: recipe.servings).filter { !store.inPantry($0.name) }, from: recipe.title) }
                         Menu("Einplanen") {
                             ForEach(0..<7, id: \.self) { n in
@@ -582,7 +584,7 @@ struct RecipeDetail: View {
                     }
                     HStack(spacing: Theme.s) {
                         AddIngredientsButton(recipe: store.recipe(recipeID) ?? r, servings: servings)
-                        if let s = r.sourceURL, let u = URL(string: s) {
+                        if let u = SafeFile.webURL(r.sourceURL) {
                             Button { NSWorkspace.shared.open(u) } label: { Label("Quelle", systemImage: "arrow.up.right") }
                                 .buttonStyle(OutlineButtonStyle(height: 36))
                         }
@@ -847,7 +849,7 @@ struct ImportRecipeSheet: View {
         VStack(alignment: .leading, spacing: Theme.l) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Rezept hinzufügen").font(.ui(18, .semibold))
-                Text("Link einfügen oder Rezepttext hineinkopieren.").font(.ui(14)).foregroundStyle(Theme.mutedText)
+                Text("Link einfügen, eine Kochbuchseite fotografieren oder Text hineinkopieren.").font(.ui(14)).foregroundStyle(Theme.mutedText)
             }
             ImportForm(onDone: close, showCancel: true)
         }
@@ -861,17 +863,20 @@ struct ImportForm: View {
     @Environment(AppStore.self) private var store
     let onDone: () -> Void
     var showCancel = false
-    enum Mode: Hashable { case link, text }
+    enum Mode: Hashable { case link, photo, text }
     @ViewState private var mode: Mode = .link
     @ViewState private var link = ""
     @ViewState private var text = ""
+    /// Text read from a photo, to be checked before it becomes a recipe.
+    @ViewState private var scanned = ""
+    @ViewState private var reading = false
     @ViewState private var busy = false
     @ViewState private var error: String?
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.m) {
-            SegmentedTabs(items: [(Mode.link, "Link"), (Mode.text, "Text")], selection: $mode)
+            SegmentedTabs(items: [(Mode.link, "Link"), (.photo, "Foto"), (.text, "Text")], selection: $mode)
             if mode == .link {
                 HStack(spacing: Theme.s) {
                     HStack(spacing: Theme.s) {
@@ -897,6 +902,8 @@ struct ImportForm: View {
                             .buttonStyle(OutlineButtonStyle(height: 28))
                     }
                 }
+            } else if mode == .photo {
+                RecipePhotoField(text: $scanned, error: $error, reading: $reading)
             } else {
                 TextEditor(text: $text)
                     .font(.ui(14))
@@ -946,10 +953,11 @@ struct ImportForm: View {
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(busy || (mode == .link ? link.isEmpty : text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                .disabled(busy || reading || (mode == .link ? link.isEmpty : (mode == .photo ? scanned : text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 .keyboardShortcut(.defaultAction)
             }
         }
+        .onChange(of: mode) { error = nil }
         .animation(Theme.snappy, value: mode)
         .animation(Theme.snappy, value: error)
         .animation(Theme.snappy, value: busy)
@@ -965,11 +973,11 @@ struct ImportForm: View {
             do {
                 let r: Recipe = mode == .link
                     ? try await RecipeImporter.importRecipe(from: link, simplifyWithAI: ai)
-                    : await RecipeImporter.importText(text, simplifyWithAI: ai)
+                    : await RecipeImporter.importText(mode == .photo ? scanned : text, simplifyWithAI: ai)
                 busy = false
                 store.addRecipe(r)
                 withAnimation(Theme.snappy) { store.openRecipeID = r.id }
-                link = ""; text = ""
+                link = ""; text = ""; scanned = ""
                 onDone()
             } catch {
                 busy = false

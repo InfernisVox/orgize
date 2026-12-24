@@ -85,10 +85,11 @@ final class RemindersInbox {
             observers.append(nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.scheduleImport() }
             })
-            timer = Timer.scheduledTimer(withTimeInterval: 5 * 60, repeats: true) { [weak self] _ in
+            // Only a safety net: the notification above arrives with every change.
+            timer = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.importNow() }
             }
-            timer?.tolerance = 90
+            timer?.tolerance = 5 * 60
         }
         importNow()
     }
@@ -168,6 +169,7 @@ final class RemindersInbox {
     }
 
     private func apply(_ items: [Item]) {
+        guard !items.isEmpty else { status = .ready; return }
         let people = store.data.people.map(\.name)
         let projects = store.data.projects.map(\.name)
         let inbound = items.compactMap { i -> (id: String, inbound: ReminderInbound)? in

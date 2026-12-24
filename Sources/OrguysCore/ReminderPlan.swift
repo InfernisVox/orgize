@@ -77,7 +77,8 @@ public enum GlobalSearch {
         return sum / q.count
     }
 
-    public static func run(_ query: String, in d: AppData, limit: Int = 40) -> [SearchHit] {
+    /// `hideLocked`: locked notes are found by title only, locked receipts not at all.
+    public static func run(_ query: String, in d: AppData, limit: Int = 40, hideLocked: Bool = false) -> [SearchHit] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         var out: [SearchHit] = []
         func add(_ target: SearchHit.Target, _ title: String, _ body: String, _ detail: String, _ symbol: String, _ bonus: Int = 0) {
@@ -88,23 +89,34 @@ public enum GlobalSearch {
         for p in d.projects { add(.project(p.id), p.name, "", "Projekt", "square.stack.3d.up", 8) }
         for t in d.tasks {
             let state = t.archivedAt != nil ? "Archiv" : t.isDone ? "Erledigt" : t.interval.map { Fmt.due($0.end) }
-            add(.task(t.id), t.title, t.notes + " " + (t.checklist ?? []).map(\.title).joined(separator: " "),
+            add(.task(t.id), t.title, t.searchText,
                 [t.projectID.flatMap { projects[$0] }, state].compactMap { $0 }.joined(separator: " · "),
                 t.isDone ? "checkmark.circle" : "circle", t.isDone || t.archivedAt != nil ? -20 : 5)
         }
-        for n in d.notes { add(.note(n.id), n.title, n.body + " " + (n.tags ?? []).joined(separator: " "), "Notiz", "note.text") }
+        for n in d.notes {
+            let hidden = hideLocked && n.isLocked == true
+            add(.note(n.id), n.title, hidden ? "" : n.body + " " + (n.tags ?? []).joined(separator: " "), hidden ? "Gesperrte Notiz" : "Notiz", hidden ? "lock" : "note.text")
+        }
         for r in d.recipes { add(.recipe(r.id), r.title, r.ingredients.map(\.name).joined(separator: " ") + " " + (r.remark ?? ""), "Rezept", "fork.knife") }
         for e in d.events where !e.isFromOrgize {
             add(.event(e.id), e.title, (e.location ?? "") + " " + (e.details ?? ""), "Termin · " + e.start.formatted(.dateTime.day().month().year().locale(Locale(identifier: "de_DE"))), "calendar", -5)
         }
         for i in d.shopping { add(.shopping(i.id), i.name, "", i.done ? "Gekauft" : "Einkaufsliste", "cart", -10) }
-        for r in d.receipts { add(.receipt(r.id), r.merchant, r.note ?? "", "Beleg", "doc.text.viewfinder", -5) }
+        for r in d.receipts where !(hideLocked && d.receiptsLocked) { add(.receipt(r.id), r.merchant, r.note ?? "", "Beleg", "doc.text.viewfinder", -5) }
         return Array(out.sorted { ($0.score, $1.title) > ($1.score, $0.title) }.prefix(limit))
     }
 }
 
 /// Order and choice of tasks for planning a day.
 public enum DayPlan {
+    /// Projects with overdue tasks first (the one waiting longest on top); the others keep the user's order.
+    public static func attentionFirst(_ projects: [Project], overdue: [UUID: [TaskItem]]) -> [Project] {
+        func oldest(_ p: Project) -> Date? { overdue[p.id]?.compactMap { $0.interval?.end }.min() }
+        let late = projects.compactMap { p in oldest(p).map { (p, $0) } }.enumerated()
+            .sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }.map(\.element.0)
+        return late + projects.filter { oldest($0) == nil }
+    }
+
     public static func overdue(_ d: AppData, now: Date = Date()) -> [TaskItem] {
         let today = Cal.day(now)
         return d.tasks.filter { t in

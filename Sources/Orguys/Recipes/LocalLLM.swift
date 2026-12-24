@@ -4,7 +4,8 @@ import OrguysCore
 
 /// A small language model running fully on this Mac through llama.cpp (Metal).
 /// The model file lies in ~/Library/Application Support/Orgize/Models; orguys never downloads anything.
-/// One generation at a time; the model stays loaded after first use and is freed after 5 idle minutes.
+/// One generation at a time; the model stays loaded after first use and is freed after 2 idle minutes,
+/// or at once when the Mac runs short of memory.
 actor LocalLLM {
     static let shared = LocalLLM()
 
@@ -23,7 +24,13 @@ actor LocalLLM {
     nonisolated(unsafe) private static var exitHandlerSet = false
     private var unloadTask: Task<Void, Never>?
 
-    private init() { llama_backend_init() }
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
+
+    private init() {
+        llama_backend_init()
+        pressure.setEventHandler { Task { await LocalLLM.shared.unload() } }
+        pressure.activate()
+    }
 
     private func load() -> OpaquePointer? {
         if let model { return model }
@@ -45,7 +52,7 @@ actor LocalLLM {
     private func scheduleUnload() {
         unloadTask?.cancel()
         unloadTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(300))
+            try? await Task.sleep(for: .seconds(120), tolerance: .seconds(10))
             guard !Task.isCancelled else { return }
             await self?.unload()
         }
@@ -56,6 +63,10 @@ actor LocalLLM {
         model = nil
     }
 
+    private static func plain(_ s: String) -> String {
+        s.replacingOccurrences(of: #"<\|[^|>]{0,40}\|>|</?think>"#, with: " ", options: .regularExpression)
+    }
+
     /// Chat-style generation. `system` and `user` are plain text; thinking mode is switched off.
     func generate(system: String, user: String, maxTokens: Int = 320, temperature: Float = 0.4, think: Bool = false) -> String? {
         guard let model = load() else { return nil }
@@ -63,6 +74,8 @@ actor LocalLLM {
         let vocab = llama_model_get_vocab(model)
 
         // Qwen chat format; the empty think block skips the reasoning phase.
+        // Text from a web page must not be able to close its turn and speak as the system.
+        let system = Self.plain(system), user = Self.plain(user)
         let prompt = "<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n\(user)<|im_end|>\n<|im_start|>assistant\n"
             + (think ? "<think>\n" : "<think>\n\n</think>\n\n")
         var tokens = [llama_token](repeating: 0, count: prompt.utf8.count + 16)

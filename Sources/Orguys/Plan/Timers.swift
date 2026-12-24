@@ -36,11 +36,11 @@ final class FocusTimer {
         since = Date(); end = Date().addingTimeInterval(seconds)
         job?.cancel()
         job = Task { [weak self] in
-            // Checked against the clock, so a sleeping Mac does not stretch the round.
+            // Sleeps through to the end (the clock keeps counting while the Mac sleeps), then checks once more.
             while let self, !Task.isCancelled, let end = self.end {
                 let left = end.timeIntervalSinceNow
                 if left <= 0 { self.finish(); return }
-                try? await Task.sleep(for: .seconds(min(left, 20)))
+                try? await Task.sleep(for: .seconds(left))
             }
         }
     }
@@ -104,7 +104,7 @@ final class CookTimers {
                     NotificationService.shared.alert("Timer abgelaufen", title)
                     return
                 }
-                try? await Task.sleep(for: .seconds(min(left, 20)))
+                try? await Task.sleep(for: .seconds(left))
             }
         }
     }

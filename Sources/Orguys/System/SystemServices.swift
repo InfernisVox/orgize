@@ -22,27 +22,6 @@ final class LoginItem {
     }
 }
 
-/// Dated copies in the background, at the interval from the settings (off by default).
-@MainActor
-final class BackupService {
-    static let shared = BackupService()
-    private var timer: Timer?
-    func start(store: AppStore) {
-        timer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak store] _ in
-            MainActor.assumeIsolated { if let store { BackupService.shared.check(store) } }
-        }
-        timer?.tolerance = 120
-        check(store)
-    }
-    func check(_ store: AppStore) {
-        guard Backups.isDue(store.data.backup, last: Backups.list().first?.date) else { return }
-        let data = store.data, keep = store.data.backup.keep
-        Task.detached(priority: .utility) {
-            do { try Backups.make(data, keep: keep) } catch { NSLog("orguys: backup failed: \(error)") }
-        }
-    }
-}
-
 /// Number of tasks due today or late, on the Dock icon.
 extension Notification.Name { static let orguysDockBadge = Notification.Name("orguys.dockBadge") }
 
@@ -122,15 +101,33 @@ final class QuickEntryWindow: NSObject, NSWindowDelegate {
 enum DataArchive {
     static let folders = ["images", "receipts", "attachments"]
     enum Failure: LocalizedError {
-        case unreadable, tool
+        case unreadable, tool, unsafe, tooLarge
         var errorDescription: String? {
-            switch self { case .unreadable: "Darin ist keine lesbare orguys-Datei."; case .tool: "Das Archiv ließ sich nicht verarbeiten." }
+            switch self { case .unreadable: "Darin ist keine lesbare orguys-Datei."; case .tool: "Das Archiv ließ sich nicht verarbeiten."
+            case .unsafe: "Das Archiv enthält Verknüpfungen auf andere Ordner. orguys importiert es nicht."
+            case .tooLarge: "Das Archiv ist entpackt größer als 5 GB. orguys importiert es nicht." }
         }
     }
     private static func ditto(_ args: [String]) throws {
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto"); p.arguments = args
         try p.run(); p.waitUntilExit()
         guard p.terminationStatus == 0 else { throw Failure.tool }
+    }
+    /// Unpacked size as the archive states it (nil: not a readable zip).
+    private static func unpackedSize(_ zip: URL) -> Int? {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/zipinfo"); p.arguments = ["-t", zip.path]
+        p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        // "12 files, 345678 bytes uncompressed, 1234 bytes compressed:  64.1%"
+        return text.range(of: #"\d+(?= bytes uncompressed)"#, options: .regularExpression).flatMap { Int(text[$0]) }
+    }
+    static func hasLinks(_ dir: URL) -> Bool {
+        guard let walk = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.isSymbolicLinkKey]) else { return true }
+        for case let u as URL in walk where (try? u.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != false { return true }
+        return false
     }
     private static func temp() throws -> URL {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("orguys-\(UUID())", isDirectory: true)
@@ -157,7 +154,11 @@ enum DataArchive {
             return d
         }
         let dir = try temp(); defer { try? fm.removeItem(at: dir) }
+        guard let size = unpackedSize(url) else { throw Failure.tool }
+        guard size <= 5_000_000_000 else { throw Failure.tooLarge }
+        // ditto itself drops ".." from names. A link instead of a folder would still pull in files from elsewhere.
         try ditto(["-x", "-k", url.path, dir.path])
+        guard !hasLinks(dir) else { throw Failure.unsafe }
         let root = [dir.appendingPathComponent("orguys-Daten"), dir].first { fm.fileExists(atPath: $0.appendingPathComponent("data.json").path) }
         guard let root, let d = DataFile.load(from: root.appendingPathComponent("data.json")) else { throw Failure.unreadable }
         for f in folders {
@@ -167,7 +168,7 @@ enum DataArchive {
             for file in files {
                 let v = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
                 let target = to.appendingPathComponent(file.lastPathComponent)
-                guard v?.isRegularFile == true, v?.isSymbolicLink != true, !fm.fileExists(atPath: target.path) else { continue }
+                guard v?.isRegularFile == true, v?.isSymbolicLink != true, SafeFile.name(file.lastPathComponent) != nil, !fm.fileExists(atPath: target.path) else { continue }
                 try fm.copyItem(at: file, to: target)
                 DataFile.protect(target)
             }
@@ -182,9 +183,13 @@ enum AttachmentFiles {
     static var folder: URL { DataFile.folder.appendingPathComponent("attachments", isDirectory: true) }
     static let maxBytes = 200 * 1024 * 1024
     static func url(_ a: Attachment) -> URL? {
-        let n = a.file
-        guard !n.isEmpty, !n.contains("/"), n != "..", n != "." else { return nil }
-        return folder.appendingPathComponent(n)
+        SafeFile.name(a.file).map { folder.appendingPathComponent($0) }
+    }
+    /// Shows a document; something macOS would run (an attachment from an imported file may be anything) is only
+    /// shown in the Finder.
+    @MainActor static func open(_ url: URL) {
+        if SafeFile.opensAsDocument(url.lastPathComponent) { NSWorkspace.shared.open(url) }
+        else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
     }
     /// Copies a file into the attachments folder.
     static func add(_ source: URL) throws -> Attachment {
@@ -207,10 +212,26 @@ enum AttachmentFiles {
         for t in d.tasks { used.formUnion((t.attachments ?? []).map(\.file)) }
         for n in d.notes { used.formUnion((n.attachments ?? []).map(\.file)) }
         for n in d.trashedNotes { used.formUnion((n.note.attachments ?? []).map(\.file)) }
-        for id in removed where !used.contains(id) { try? FileManager.default.trashItem(at: folder.appendingPathComponent(id), resultingItemURL: nil) }
+        for id in removed where !used.contains(id) {
+            guard let n = SafeFile.name(id) else { continue }
+            try? FileManager.default.trashItem(at: folder.appendingPathComponent(n), resultingItemURL: nil)
+        }
     }
     /// Files taken off something in this run.
     @MainActor static var removed: Set<String> = []
+}
+
+/// Small picture of an image file, read once and off the main thread (never the full photo).
+private struct AttachmentThumb: View {
+    let url: URL
+    @ViewState private var image: NSImage?
+    var body: some View {
+        Group {
+            if let image { Image(nsImage: image).resizable().scaledToFill() } else { Image(systemName: "photo") }
+        }
+        .frame(width: 34, height: 34).clipShape(RoundedRectangle(cornerRadius: 5))
+        .task(id: url) { image = await ReceiptFiles.thumbnail(url, side: 34) }
+    }
 }
 
 /// Row of files with add button; also takes dropped files.
@@ -236,10 +257,10 @@ struct AttachmentsView: View {
 
     @ViewBuilder private func chip(_ a: Attachment) -> some View {
         let url = AttachmentFiles.url(a)
-        Button { if let url { NSWorkspace.shared.open(url) } } label: {
+        Button { if let url { AttachmentFiles.open(url) } } label: {
             HStack(spacing: 6) {
-                if a.isImage, let url, let img = NSImage(contentsOf: url) {
-                    Image(nsImage: img).resizable().scaledToFill().frame(width: 34, height: 34).clipShape(RoundedRectangle(cornerRadius: 5))
+                if a.isImage, let url {
+                    AttachmentThumb(url: url)
                 } else { Image(systemName: "doc") }
                 Text(a.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 150)
             }

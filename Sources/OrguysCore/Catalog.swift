@@ -131,16 +131,22 @@ public enum Catalog {
     }
 
     static func match(_ w: String) -> CatalogProduct? {
-        for prod in products where prod.keywords.contains(w) { return prod }
-        // Compound words: the German head noun is at the end ("holzschrauben", "vollmilch").
-        var best: (CatalogProduct, Int)?
-        for prod in products {
-            for k in prod.keywords where k.count >= 5 && w.count > k.count && w.hasSuffix(k) {
-                if best == nil || k.count > best!.1 { best = (prod, k.count) }
-            }
+        if let p = byKeyword[w] { return p }
+        // Compound words: the German head noun is at the end ("holzschrauben", "vollmilch"). The longest one wins.
+        var end = w.dropFirst()
+        while end.count >= 5 {
+            if let p = byKeyword[String(end)] { return p }
+            end = end.dropFirst()
         }
-        return best?.0
+        return nil
     }
+
+    /// Runs for every word of a note, so no walk through the whole catalogue. The first product keeps a shared keyword.
+    private static let byKeyword: [String: CatalogProduct] = {
+        var out: [String: CatalogProduct] = [:]
+        for p in products { for k in p.keywords where out[k] == nil { out[k] = p } }
+        return out
+    }()
 
     static func words(_ text: String) -> [String] {
         text.split(whereSeparator: { !($0.isLetter || $0 == "-") }).map(String.init)

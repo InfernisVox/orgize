@@ -339,7 +339,7 @@ struct GoogleCalendarAPI {
         case .deadline: "⚑ "
         default: ""
         }
-        var description = t.notes
+        var description = t.exportText
         if !description.isEmpty { description += "\n\n" }
         description += "\(t.kind.label) · Priorität \(t.priority.label) · \(t.status.label)\nAus orguys exportiert."
         let body: [String: Any] = [

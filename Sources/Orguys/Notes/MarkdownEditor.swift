@@ -86,6 +86,7 @@ struct MarkdownEditor: NSViewRepresentable {
         menu.textView = tv
         tv.delegate = context.coordinator
         tv.layoutManager?.delegate = tv
+        tv.textStorage?.delegate = tv
         tv.isRichText = false
         tv.usesFindBar = true
         tv.isIncrementalSearchingEnabled = true
@@ -143,7 +144,7 @@ struct MarkdownEditor: NSViewRepresentable {
 
 // MARK: - Text view
 
-final class MarkdownTextView: NSTextView, NSLayoutManagerDelegate {
+final class MarkdownTextView: NSTextView, NSLayoutManagerDelegate, NSTextStorageDelegate {
     weak var menuState: SlashMenu?
     private var caretLine = NSRange(location: NSNotFound, length: 0)
     /// Character ranges foldedRanges by folded toggles.
@@ -210,19 +211,57 @@ final class MarkdownTextView: NSTextView, NSLayoutManagerDelegate {
 
     // MARK: Styling
 
+    /// What the look of a line depends on.
+    private struct LineLook: Equatable { var text: String; var kind: Kind; var onCaret: Bool }
+    private var styled: [LineLook] = []
+    /// Text that came in since the last styling; it does not have its attributes yet, even if it reads the same.
+    private var touched: NSRange?
+
+    func textStorage(_ storage: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions, range: NSRange, changeInLength delta: Int) {
+        guard mask.contains(.editedCharacters) else { return }
+        guard let t = touched else { touched = range; return }
+        let start = min(t.location, range.location)
+        touched = NSRange(location: start, length: max(NSMaxRange(t) + abs(delta), NSMaxRange(range)) - start)
+    }
+
+    /// The lines that look different from last time. Everything else keeps its attributes and its layout, so typing
+    /// in a long note costs one line, not the whole note. nil = all (first time, or with folded parts, whose
+    /// hidden text depends on other lines).
+    private func changedLines(_ looks: [LineLook], _ all: [(range: NSRange, text: String, kind: Kind, marker: Int)]) -> Range<Int>? {
+        guard textStorage?.delegate === self, !styled.isEmpty, foldedRanges.isEmpty, !looks.contains(where: { $0.kind == .toggleClosed }) else { return nil }
+        let limit = min(looks.count, styled.count)
+        var top = 0
+        while top < limit, looks[top] == styled[top] { top += 1 }
+        var bottom = 0
+        while bottom < limit - top, looks[looks.count - 1 - bottom] == styled[styled.count - 1 - bottom] { bottom += 1 }
+        var out = top..<(looks.count - bottom)
+        if let t = touched {
+            // Including the line break: a line next to the edit may have received a new one.
+            let hit = all.indices.filter { all[$0].range.location <= NSMaxRange(t) && NSMaxRange(all[$0].range) + 1 >= t.location }
+            if let a = hit.first, let b = hit.last { out = out.isEmpty ? a..<(b + 1) : min(a, out.lowerBound)..<max(b + 1, out.upperBound) }
+        }
+        return out
+    }
+
     func restyle() {
         guard let storage = textStorage else { return }
-        let full = NSRange(location: 0, length: storage.length)
+        let all = lines()
+        let caret = self.caret
+        let looks = all.map { l in LineLook(text: l.text, kind: l.kind, onCaret: NSLocationInRange(caret, NSRange(location: l.range.location, length: l.range.length + 1))) }
+        let part = changedLines(looks, all) ?? 0..<all.count
+        styled = looks
+        touched = nil
+        let from = part.isEmpty ? 0 : all[part.lowerBound].range.location
+        let to = part.isEmpty ? 0 : (part.upperBound < all.count ? all[part.upperBound].range.location : storage.length)
+        let full = NSRange(location: from, length: to - from)
         let para = NSMutableParagraphStyle()
         para.lineSpacing = 5
         para.paragraphSpacing = 4
         storage.beginEditing()
         storage.setAttributes([.font: Self.base, .foregroundColor: NSColor.labelColor, .paragraphStyle: para], range: full)
         foldedRanges = []
-        let all = lines()
-        let caret = self.caret
-        for (i, l) in all.enumerated() {
-            let onCaret = NSLocationInRange(caret, NSRange(location: l.range.location, length: l.range.length + 1))
+        for i in part {
+            let l = all[i], onCaret = looks[i].onCaret
             let markerRange = NSRange(location: l.range.location, length: min(l.marker, l.range.length))
             let p = NSMutableParagraphStyle()
             p.lineSpacing = 5
@@ -239,6 +278,7 @@ final class MarkdownTextView: NSTextView, NSLayoutManagerDelegate {
             p.firstLineHeadIndent = indentLevel * 22
             p.headIndent = indentLevel * 22 + ([.plain, .code, .table].contains(l.kind) ? 0 : 22)
             if l.kind == .quote || l.kind == .callout { p.headIndent += 6; p.firstLineHeadIndent += 6 }
+            if l.kind == .table { p.lineBreakMode = .byClipping } // before it is handed over: the text keeps this very object
             storage.addAttributes([.font: font, .paragraphStyle: p], range: NSRange(location: l.range.location, length: l.range.length + (NSMaxRange(l.range) < storage.length ? 1 : 0)))
             switch l.kind {
             case .done:
@@ -247,7 +287,6 @@ final class MarkdownTextView: NSTextView, NSLayoutManagerDelegate {
             case .quote:
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: l.range)
             case .table:
-                p.lineBreakMode = .byClipping
                 let ns = l.text as NSString
                 for k in 0..<ns.length where MarkdownTable.isSeparator(l.text) || ns.character(at: k) == 124 {
                     storage.addAttribute(.foregroundColor, value: dim, range: NSRange(location: l.range.location + k, length: 1))
@@ -322,7 +361,7 @@ final class MarkdownTextView: NSTextView, NSLayoutManagerDelegate {
             }
         }
         for (pattern, attrs, m) in rules {
-            guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
+            guard let re = try? CachedRegex.get(pattern: pattern) else { continue }
             for match in re.matches(in: text as String, range: r) {
                 let inner = match.range(at: 1)
                 s.addAttributes(attrs(font), range: inner)
@@ -421,7 +460,11 @@ final class MarkdownTextView: NSTextView, NSLayoutManagerDelegate {
         let origin = textContainerOrigin
         let caret = self.caret
         var codeStart: CGFloat?
+        // Only what is being drawn; code fences always, their box may start above and end below.
+        let area = lm.characterRange(forGlyphRange: lm.glyphRange(forBoundingRect: rect.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: 0, dy: -30), in: tc),
+                                     actualGlyphRange: nil)
         for l in lines() {
+            guard (l.range.location <= NSMaxRange(area) && NSMaxRange(l.range) >= area.location) || (l.kind == .code && l.text.hasPrefix("```")) else { continue }
             guard !foldedRanges.contains(where: { NSLocationInRange(l.range.location, $0) }) || l.range.length == 0 else { continue }
             let glyphs = lm.glyphRange(forCharacterRange: NSRange(location: l.range.location, length: max(l.range.length, 0)), actualCharacterRange: nil)
             var box = lm.boundingRect(forGlyphRange: glyphs, in: tc)

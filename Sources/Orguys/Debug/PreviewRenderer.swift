@@ -93,7 +93,7 @@ enum PreviewRenderer {
             render(ClusterPreview().environment(store).environment(share), size: CGSize(width: 1300, height: 520),
                    scheme: scheme, to: dir.appendingPathComponent("cluster-\(suffix).png"))
             render(HStack(spacing: 12) {
-                ForEach(store.data.projects) { p in ProjectCard(project: p, planner: store.planner, running: 1) }
+                ForEach(store.data.projects) { p in ProjectCard(project: p, running: 1, overdue: 0) }
             }.padding(16).environment(store).environment(share), size: CGSize(width: 760, height: 150),
                    scheme: scheme, to: dir.appendingPathComponent("projectcards-\(suffix).png"))
             store.currentProjectID = web
@@ -329,7 +329,7 @@ private struct GanttPreview: View {
         }
         let colors = Dictionary(uniqueKeysWithValues: store.data.projects.map { ($0.id, Color(hex: $0.colorHex)) })
         return VStack(spacing: 0) {
-            GanttHeader(start: start, days: 42, dayW: 30, scrollX: 0).frame(height: GanttView.headerHeight)
+            GanttHeader(start: start, days: 42, dayW: 30, scroll: GanttScroll()).frame(height: GanttView.headerHeight)
             Divider()
             GanttCanvas(rows: rows, planner: planner, start: start, days: 42, dayW: 30,
                         selection: store.selection, preview: nil, projectColors: colors)

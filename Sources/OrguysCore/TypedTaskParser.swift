@@ -58,7 +58,7 @@ public enum TypedTaskParser {
         if let r = Recurrence.parse(text) { recurrence = r.rule; text = " " + r.rest + " " }
 
         func take(_ pattern: String) -> [String]? {
-            guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+            guard let re = try? CachedRegex.get(pattern: pattern, options: .caseInsensitive),
                   let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
                   let r = Range(m.range, in: text) else { return nil }
             let groups = (0..<m.numberOfRanges).map { i in Range(m.range(at: i), in: text).map { String(text[$0]) } ?? "" }
@@ -150,7 +150,7 @@ public enum TypedTaskParser {
         // "für Dominik": a capitalised word after "für" is a person when it is known or looks like a name
         // (German nouns are capitalised too, so "für Uni" or "für Steuererklärung" stay in the title).
         // "mit/für/an/von" also take unknown names; "bei/zu" only known people and words like Mama or Chef.
-        if let re = try? NSRegularExpression(pattern: #"\b(mit|für|an|bei|von|zu|zusammen\s+mit)\s+(?:meine[rmn]?\s+|unsere[rmn]?\s+|dem\s+|der\s+|den\s+)?(\p{Lu}[\p{L}-]+)((?:\s*(?:,|und|&)\s*\p{Lu}[\p{L}-]+)*)(?=[\s.,!?]|$)"#, options: .caseInsensitive) {
+        if let re = try? CachedRegex.get(pattern: #"\b(mit|für|an|bei|von|zu|zusammen\s+mit)\s+(?:meine[rmn]?\s+|unsere[rmn]?\s+|dem\s+|der\s+|den\s+)?(\p{Lu}[\p{L}-]+)((?:\s*(?:,|und|&)\s*\p{Lu}[\p{L}-]+)*)(?=[\s.,!?]|$)"#, options: .caseInsensitive) {
             // Every "für …"; only the ones that are people leave the title (back to front, so ranges stay valid).
             var found: [[String]] = []
             for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {

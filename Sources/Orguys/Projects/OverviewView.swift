@@ -16,23 +16,32 @@ struct OverviewView: View {
     var body: some View {
         let planner = store.planner
         let running = planner.runningToday
+        let late = DayPlan.overdue(store.data)
+        let overdue = Dictionary(grouping: late.filter { $0.projectID != nil }, by: { $0.projectID! })
         HStack(alignment: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: Theme.l) {
-                PageHeader(title: "Übersicht",
-                           subtitle: "\(store.data.projects.count) Projekte · \(store.data.tasks.filter { !$0.isDone }.count) offen · \(running.count) laufen heute parallel") {
+            VStack(alignment: .leading, spacing: Theme.s) {
+                // One line only: the title already stands in the header above, and the timeline leaves little height.
+                HStack(spacing: Theme.s) {
+                    Text("\(store.data.projects.count) \(store.data.projects.count == 1 ? "Projekt" : "Projekte") · \(store.data.tasks.filter { !$0.isDone }.count) offen")
+                        .foregroundStyle(Theme.mutedText)
+                    if !late.isEmpty {
+                        Label("\(late.count) überfällig", systemImage: "clock.badge.exclamationmark").foregroundStyle(Theme.red)
+                    }
+                    Spacer(minLength: Theme.s)
                     if !showCluster {
                         Button { withAnimation(Theme.snappy) { showCluster = true } } label: {
                             Label("3D-Cluster", systemImage: "sidebar.right")
                         }
-                        .buttonStyle(OutlineButtonStyle())
+                        .buttonStyle(OutlineButtonStyle(height: 28))
                         .transition(.opacity)
                     }
                 }
+                .font(Typo.callout).lineLimit(1).frame(height: 28)
                 MaybeScroll(scrolls: clusterPreset == nil) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 188, maximum: 188), spacing: Theme.m, alignment: .topLeading)],
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: Theme.m, alignment: .topLeading)],
                               alignment: .leading, spacing: Theme.m) {
-                        ForEach(Array(store.data.projects.enumerated()), id: \.element.id) { i, p in
-                            ProjectCard(project: p, planner: planner, running: running.filter { $0.projectID == p.id }.count)
+                        ForEach(Array(DayPlan.attentionFirst(store.data.projects, overdue: overdue).enumerated()), id: \.element.id) { i, p in
+                            ProjectCard(project: p, running: running.filter { $0.projectID == p.id }.count, overdue: overdue[p.id]?.count ?? 0)
                                 .appear(i)
                         }
                         Button { store.addProject() } label: {
@@ -41,7 +50,7 @@ struct OverviewView: View {
                                 Text("Neues Projekt").font(.ui(13, .medium))
                             }
                             .foregroundStyle(Theme.mutedText)
-                            .frame(width: 120, height: 96)
+                            .frame(maxWidth: .infinity, minHeight: ProjectCard.height)
                             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                                 .strokeBorder(Theme.borderStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
                             .contentShape(Rectangle())
@@ -50,13 +59,12 @@ struct OverviewView: View {
                         .hoverLift()
                     }
                     .padding(.vertical, 4)
-                    .padding(.horizontal, 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(.horizontal, Theme.xl)
-            .padding(.top, Theme.xl)
-            .padding(.bottom, Theme.l)
+            .padding(.top, Theme.m)
+            .padding(.bottom, Theme.s)
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if showCluster {
@@ -125,9 +133,11 @@ struct OverviewView: View {
 
 struct ProjectCard: View {
     @Environment(AppStore.self) private var store
+    /// Smallest height; the content sets the real one, so nothing touches the edge.
+    static let height: CGFloat = 106
     let project: Project
-    let planner: Planner
     let running: Int
+    let overdue: Int
 
     var body: some View {
         let tasks = store.data.tasks.filter { $0.projectID == project.id }
@@ -138,7 +148,7 @@ struct ProjectCard: View {
             VStack(alignment: .leading, spacing: Theme.s) {
                 HStack(spacing: Theme.s) {
                     ProjectDot(color: color, size: 12)
-                    Text(project.name).font(.ui(14, .semibold)).lineLimit(1)
+                    Text(project.name).font(.ui(14, .semibold)).lineLimit(1).help(project.name)
                     Spacer(minLength: 0)
                     if running > 0 {
                         HStack(spacing: 4) {
@@ -150,11 +160,18 @@ struct ProjectCard: View {
                 }
                 Text("\(tasks.count - done) offen · \(done) erledigt").font(.ui(12)).foregroundStyle(Theme.mutedText)
                 ProgressLine(done: done, total: tasks.count, color: color, height: 4)
-                Text(next.map { "Nächste Frist \(Fmt.dayMonth.string(from: $0))" } ?? "Keine Frist")
-                    .font(.ui(12)).foregroundStyle(Theme.mutedText)
+                HStack(spacing: Theme.s) {
+                    if overdue > 0 {
+                        Label("\(overdue) überfällig", systemImage: "clock.badge.exclamationmark").labelStyle(.titleAndIcon)
+                            .font(.ui(12, .medium)).foregroundStyle(Theme.red).fixedSize()
+                        Spacer(minLength: 0)
+                    }
+                    Text(deadline(next)).font(.ui(12)).foregroundStyle(Theme.mutedText)
+                }
+                .lineLimit(1)
             }
             .padding(Theme.m + 2)
-            .frame(width: 188, height: 96, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardColor))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.border))
             .contentShape(Rectangle())
@@ -166,6 +183,14 @@ struct ProjectCard: View {
             Divider()
             Button("Projekt löschen", role: .destructive) { store.deleteProject(project.id) }
         }
+        .accessibilityLabel([project.name, "\(tasks.count - done) offen", "\(done) erledigt", overdue > 0 ? "\(overdue) überfällig" : nil,
+                             running > 0 ? "\(running) laufen heute" : nil, deadline(next)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+
+    private func deadline(_ next: Date?) -> String {
+        guard let next else { return overdue > 0 ? "" : "Keine Frist" }
+        let day = Cal.shared.isDateInToday(next) ? "heute" : Fmt.dayMonth.string(from: next)
+        return overdue > 0 ? "Frist \(day)" : "Nächste Frist \(day)"
     }
 }
 
@@ -271,7 +296,8 @@ struct ClusterView: View {
         let colors = Dictionary(uniqueKeysWithValues: store.data.projects.map { ($0.id, Color(hex: $0.colorHex)) })
         let neighbours = hover.map { neighbourSet(of: $0) } ?? []
 
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !spinning)) { tl in
+        // The spin is slow (half a point per frame at most): 20 pictures a second look the same as 30.
+        TimelineView(.animation(minimumInterval: 1 / 20, paused: !spinning)) { tl in
             let cam = camera(tl.date)
             Canvas { ctx, sz in
                 draw(ctx, sz, cam: cam, planner: planner, running: running, colors: colors, neighbours: neighbours)
@@ -396,8 +422,9 @@ struct ClusterView: View {
         }
 
         // Project halos: soft spheres with the project name on top, plus a shadow on the floor.
+        let members = Dictionary(grouping: tasks, by: \.projectID)
         for p in store.data.projects {
-            let pts = tasks.filter { $0.projectID == p.id }.compactMap { positions[$0.id] }
+            let pts = (members[p.id] ?? []).compactMap { positions[$0.id] }
             guard !pts.isEmpty else { continue }
             let c = Point3(x: pts.map(\.x).reduce(0, +) / Double(pts.count),
                            y: pts.map(\.y).reduce(0, +) / Double(pts.count),

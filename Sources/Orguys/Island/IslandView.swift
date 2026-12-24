@@ -66,6 +66,7 @@ struct IslandView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .environment(\.colorScheme, .dark)
         .onChange(of: editorFocused) { _, f in model.editing = f }
+        .onChange(of: store.data.events) { EventClock.shared.refresh() }
         // A longer date or count needs wider wings.
         .onChange(of: IslandView.wingWidth(s, store.planner)) { _, _ in onWings() }
     }
@@ -82,10 +83,7 @@ struct IslandView: View {
                                                .init(color: Color(hex: "#05200C"), location: 0.4),
                                                .init(color: .black, location: 0.9)],
                                        startPoint: .bottomLeading, endPoint: .topTrailing)
-                        Image(decorative: Grain.tile, scale: 2)
-                            .resizable(resizingMode: .tile)
-                            .blendMode(.screen)
-                            .opacity(0.06)
+                        Image(decorative: Grain.island, scale: 2).resizable(resizingMode: .tile)
                     }
                     .clipShape(shape)
                     .opacity(expanded ? strength : 0)
@@ -158,8 +156,10 @@ struct IslandView: View {
     @ViewBuilder
     private func collapsedContent(_ s: IslandSettings, size: CGSize, middle: CGFloat?) -> some View {
         if model.coveredLeft > 0 || model.coveredRight > 0 {
+            let event = EventClock.shared.event
             let both = s.leftWing != .none && s.rightWing != .none && s.leftWing != s.rightWing
             ViewThatFits(in: .horizontal) {
+                if let event { EventWing(event: event) }
                 if both { HStack(spacing: 10) { wingView(s.leftWing); wingView(s.rightWing) }.fixedSize() }
                 wingView(s.leftWing == .none ? s.rightWing : s.leftWing).fixedSize()
                 Color.clear.frame(width: 1)
@@ -193,7 +193,8 @@ struct IslandView: View {
                 }
                 .frame(width: max(0, size.width - wing * 2))
             }
-            wingView(s.rightWing).padding(.trailing, ear).frame(width: wing)
+            Group { if let e = EventClock.shared.event { EventWing(event: e) } else { wingView(s.rightWing) } }
+                .padding(.trailing, ear).frame(width: wing)
         }
         .frame(height: size.height)
         .clipped()
@@ -206,7 +207,10 @@ struct IslandView: View {
     /// so the island stays centred on the notch. 0 = the user hid the wings.
     static func wingWidth(_ s: IslandSettings, _ planner: Planner) -> CGFloat {
         let wanted = CGFloat(s.wingWidth)
-        guard wanted >= 12 else { return wanted }
+        // An appointment about to start shows even with the wings switched off.
+        let event = EventClock.shared.event == nil ? 0
+            : ceil((EventClock.shared.text as NSString).size(withAttributes: [.font: EventWing.font]).width) + wingInset + 8
+        guard wanted >= 12 else { return max(wanted, event) }
         func need(_ wing: IslandSettings.Wing) -> CGFloat {
             let text: String, size: CGFloat
             switch wing {
@@ -219,7 +223,7 @@ struct IslandView: View {
             let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
             return ceil((text as NSString).size(withAttributes: [.font: font]).width) + wingInset + 6
         }
-        return max(wanted, need(s.leftWing), need(s.rightWing))
+        return max(wanted, need(s.leftWing), need(s.rightWing), event)
     }
 
     @ViewBuilder
@@ -268,6 +272,7 @@ struct IslandView: View {
 
     private func expandedContent(_ s: IslandSettings) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let e = EventClock.shared.event { EventStrip(event: e) { onOpen(.event(e.id)) } }
             if s.showMusic, let t = NowPlaying.shared.track { MusicStrip(track: t) }
             IslandTimers()
             if s.showShelf && (dropping || !IslandShelf.shared.files.isEmpty) { IslandShelfRow(over: dropping) }
@@ -613,18 +618,60 @@ struct MusicStrip: View {
     }
 }
 
-/// Three small bars that bounce while music plays.
-struct MusicBars: View {
+/// Three small bars that bounce while music plays. The island is visible all day, so the movement is handed to the
+/// window server as an animation: orguys itself sleeps while the bars move.
+struct MusicBars: NSViewRepresentable {
     let playing: Bool
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 8, paused: !playing || EnergyMonitor.shared.lowPower)) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .bottom, spacing: 2) {
-                ForEach(0..<3, id: \.self) { i in
-                    let h = playing ? 0.35 + 0.65 * abs(sin(t * (3.1 + Double(i) * 1.3) + Double(i))) : 0.3
-                    Capsule().fill(Color.green).frame(width: 3).frame(height: nil)
-                        .scaleEffect(x: 1, y: h, anchor: .bottom)
-                }
+
+    func makeNSView(context: Context) -> Bars { Bars() }
+    func updateNSView(_ v: Bars, context: Context) { v.moving = playing && !EnergyMonitor.shared.lowPower }
+
+    final class Bars: NSView {
+        private let bars = (0..<3).map { _ in CALayer() }
+        var moving = false { didSet { if moving != oldValue { animate() } } }
+
+        init() {
+            super.init(frame: .zero)
+            wantsLayer = true
+            for b in bars {
+                b.cornerRadius = 1.5
+                b.anchorPoint = CGPoint(x: 0.5, y: 0)
+                layer?.addSublayer(b)
+            }
+        }
+        required init?(coder: NSCoder) { nil }
+
+        override func layout() {
+            super.layout()
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            let left = (bounds.width - 13) / 2 // 3 bars of 3 pt, 2 pt apart
+            var green = NSColor.systemGreen.cgColor
+            effectiveAppearance.performAsCurrentDrawingAppearance { green = NSColor.systemGreen.cgColor }
+            for (i, b) in bars.enumerated() {
+                b.backgroundColor = green
+                b.bounds = CGRect(x: 0, y: 0, width: 3, height: bounds.height)
+                b.position = CGPoint(x: left + CGFloat(i) * 5 + 1.5, y: 0)
+                b.transform = CATransform3DMakeScale(1, 0.3, 1)
+            }
+            CATransaction.commit()
+        }
+
+        /// Layers lose their animations when the view leaves its window.
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { animate() } }
+
+        private func animate() {
+            for (i, b) in bars.enumerated() {
+                b.removeAnimation(forKey: "bounce")
+                guard moving, window != nil else { continue }
+                let a = CABasicAnimation(keyPath: "transform.scale.y")
+                a.fromValue = 0.35; a.toValue = 1
+                a.duration = [0.51, 0.36, 0.28][i]
+                a.autoreverses = true
+                a.repeatCount = .infinity
+                a.timeOffset = Double(i) * 0.17
+                a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                a.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 10)
+                b.add(a, forKey: "bounce")
             }
         }
     }

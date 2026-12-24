@@ -91,19 +91,23 @@ enum Keychain {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [String: String?] = [:]
 
-    static func set(_ value: String?, for account: String, service: String = Keychain.service) {
+    @discardableResult
+    static func set(_ value: String?, for account: String, service: String = Keychain.service) -> Bool {
         lock.lock(); defer { lock.unlock() }
         cache["\(service)/\(account)"] = .some(value)
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrService as String: service,
                                    kSecAttrAccount as String: account]
         SecItemDelete(base as CFDictionary)
-        guard let value else { return }
+        guard let value else { return true }
         var add = base
         add[kSecValueData as String] = Data(value.utf8)
-        // Only on this Mac (never synced or restored to another device), only readable while unlocked.
+        // Never synced to iCloud. Without an Apple certificate this is the login keychain: open while the user is
+        // logged in, and only for this app. (The class below only counts in the data protection keychain.)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+        let status = SecItemAdd(add as CFDictionary, nil)
+        if status != errSecSuccess { NSLog("orguys: keychain write failed (\(status))") }
+        return status == errSecSuccess
     }
 
     static func get(_ account: String, service: String = Keychain.service) -> String? {

@@ -26,6 +26,9 @@ struct NodeView: View {
         VStack(alignment: .leading, spacing: Theme.m) {
             header(accent: accent, blocked: !blockers.isEmpty)
             title
+            if let s = task.summary, store.editingTitleID != task.id {
+                Text(s).font(.ui(13)).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
             meta
             if progress.total > 0 {
                 HStack(spacing: 8) {
@@ -165,6 +168,7 @@ struct NodeView: View {
                 Badge(text: "\(h.formatted(.number.precision(.fractionLength(0...1)))) h", systemImage: "clock")
             }
             TaskExtraBadges(task: task)
+            TaskLinkChips(task: task)
             if let s = task.slot, s.end > Date(), !task.isDone {
                 Badge(text: s.label, systemImage: "hammer", style: .soft(Theme.accent))
                     .help("Geplantes Zeitfenster")
@@ -249,6 +253,7 @@ struct NodeToolbar: View {
             .help("Dringlichkeit")
             DateButton(task: task) { Image(systemName: "calendar").padding(5) }.help("Zeitraum")
             PeopleButton(task: task) { Image(systemName: "person.badge.plus").padding(5) }.help("Beteiligte")
+            TaskAboutButton(task: task)
             Divider().frame(height: 16)
             Button { store.setFocus(task.isFocus ? nil : task.id) } label: {
                 Image(systemName: task.isFocus ? "star.fill" : "star").foregroundStyle(task.isFocus ? .orange : .primary)

@@ -258,7 +258,7 @@ struct TaskRow: View {
                     .strikethrough(task.isDone)
                     .foregroundStyle(task.isDone ? Theme.mutedText : Theme.foreground)
                     .lineLimit(1)
-                if let line = task.notes.split(separator: "\n").first, !line.isEmpty {
+                if let line = (task.summary ?? task.notes).split(separator: "\n").first, !line.isEmpty {
                     Text(line).font(.ui(12)).foregroundStyle(Theme.mutedText).lineLimit(1)
                 }
             }
@@ -268,6 +268,7 @@ struct TaskRow: View {
                     .font(.ui(12)).foregroundStyle(Theme.mutedText)
             }
             TaskExtraBadges(task: task)
+            TaskLinkChips(task: task, limit: 2)
             let progress = planner.progress(of: task.id)
             if progress.total > 0 { Badge(text: "\(progress.done)/\(progress.total)", systemImage: "checklist") }
             if let s = task.slot, s.end > Date() { Badge(text: s.label, systemImage: "hammer", style: .soft(Theme.accent)) }

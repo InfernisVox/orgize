@@ -249,6 +249,8 @@ struct TaskLine: View {
     let task: TaskItem
     let planner: Planner
     var style: Style = .regular
+    /// "seit 11 Tagen" in red instead of the date (rows that are all overdue).
+    var showsDelay = false
     let open: () -> Void
 
     var body: some View {
@@ -280,7 +282,12 @@ struct TaskLine: View {
             if planner.isBlocked(task.id) { Image(systemName: "lock.fill").font(.ui(11)).foregroundStyle(.secondary) }
             if task.priority == .urgent { Image(systemName: "flame.fill").font(.ui(11)).foregroundStyle(.red) }
             if let i = task.interval {
-                Text(Fmt.dayMonth.string(from: i.end)).font(Typo.caption).monospacedDigit().foregroundStyle(.secondary)
+                if showsDelay {
+                    Text(Fmt.delay(i.end)).font(Typo.caption).monospacedDigit().foregroundStyle(Theme.red).fixedSize()
+                        .help("Fällig am \(Fmt.dayMonth.string(from: i.end))")
+                } else {
+                    Text(Fmt.dayMonth.string(from: i.end)).font(Typo.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.leading, sub ? 14 : 0)

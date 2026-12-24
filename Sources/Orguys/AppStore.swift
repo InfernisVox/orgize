@@ -69,6 +69,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 enum RecipeFilter: Hashable {
     case all, favorites, quick, source(String), category(RecipeCategory), diet(RecipeDiet)
+    /// What can be cooked with the pantry (its own page).
+    case pantry
 }
 
 @MainActor
@@ -80,7 +82,7 @@ final class AppStore {
             // share their storage, so these comparisons cost next to nothing.)
             if data.tasks != oldValue.tasks || data.dependencies != oldValue.dependencies || data.projects != oldValue.projects
                 || data.people != oldValue.people || data.events != oldValue.events
-                || data.ganttEventIDs != oldValue.ganttEventIDs { plannerCache = nil }
+                || data.ganttEventIDs != oldValue.ganttEventIDs { plannerCache = nil; filterCache = nil }
             if data.network != oldValue.network { NetworkPolicy.update(data.network) }
             if data.holidayState != oldValue.holidayState { Holidays.use(data.holidayState) }
         }
@@ -91,6 +93,8 @@ final class AppStore {
     /// Task whose title field should grab focus (set right after creating a node).
     var editingTitleID: UUID?
     var showQuickAdd = false
+    /// Rückblick, Vorlagen: dialogs of the main window.
+    var sheet: MainSheet?
     /// ⌘K: search across everything and commands.
     var showPalette = false
     /// Text for the quick-add field from an orgize://aufgabe link: shown for confirmation, never saved directly.
@@ -173,6 +177,13 @@ final class AppStore {
     var toast: Toast?
     struct Toast: Identifiable, Equatable { let id = UUID(); var text: String; var undo = true }
 
+    /// Many changes as one. Changing `data` element by element copies the array and tells every view once per element.
+    private func batch(_ f: (inout AppData) -> Void) {
+        var d = data
+        f(&d)
+        data = d
+    }
+
     /// Changes data from the feature files; saving, widgets and exports follow as usual.
     func mutate(tasks: Bool = false, _ f: (inout AppData) -> Void) {
         f(&data)
@@ -230,7 +241,7 @@ final class AppStore {
     func archiveOldTasks(now: Date = Date()) {
         let due = TaskArchive.due(data, now: now)
         guard !due.isEmpty else { return }
-        for i in data.tasks.indices where due.contains(data.tasks[i].id) { data.tasks[i].archivedAt = now }
+        batch { data in for i in data.tasks.indices where due.contains(data.tasks[i].id) { data.tasks[i].archivedAt = now } }
         changed(tasks: false)
     }
 
@@ -239,8 +250,10 @@ final class AppStore {
         checkpoint("Archivieren")
         let all = withDescendants(ids)
         let now = Date()
-        for i in data.tasks.indices where all.contains(data.tasks[i].id) && data.tasks[i].archivedAt == nil {
-            data.tasks[i].archivedAt = now
+        batch { data in
+            for i in data.tasks.indices where all.contains(data.tasks[i].id) && data.tasks[i].archivedAt == nil {
+                data.tasks[i].archivedAt = now
+            }
         }
         if let s = selection, all.contains(s) { selection = nil }
         changed(tasks: false)
@@ -255,9 +268,11 @@ final class AppStore {
             while let pid = p, guardCount < 50 { all.insert(pid); p = task(pid)?.parentID; guardCount += 1 }
         }
         let now = Date()
-        for i in data.tasks.indices where all.contains(data.tasks[i].id) && data.tasks[i].archivedAt != nil {
-            data.tasks[i].archivedAt = nil
-            data.tasks[i].unarchivedAt = now
+        batch { data in
+            for i in data.tasks.indices where all.contains(data.tasks[i].id) && data.tasks[i].archivedAt != nil {
+                data.tasks[i].archivedAt = nil
+                data.tasks[i].unarchivedAt = now
+            }
         }
         changed(tasks: false)
     }
@@ -274,6 +289,8 @@ final class AppStore {
     /// views read it many times per frame (rail badge, mini calendar cells, home cards).
     @ObservationIgnored private var plannerCache: (planner: Planner, built: Date)?
     var planner: Planner {
+        // The cached one answers without reading `data`; a view that only asks the planner must still hear of changes.
+        access(keyPath: \.data)
         let now = Date()
         if let c = plannerCache, now.timeIntervalSince(c.built) < 60, Cal.shared.isDate(c.built, inSameDayAs: now) {
             return c.planner
@@ -281,6 +298,18 @@ final class AppStore {
         let p = Planner(data, now: now)
         plannerCache = (p, now)
         return p
+    }
+
+    @ObservationIgnored private var filterCache: (filter: TaskFilter, project: UUID?, built: Date, sets: (matches: Set<UUID>, context: Set<UUID>))?
+    /// What the filter lets through in a project (nil = no filter set). The board asks once per node and connector.
+    func filterSets(in project: UUID?) -> (matches: Set<UUID>, context: Set<UUID>)? {
+        guard taskFilter.isActive else { return nil }
+        access(keyPath: \.data)
+        let now = Date()
+        if let c = filterCache, c.filter == taskFilter, c.project == project, now.timeIntervalSince(c.built) < 60 { return c.sets }
+        let sets = taskFilter.visibleIDs(in: data.tasks.filter { project == nil || $0.projectID == project }, now: now)
+        filterCache = (taskFilter, project, now, sets)
+        return sets
     }
 
     func task(_ id: UUID?) -> TaskItem? {
@@ -312,7 +341,7 @@ final class AppStore {
         saveTask?.cancel()
         let snapshot = data
         Self.saveQueue.sync { Self.write(snapshot) }
-        reloadWidgets(now: true)
+        if widgetsChanged() || widgetTask != nil { reloadWidgets(now: true) }
     }
 
     /// Encoding and writing (~160 KB of JSON) off the main thread, in order, so typing never stutters.
@@ -320,15 +349,46 @@ final class AppStore {
         guard !isPreview, !savingBlocked else { return }
         let snapshot = data
         Self.saveQueue.async { Self.write(snapshot) }
-        if widgetsStale { widgetsStale = false; reloadWidgets(now: false) }
+        if widgetsStale { widgetsStale = false; if widgetsChanged() { reloadWidgets(now: false) } }
     }
 
     @ObservationIgnored private var widgetsStale = false
+
+    /// What the widgets draw from. Reloading them starts another process that reads the whole data file,
+    /// so typing in a note or moving a node must not do it.
+    private struct WidgetState: Equatable {
+        var tasks: [TaskItem], dependencies: [Dependency], people: [Person], shopping: [ShoppingItem], events: [CalendarEvent]
+        init(_ d: AppData) {
+            tasks = d.tasks
+            for i in tasks.indices {
+                tasks[i].position = Point(x: 0, y: 0)
+                tasks[i].googleEventID = nil; tasks[i].exportedFingerprint = nil
+            }
+            dependencies = d.dependencies; people = d.people; shopping = d.shopping; events = d.events
+        }
+    }
+    @ObservationIgnored private var widgetState: WidgetState?
+    /// Compares with what was there at the last call.
+    private func widgetsChanged() -> Bool {
+        let s = WidgetState(data)
+        defer { widgetState = s }
+        return s != widgetState
+    }
     private static let saveQueue = DispatchQueue(label: "de.orgize.save", qos: .utility)
+
+    /// Only touched on `saveQueue`.
+    nonisolated(unsafe) private static var lastWritten: Data?
 
     nonisolated private static func write(_ snapshot: AppData) {
         var problem: String?
-        do { try DataFile.save(snapshot) } catch {
+        do {
+            let bytes = try DataFile.encode(snapshot)
+            // Back to what is on disk already (undone, the same value set again): spare the SSD.
+            if bytes != lastWritten || !FileManager.default.fileExists(atPath: DataFile.url.path) {
+                try DataFile.write(bytes)
+                lastWritten = bytes
+            }
+        } catch {
             NSLog("orguys: save failed: \(error)")
             problem = error.localizedDescription
         }
@@ -402,6 +462,7 @@ final class AppStore {
             d.dependencies = snapshot.dependencies
             d.groups = snapshot.groups
             d.presets = snapshot.presets
+            d.templates = snapshot.templates
             d.projects = snapshot.projects
             d.people = snapshot.people
         }
@@ -486,16 +547,12 @@ final class AppStore {
 
     /// Finishing a task also ticks off all its subtasks (every level below it).
     private func completeSubtasks(of id: UUID) {
-        var parents: Set<UUID> = [id]
-        var queue = [id]
-        while let p = queue.popLast() {
-            for j in data.tasks.indices where data.tasks[j].parentID == p && !parents.contains(data.tasks[j].id) {
-                parents.insert(data.tasks[j].id)
-                queue.append(data.tasks[j].id)
-                if data.tasks[j].status != .done {
-                    data.tasks[j].status = .done
-                    data.tasks[j].completedAt = Date()
-                }
+        let below = withDescendants([id]).subtracting([id])
+        guard !below.isEmpty else { return }
+        batch { data in
+            for j in data.tasks.indices where below.contains(data.tasks[j].id) && data.tasks[j].status != .done {
+                data.tasks[j].status = .done
+                data.tasks[j].completedAt = Date()
             }
         }
     }
@@ -522,9 +579,7 @@ final class AppStore {
 
     func moveMany(_ deltas: [UUID: Point]) {
         checkpoint("Verschieben")
-        for (id, p) in deltas {
-            if let i = data.tasks.firstIndex(where: { $0.id == id }) { data.tasks[i].position = p }
-        }
+        batch { data in for i in data.tasks.indices { if let p = deltas[data.tasks[i].id] { data.tasks[i].position = p } } }
         changed(tasks: false)
     }
 
@@ -532,9 +587,7 @@ final class AppStore {
     func arrange(_ positions: [UUID: Point], name: String) {
         guard !positions.isEmpty else { return }
         checkpoint(name)
-        for i in data.tasks.indices {
-            if let p = positions[data.tasks[i].id] { data.tasks[i].position = p }
-        }
+        batch { data in for i in data.tasks.indices { if let p = positions[data.tasks[i].id] { data.tasks[i].position = p } } }
         changed(tasks: false)
     }
 
@@ -544,7 +597,7 @@ final class AppStore {
 
     func setFocus(_ id: UUID?) {
         checkpoint("Fokus setzen")
-        for i in data.tasks.indices { data.tasks[i].isFocus = data.tasks[i].id == id }
+        batch { data in for i in data.tasks.indices { data.tasks[i].isFocus = data.tasks[i].id == id } }
         changed()
     }
 
@@ -646,6 +699,17 @@ final class AppStore {
         return p.id
     }
 
+    /// A task typed for a project that is not open (Rückblick); lands below the others on its board.
+    func addTask(title: String, toProject pid: UUID) {
+        checkpoint("Aufgabe hinzufügen")
+        let there = data.tasks.filter { $0.projectID == pid && $0.archivedAt == nil }
+        let at = Point(x: there.map(\.position.x).min() ?? 80, y: (there.map(\.position.y).max() ?? -200) + 280)
+        var t = TaskItem(title: title, position: BoardLayout.snap(at), sortIndex: (data.tasks.map(\.sortIndex).max() ?? 0) + 1)
+        t.projectID = pid
+        data.tasks.append(t)
+        changed()
+    }
+
     func renameProject(_ id: UUID, _ name: String) {
         guard let i = data.projects.firstIndex(where: { $0.id == id }) else { return }
         data.projects[i].name = name
@@ -690,7 +754,7 @@ final class AppStore {
     func moveTask(_ id: UUID, toProject pid: UUID) {
         checkpoint("In Projekt verschieben")
         let ids = Set([id] + planner.descendants(of: id).map(\.id))
-        for i in data.tasks.indices where ids.contains(data.tasks[i].id) { data.tasks[i].projectID = pid }
+        batch { data in for i in data.tasks.indices where ids.contains(data.tasks[i].id) { data.tasks[i].projectID = pid } }
         // A moved subtask leaves its old parent if that stays behind.
         if let i = data.tasks.firstIndex(where: { $0.id == id }), let p = task(data.tasks[i].parentID), p.projectID != pid {
             data.tasks[i].parentID = nil
@@ -735,8 +799,11 @@ final class AppStore {
     // MARK: - iPhone inbox (Reminders list "orguys")
 
     func updateReminders(_ mutate: (inout ReminderSettings) -> Void) {
-        mutate(&data.reminders)
-        changed(tasks: false)
+        var r = data.reminders
+        mutate(&r)
+        guard r != data.reminders else { return }
+        data.reminders = r
+        changed(tasks: false, widgets: false)
     }
 
     /// Adds what came in from the phone: tasks into the named project (else the chosen target project),
@@ -788,19 +855,23 @@ final class AppStore {
 
     /// Links steps to ingredients etc. for recipes imported before that existed (once).
     func structureRecipes() {
+        // Nothing to do on nearly every visit of the page.
+        guard data.recipes.contains(where: { ($0.metric ?? 0) < RecipeMetric.version || $0.structured != true }) else { return }
         var any = false
+        var recipes = data.recipes
         // German recipes: metric units right away (translated ones get it during translation).
         // Translated by an older version: metric again from the original lines, German names kept.
-        for i in data.recipes.indices where (data.recipes[i].metric ?? 0) < RecipeMetric.version && data.recipes[i].translatedFrom != nil {
-            data.recipes[i] = RecipeMetric.repairTranslated(data.recipes[i]); data.recipes[i].structured = nil; any = true
+        for i in recipes.indices where (recipes[i].metric ?? 0) < RecipeMetric.version && recipes[i].translatedFrom != nil {
+            recipes[i] = RecipeMetric.repairTranslated(recipes[i]); recipes[i].structured = nil; any = true
         }
-        for i in data.recipes.indices where (data.recipes[i].metric ?? 0) < RecipeMetric.version && data.recipes[i].translatedFrom == nil
-            && (!data.translateRecipes || RecipeTranslator.foreignLanguage(data.recipes[i]) == nil) {
-            data.recipes[i] = RecipeMetric.apply(data.recipes[i]); data.recipes[i].structured = nil; any = true
+        for i in recipes.indices where (recipes[i].metric ?? 0) < RecipeMetric.version && recipes[i].translatedFrom == nil
+            && (!data.translateRecipes || RecipeTranslator.foreignLanguage(recipes[i]) == nil) {
+            recipes[i] = RecipeMetric.apply(recipes[i]); recipes[i].structured = nil; any = true
         }
-        for i in data.recipes.indices where data.recipes[i].structured != true {
-            data.recipes[i] = RecipeStructure.apply(data.recipes[i]); any = true
+        for i in recipes.indices where recipes[i].structured != true {
+            recipes[i] = RecipeStructure.apply(recipes[i]); any = true
         }
+        if any { data.recipes = recipes }
         if any { changed(tasks: false) }
     }
 
@@ -976,7 +1047,7 @@ final class AppStore {
     func removePerson(_ id: UUID) {
         checkpoint("Person entfernen")
         data.people.removeAll { $0.id == id }
-        for i in data.tasks.indices { data.tasks[i].people.removeAll { $0 == id } }
+        batch { data in for i in data.tasks.indices { data.tasks[i].people.removeAll { $0 == id } } }
         changed()
     }
 
@@ -1029,8 +1100,11 @@ final class AppStore {
     // MARK: - Settings & calendar data
 
     func updateCalendar(_ mutate: (inout CalendarSettings) -> Void) {
-        mutate(&data.calendar)
-        changed(tasks: false)
+        var c = data.calendar
+        mutate(&c)
+        guard c != data.calendar else { return }
+        data.calendar = c
+        changed(tasks: false, widgets: false)
     }
 
     /// Shows or hides calendar events in the Gantt chart (only events picked here appear there).
@@ -1041,20 +1115,28 @@ final class AppStore {
     }
 
     func updateMacCalendars(_ mutate: (inout MacCalendarSettings) -> Void) {
-        mutate(&data.macCalendars)
-        changed(tasks: false)
+        var m = data.macCalendars
+        mutate(&m)
+        guard m != data.macCalendars else { return }
+        data.macCalendars = m
+        changed(tasks: false, widgets: false)
     }
 
     /// Replaces the events of one source: Google (default) or the macOS calendars (ids start with "ek:").
     func setEvents(_ events: [CalendarEvent], fromMac: Bool = false) {
         let keep = data.events.filter { $0.id.hasPrefix(MacCalendarSettings.idPrefix) != fromMac }
-        setEvents(keep + events)
+        // Always the same order, or two sources would look changed after every sync.
+        setEvents(fromMac ? keep + events : events + keep)
     }
 
     func setEvents(_ events: [CalendarEvent]) {
-        data.events = events
+        var d = data
+        d.events = events
         // Tasks pasted from events follow them (date moved in Google → task and Gantt bar move too).
-        let moved = data.followLinkedEvents()
+        let moved = d.followLinkedEvents()
+        // Most syncs bring back exactly what is already here: nothing to redraw, save or tell the widgets.
+        guard moved || events != data.events else { return }
+        data = d
         changed(tasks: moved)
     }
 
@@ -1128,9 +1210,8 @@ final class AppStore {
     /// Writes calendar bookkeeping for a task without triggering another export.
     func markExported(_ id: UUID, eventID: String?, fingerprint: String?) {
         guard let i = data.tasks.firstIndex(where: { $0.id == id }) else { return }
-        data.tasks[i].googleEventID = eventID
-        data.tasks[i].exportedFingerprint = fingerprint
-        changed(tasks: false)
+        batch { $0.tasks[i].googleEventID = eventID; $0.tasks[i].exportedFingerprint = fingerprint }
+        changed(tasks: false, widgets: false)
     }
 
 
@@ -1170,7 +1251,7 @@ final class AppStore {
         return data.notes
             .filter { n in
                 (notesTag.map { n.has(tag: $0) } ?? true)
-                    && (q.isEmpty || n.body.lowercased().contains(q) || (n.tags ?? []).contains { $0.lowercased().contains(q) })
+                    && (q.isEmpty || AppLock.shared.hides(n) ? q.isEmpty || n.title.lowercased().contains(q) : n.body.lowercased().contains(q) || (n.tags ?? []).contains { $0.lowercased().contains(q) })
             }
             .sorted { a, b in
                 if a.isPinned != b.isPinned { return a.isPinned }
@@ -1234,9 +1315,18 @@ final class AppStore {
         changed(tasks: false)
     }
 
+    /// The home page asks for several notes on every redraw; the text rarely changed since.
+    @ObservationIgnored private var analysisCache: [UUID: (body: String, people: [String], day: Date, result: NoteAnalysis)] = [:]
+
     /// Open suggestions for a note (already handled ones and products on the list are filtered out).
     func suggestions(for note: Note, extra: NoteAnalysis? = nil) -> NoteAnalysis {
-        var a = NoteAnalyzer.analyze(note.body, knownPeople: data.people.map(\.name))
+        let people = data.people.map(\.name), today = Cal.day(Date())
+        var a: NoteAnalysis
+        if let c = analysisCache[note.id], c.body == note.body, c.people == people, c.day == today { a = c.result } else {
+            a = NoteAnalyzer.analyze(note.body, knownPeople: people)
+            if analysisCache.count > 50 { analysisCache = [:] }
+            analysisCache[note.id] = (note.body, people, today, a)
+        }
         if let extra {
             for t in extra.tasks where !a.tasks.contains(where: { $0.key == t.key }) { a.tasks.append(t) }
             for p in extra.products where !a.products.contains(where: { $0.key == p.key }) { a.products.append(p) }
@@ -1589,7 +1679,7 @@ extension AppStore {
         checkpoint("Gruppieren")
         let g = TaskGroup(name: name)
         data.groups.append(g)
-        for i in data.tasks.indices where ids.contains(data.tasks[i].id) { data.tasks[i].groupID = g.id }
+        batch { data in for i in data.tasks.indices where ids.contains(data.tasks[i].id) { data.tasks[i].groupID = g.id } }
         pruneGroups()
         changed()
         return g.id
@@ -1597,7 +1687,7 @@ extension AppStore {
 
     func ungroup(_ ids: Set<UUID>) {
         checkpoint("Gruppierung lösen")
-        for i in data.tasks.indices where ids.contains(data.tasks[i].id) { data.tasks[i].groupID = nil }
+        batch { data in for i in data.tasks.indices where ids.contains(data.tasks[i].id) { data.tasks[i].groupID = nil } }
         pruneGroups()
         changed()
     }
@@ -1653,6 +1743,7 @@ extension AppStore {
             var t = TaskItem(title: s.title, notes: s.notes,
                              position: BoardLayout.snap(Point(x: origin.x + s.x, y: origin.y + s.y)),
                              estimateHours: (s.daysMax ?? s.days) * 8, sortIndex: sort)
+            t.summary = s.summary; t.links = s.links
             sort += 1
             t.projectID = activeProjectID
             t.groupID = group.id

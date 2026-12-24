@@ -86,10 +86,14 @@ struct ProjectsPanel: View {
     var body: some View {
         let planner = store.planner
         PanelHeader(title: "Projekte") {
-            Button { let id = store.addProject(); startRename(id) } label: { Image(systemName: "plus") }
-                .buttonStyle(GhostButtonStyle(padding: 6))
+            Menu {
+                Button("Neues Projekt") { let id = store.addProject(); startRename(id) }
+                Button("Aus Vorlage …") { store.sheet = .templates }
+            } label: { Image(systemName: "plus") } primaryAction: { let id = store.addProject(); startRename(id) }
+                .menuStyle(.button).menuIndicator(.hidden)
+                .buttonStyle(GhostButtonStyle(padding: 6)).fixedSize()
                 .foregroundStyle(Theme.mutedText)
-                .help("Neues Projekt").accessibilityLabel("Neues Projekt")
+                .help("Neues Projekt (gedrückt halten: aus Vorlage)").accessibilityLabel("Neues Projekt")
         }
         VStack(alignment: .leading, spacing: Theme.m) {
             SearchField(prompt: "Aufgaben suchen …", text: $search)
@@ -106,6 +110,17 @@ struct ProjectsPanel: View {
                         ForEach(Array(store.data.projects.enumerated()), id: \.element.id) { i, p in
                             projectRow(p, planner: planner).appear(i)
                         }
+                        let due = store.reviewsDue
+                        PanelRow(title: "Rückblick", count: due.isEmpty ? nil : due.count, muted: due.isEmpty) {
+                            Image(systemName: "eye").font(.system(size: 13)).foregroundStyle(due.isEmpty ? Theme.mutedText : Theme.accent)
+                        } action: {
+                            store.sheet = .review((due.isEmpty ? store.data.projects.filter { ($0.reviewDays ?? 7) > 0 } : due).map(\.id))
+                        }
+                        .padding(.top, Theme.m)
+                        .help(due.isEmpty ? "Alle Projekte durchsehen (gerade ist keins dran)" : "Diese Projekte sind wieder dran")
+                        PanelRow(title: "Vorlagen", count: store.data.templates.isEmpty ? nil : store.data.templates.count, muted: true) {
+                            Image(systemName: "square.on.square.dashed").font(.system(size: 13)).foregroundStyle(Theme.mutedText)
+                        } action: { store.sheet = .templates }
                     }
                     .padding(.bottom, Theme.l)
                 }
@@ -224,6 +239,12 @@ struct ProjectsPanel: View {
             }
         }
         GoogleColorMenu(project: p)
+        Menu("Rückblick") {
+            Button("Jetzt durchsehen …") { store.sheet = .review([p.id]) }
+            Divider()
+            ReviewIntervalMenu(project: p)
+        }
+        Button("Als Vorlage sichern …") { store.sheet = .saveTemplate(p.id) }
         Divider()
         Button("Projekt löschen", role: .destructive) { store.deleteProject(p.id) }
     }
@@ -330,10 +351,11 @@ struct NoteRow: View {
     @ViewState private var hover = false
 
     var body: some View {
-        let open = store.openNoteID == note.id
+        let open = store.openNoteID == note.id, hidden = AppLock.shared.hides(note)
         Button { store.openNoteID = note.id; select() } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
+                    if note.isLocked == true { Image(systemName: hidden ? "lock.fill" : "lock.open").font(.system(size: 10)).foregroundStyle(Theme.mutedText).accessibilityLabel("Gesperrt") }
                     if note.isPinned { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Theme.accent) }
                     if note.id == store.data.inboxNoteID {
                         Image(systemName: "tray.and.arrow.down").font(.system(size: 10)).foregroundStyle(Theme.mutedText)
@@ -344,8 +366,8 @@ struct NoteRow: View {
                                                   ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated)))
                         .font(.ui(12)).monospacedDigit().foregroundStyle(Theme.mutedText)
                 }
-                Text(note.preview).font(.ui(13)).foregroundStyle(Theme.mutedText).lineLimit(1)
-                if let tags = note.tags {
+                Text(hidden ? "Gesperrt" : note.preview).font(.ui(13)).foregroundStyle(Theme.mutedText).lineLimit(1)
+                if !hidden, let tags = note.tags {
                     Text(tags.joined(separator: " · ")).font(.ui(11, .medium)).foregroundStyle(Theme.accent.opacity(0.85)).lineLimit(1)
                 }
             }
@@ -359,8 +381,9 @@ struct NoteRow: View {
         .animation(Theme.quick, value: hover)
         .contextMenu {
             Button(note.isPinned ? "Loslösen" : "Anheften") { store.togglePin(note.id) }
-            Button("Als Markdown sichern …") { NoteExport.markdown(note) }
-            Button("Als PDF sichern …") { NoteExport.pdf(note) }
+            Button("Als Markdown sichern …") { store.withNote(note, "die Notiz „\(note.title)“ zu sichern") { NoteExport.markdown($0) } }
+            Button("Als PDF sichern …") { store.withNote(note, "die Notiz „\(note.title)“ zu sichern") { NoteExport.pdf($0) } }
+            Button(note.isLocked == true ? "Sperre aufheben" : "Sperren") { store.setNoteLocked(note.id, note.isLocked != true) }
             Button("Löschen", role: .destructive) { store.deleteNote(note.id) }
                 .keyboardShortcut(.delete, modifiers: [])
         }
@@ -390,6 +413,7 @@ struct RecipesPanel: View {
                     PanelRow(title: "Essensplan", selected: store.showMealPlan && store.openRecipeID == nil) {
                         Image(systemName: "calendar").font(.system(size: 13)).foregroundStyle(Theme.mutedText)
                     } action: { withAnimation(Theme.snappy) { store.openRecipeID = nil; store.showMealPlan = true } }
+                    filterRow("Aus dem Vorrat", "cabinet", nil, .pantry)
                     filterRow("Alle Rezepte", "book", all.count, .all)
                     filterRow("Favoriten", "heart", all.filter(\.isFavorite).count, .favorites)
                     filterRow("Bis 30 Minuten", "timer", all.filter { ($0.minutes ?? 999) <= 30 }.count, .quick)
@@ -489,7 +513,7 @@ struct RecipesPanel: View {
         return noun.trimmingCharacters(in: .punctuationCharacters)
     }
 
-    private func filterRow(_ title: String, _ symbol: String, _ n: Int, _ f: RecipeFilter) -> some View {
+    private func filterRow(_ title: String, _ symbol: String, _ n: Int?, _ f: RecipeFilter) -> some View {
         PanelRow(title: title, count: n, selected: store.recipeFilter == f && store.openRecipeID == nil && !store.showMealPlan) {
             Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(Theme.mutedText)
         } action: {

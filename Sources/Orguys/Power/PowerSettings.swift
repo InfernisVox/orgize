@@ -6,7 +6,6 @@ import OrguysCore
 struct PowerSettings: View {
     private let monitor = EnergyMonitor.shared
     @ViewState private var range = Range.day
-    @ViewState private var hover: Date?
     @ViewState private var showTable = false
 
     enum Range: Hashable {
@@ -16,8 +15,8 @@ struct PowerSettings: View {
     }
 
     // The question is the background, so it gets the accent; time in front is context in grey.
-    private static let backgroundColor = Theme.accent
-    private static let activeColor = Theme.mutedText.opacity(0.55)
+    fileprivate static let backgroundColor = Theme.accent
+    fileprivate static let activeColor = Theme.mutedText.opacity(0.55)
 
     var body: some View {
         let now = monitor.history.samples.last?.end ?? Date()
@@ -45,7 +44,7 @@ struct PowerSettings: View {
                     if measured {
                         HStack(spacing: Theme.l) { key("Hintergrund", Self.backgroundColor); key("Vordergrund", Self.activeColor) }
                     }
-                    chart(slots, measured: measured, start: since, end: now)
+                    PowerChart(slots: slots, measured: measured, start: since, end: now)
                     Button { withAnimation(Theme.snappy) { showTable.toggle() } } label: {
                         Label(showTable ? "Werte ausblenden" : "Werte als Tabelle", systemImage: "tablecells").font(.ui(12.5))
                     }
@@ -67,81 +66,6 @@ struct PowerSettings: View {
                 .padding(.vertical, Theme.m)
             }
         }
-    }
-
-    // MARK: Chart
-
-    private func chart(_ slots: [PowerHistory.Slot], measured: Bool, start: Date, end: Date) -> some View {
-        let picked = hover.flatMap { h in slots.first { $0.start <= h && h < $0.end } }
-        // Columns end 2 pt before the next one: a gap in the surface colour, no outlines.
-        return Chart {
-            ForEach(slots.filter { $0.covered > 0 }) { s in
-                let inset = s.length * 0.1
-                let from = s.start.addingTimeInterval(inset), to = s.end.addingTimeInterval(-inset)
-                if measured {
-                    RectangleMark(xStart: .value("Von", from), xEnd: .value("Bis", to), yStart: .value("mW", 0), yEnd: .value("mW", s.backgroundMW))
-                        .foregroundStyle(Self.backgroundColor).cornerRadius(2)
-                    if s.activeMW > 0 {
-                        RectangleMark(xStart: .value("Von", from), xEnd: .value("Bis", to), yStart: .value("mW", s.backgroundMW), yEnd: .value("mW", s.totalMW))
-                            .foregroundStyle(Self.activeColor).cornerRadius(2)
-                    }
-                } else {
-                    RectangleMark(xStart: .value("Von", from), xEnd: .value("Bis", to), yStart: .value("%", 0), yEnd: .value("%", s.cpuPercent))
-                        .foregroundStyle(Self.backgroundColor).cornerRadius(2)
-                }
-            }
-            if let p = picked {
-                RuleMark(x: .value("Zeit", p.start.addingTimeInterval(p.length / 2)))
-                    .foregroundStyle(Theme.borderStrong).lineStyle(StrokeStyle(lineWidth: 1))
-                    .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) { tip(p, measured: measured) }
-            }
-        }
-        .chartXScale(domain: start...end)
-        .chartYScale(domain: .automatic(includesZero: true))
-        .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 6)) { v in
-                AxisValueLabel {
-                    if let d = v.as(Date.self) {
-                        Text(d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))).font(.ui(11)).foregroundStyle(Theme.mutedText).fixedSize()
-                    }
-                }
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Theme.border)
-                AxisValueLabel().font(.ui(11)).foregroundStyle(Theme.mutedText)
-            }
-        }
-        .chartXSelection(value: $hover)
-        .chartOverlay { proxy in
-            GeometryReader { g in
-                Color.clear.contentShape(Rectangle()).onContinuousHover { phase in
-                    if case .active(let p) = phase, let f = proxy.plotFrame {
-                        hover = proxy.value(atX: p.x - g[f].origin.x)
-                    } else { hover = nil }
-                }
-            }
-        }
-        .frame(height: 210)
-        .accessibilityLabel(measured ? "Leistungsaufnahme im Verlauf" : "CPU-Last im Verlauf")
-    }
-
-    private func tip(_ s: PowerHistory.Slot, measured: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(Self.time(s)).font(.ui(11)).foregroundStyle(Theme.mutedText)
-            if s.covered <= 0 {
-                Text("orguys lief nicht").font(.ui(12))
-            } else if measured {
-                if s.backgroundMW > 0 { Text("Hintergrund \(Self.milliwatts(s.backgroundMW))").font(.ui(12, .medium)) }
-                if s.activeMW > 0 { Text("Vordergrund \(Self.milliwatts(s.activeMW))").font(.ui(12, .medium)) }
-            }
-            if s.covered > 0 { Text("CPU \(Self.percent(s.cpuPercent))").font(.ui(12)) }
-        }
-        .monospacedDigit()
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.fill))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
     }
 
     private func table(_ slots: [PowerHistory.Slot], measured: Bool) -> some View {
@@ -195,8 +119,92 @@ struct PowerSettings: View {
             : v.formatted(.number.precision(.fractionLength(v < 10 ? 1 : 0))) + " mW"
     }
     static func percent(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(v < 10 ? 1 : 0))) + " %" }
-    private static func time(_ s: PowerHistory.Slot) -> String {
+    fileprivate static func time(_ s: PowerHistory.Slot) -> String {
         let f = Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
         return "\(s.start.formatted(f))–\(s.end.formatted(f))"
+    }
+}
+
+/// The columns. Has its own state for the pointer, so moving the mouse redraws the chart only when it reaches
+/// another column, and never the averages above it.
+private struct PowerChart: View {
+    let slots: [PowerHistory.Slot]
+    let measured: Bool
+    let start: Date
+    let end: Date
+    @ViewState private var picked: Date?
+
+    var body: some View {
+        let current = picked.flatMap { id in slots.first { $0.id == id } }
+        // Columns end 2 pt before the next one: a gap in the surface colour, no outlines.
+        return Chart {
+            ForEach(slots.filter { $0.covered > 0 }) { s in
+                let inset = s.length * 0.1
+                let from = s.start.addingTimeInterval(inset), to = s.end.addingTimeInterval(-inset)
+                if measured {
+                    RectangleMark(xStart: .value("Von", from), xEnd: .value("Bis", to), yStart: .value("mW", 0), yEnd: .value("mW", s.backgroundMW))
+                        .foregroundStyle(PowerSettings.backgroundColor).cornerRadius(2)
+                    if s.activeMW > 0 {
+                        RectangleMark(xStart: .value("Von", from), xEnd: .value("Bis", to), yStart: .value("mW", s.backgroundMW), yEnd: .value("mW", s.totalMW))
+                            .foregroundStyle(PowerSettings.activeColor).cornerRadius(2)
+                    }
+                } else {
+                    RectangleMark(xStart: .value("Von", from), xEnd: .value("Bis", to), yStart: .value("%", 0), yEnd: .value("%", s.cpuPercent))
+                        .foregroundStyle(PowerSettings.backgroundColor).cornerRadius(2)
+                }
+            }
+            if let p = current {
+                RuleMark(x: .value("Zeit", p.start.addingTimeInterval(p.length / 2)))
+                    .foregroundStyle(Theme.borderStrong).lineStyle(StrokeStyle(lineWidth: 1))
+                    .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) { tip(p, measured: measured) }
+            }
+        }
+        .chartXScale(domain: start...end)
+        .chartYScale(domain: .automatic(includesZero: true))
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 6)) { v in
+                AxisValueLabel {
+                    if let d = v.as(Date.self) {
+                        Text(d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))).font(.ui(11)).foregroundStyle(Theme.mutedText).fixedSize()
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Theme.border)
+                AxisValueLabel().font(.ui(11)).foregroundStyle(Theme.mutedText)
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { g in
+                Color.clear.contentShape(Rectangle()).onContinuousHover { phase in
+                    if case .active(let p) = phase, let f = proxy.plotFrame {
+                        let at: Date? = proxy.value(atX: p.x - g[f].origin.x)
+                        let id = at.flatMap { d in slots.first { $0.start <= d && d < $0.end }?.id }
+                        if id != picked { picked = id }
+                    } else if picked != nil { picked = nil }
+                }
+            }
+        }
+        .frame(height: 210)
+        .accessibilityLabel(measured ? "Leistungsaufnahme im Verlauf" : "CPU-Last im Verlauf")
+    }
+
+    private func tip(_ s: PowerHistory.Slot, measured: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(PowerSettings.time(s)).font(.ui(11)).foregroundStyle(Theme.mutedText)
+            if s.covered <= 0 {
+                Text("orguys lief nicht").font(.ui(12))
+            } else if measured {
+                if s.backgroundMW > 0 { Text("Hintergrund \(PowerSettings.milliwatts(s.backgroundMW))").font(.ui(12, .medium)) }
+                if s.activeMW > 0 { Text("Vordergrund \(PowerSettings.milliwatts(s.activeMW))").font(.ui(12, .medium)) }
+            }
+            if s.covered > 0 { Text("CPU \(PowerSettings.percent(s.cpuPercent))").font(.ui(12)) }
+        }
+        .monospacedDigit()
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.fill))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
     }
 }

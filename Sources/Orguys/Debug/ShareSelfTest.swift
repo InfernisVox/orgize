@@ -49,7 +49,13 @@ enum ShareSelfTest {
         store.setNetwork(.cookShare, true)
         store.structureRecipes() // step ↔ ingredient links, like the app does at launch
         let share = CookShareSession(store: store)
-        guard let recipe = store.data.recipes.first(where: { !$0.steps.isEmpty }) else { print("no recipe"); exit(1) }
+        var pick = store.data.recipes.first(where: { !$0.steps.isEmpty })
+        // SELFTEST_RECIPE=<part of a title>: share one of the user's own recipes instead of the sample.
+        if let want = ProcessInfo.processInfo.environment["SELFTEST_RECIPE"], let real = DataFile.load(),
+           let r = real.recipes.first(where: { $0.title.localizedCaseInsensitiveContains(want) }) {
+            store.addRecipe(r); pick = r
+        }
+        guard let recipe = pick else { print("no recipe"); exit(1) }
         Task { @MainActor in
             let check = await ShareHTTP.check(server: store.data.share.server!)
             print("CHECK \(check.ok) \(check.message)")

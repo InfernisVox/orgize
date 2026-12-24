@@ -171,3 +171,20 @@ struct CookShareTests {
         #expect(back == leave)
     }
 }
+
+struct SharedOverviewTests {
+    @Test func sharedRecipeCarriesTheMergedListAndItsEnglishNotes() throws {
+        let r = Recipe(title: "P", ingredients: [
+            RecipeIngredient(text: "", amount: 0.5, unit: "TL", name: "Salz", note: "Päckchen"),
+            RecipeIngredient(text: "", amount: 300, unit: "g", name: "Pilze", note: "Päckchen"),
+            RecipeIngredient(text: "", amount: 1, unit: "TL", name: "Salz", note: "Salat"),
+        ], steps: [RecipeStep(text: "Päckchen: Pilze braten."), RecipeStep(text: "Salat: anmachen.")])
+        let s = SharedRecipe(r)
+        #expect(s.overview == [SharedTotal(ings: [0, 2], note: "Päckchen, Salat"), SharedTotal(ings: [1], note: "Päckchen")])
+        #expect(s.translatableTexts.contains("Päckchen, Salat"))
+        let en = s.withEnglish(["Päckchen, Salat": "Parcels, salad"])
+        #expect(en.en?.overview == ["Parcels, salad", "Päckchen"])
+        let back = try JSONDecoder().decode(SharedRecipe.self, from: JSONEncoder().encode(en))
+        #expect(back.overview == s.overview)
+    }
+}

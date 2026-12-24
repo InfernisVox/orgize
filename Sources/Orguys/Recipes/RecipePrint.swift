@@ -77,7 +77,7 @@ enum RecipeExport {
 
         // Page one: header with the photo strip, then the ingredients. Too long a list first drops the strip
         // (its photos move behind the method), then is shrunk.
-        let ingredients = AnyView(PrintIngredientGrid(items: s.ingredients, factor: factor, servings: servings))
+        let ingredients = AnyView(PrintIngredientGrid(items: IngredientTotals.of(s), factor: factor, servings: servings))
         let ingHeight = measure(ingredients, width: content)
         var strip = Array(photos.prefix(3))
         var header = PrintHeader(recipe: r, shared: s, servings: servings, hero: hero, strip: strip, host: host)
@@ -265,7 +265,7 @@ private struct PrintHeader: View {
         if !times.isEmpty { out.append(("clock", times)) }
         var people = ["\(servings) \(servings == 1 ? "Portion" : "Portionen")"]
         if servings != shared.servings { people.append("Original \(shared.servings)") }
-        people.append("\(shared.ingredients.count) Zutaten")
+        people.append("\(IngredientTotals.of(shared).count) Zutaten")
         out.append(("person.2", people))
         if let m = recipe.displayMacros, m.kcal > 0 {
             out.append(("flame", ["\(Int(m.kcal.rounded())) kcal", "\(Int(m.protein.rounded())) g Eiweiß",
@@ -327,14 +327,14 @@ private struct PrintColumnHead: View {
 
 /// Amount in its own little column, then the name and a quiet note.
 private struct PrintIngredientRow: View {
-    let ing: SharedIngredient
+    let ing: IngredientTotal
     let factor: Double
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(RecipeText.amount(ing, factor: factor) ?? "").font(.ui(9.5, .semibold)).monospacedDigit()
+            Text(ing.amountText(factor: factor) ?? "").font(.ui(9.5, .semibold)).monospacedDigit()
                 .frame(width: 50, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
-                Text(ing.name.isEmpty ? ing.text : ing.name).font(.ui(9.5)).fixedSize(horizontal: false, vertical: true)
+                Text(ing.name).font(.ui(9.5)).fixedSize(horizontal: false, vertical: true)
                 if let note = ing.note { Text(note).font(.ui(8)).foregroundStyle(Print.muted).fixedSize(horizontal: false, vertical: true) }
             }
         }
@@ -393,7 +393,7 @@ private struct PrintSectionHead: View {
 
 /// Page one: the ingredients in three columns of the grid, filled top to bottom.
 private struct PrintIngredientGrid: View {
-    let items: [SharedIngredient]
+    let items: [IngredientTotal]
     let factor: Double
     let servings: Int
     var body: some View {

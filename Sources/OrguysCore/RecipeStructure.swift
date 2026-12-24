@@ -91,7 +91,61 @@ public enum RecipeStructure {
         return passiveWords.contains { t.contains($0) }
     }
 
+    /// Part of the recipe an ingredient is listed under: "Päckchen · fest" → "päckchen".
+    static func group(_ ing: RecipeIngredient) -> String? {
+        guard let head = ing.note?.components(separatedBy: " · ").first?.trimmingCharacters(in: .whitespaces).lowercased(),
+              !head.isEmpty else { return nil }
+        return head
+    }
+
+    /// Parts of a recipe (lowercased): what notes start with ("Glasur · …") when a step heading
+    /// ("Glasur: …") or a step ("die Zutaten der Marinade") names it too.
+    public static func parts(notes: [String?], steps: [String]) -> Set<String> {
+        let stepWords = steps.map(words)
+        let headers = Set(steps.compactMap(header))
+        let heads = notes.compactMap { n in n.map { RecipeIngredient(text: "", name: "", note: $0) }.flatMap(group) }
+        return Set(heads).filter { g in headers.contains(g) || stepWords.contains { $0.contains(g) } }
+    }
+
+    /// Heading a step starts with: "Glasur: Zutaten köcheln" → "glasur".
+    static func header(_ text: String) -> String? {
+        guard let colon = text.firstIndex(of: ":") else { return nil }
+        let head = text[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+        return head.isEmpty || head.split(separator: " ").count > 3 ? nil : head
+    }
+
+    static func words(_ text: String) -> [String] {
+        text.lowercased().split(whereSeparator: { !$0.isLetter && $0 != "-" }).map(String.init)
+    }
+
+    /// How a word of the step text names an ingredient word: 2 = as itself ("Pilzen" → "Pilze"),
+    /// 1 = as part of a compound ("Knoblauch" → "Knoblauchzehen", "Kürbis" → "Hokkaidokürbis"), 0 = not.
+    static func match(_ t: String, _ w: String) -> Int {
+        if w.count < 3 { return t == w ? 2 : 0 }  // "Öl" only as a word of its own
+        if t.contains(w) || stem(t) == stem(w) { return 2 }
+        if t.count >= 5, w.hasPrefix(t) { return 1 }
+        if (t.count >= 4 || t == "öl"), w.hasSuffix(t), !genericHeads.contains(t) { return 1 }
+        return 0
+    }
+
+    /// Words that end many ingredient names but in a step mean what was made ("die Sauce", "die Creme").
+    static let genericHeads: Set<String> = ["sauce", "soße", "sosse", "creme", "masse", "teig", "mischung", "wasser",
+                                            "saft", "sirup", "brühe", "fond", "glasur", "füllung", "paste", "pulver"]
+
+    /// Words that point back to something already in the pan or bowl: "zu den Pilzen geben", "add to the onions".
+    static func isReference(_ tokens: [String], at i: Int) -> Bool {
+        let preps: Set<String> = ["zu", "über", "unter", "to", "into", "onto", "over"]
+        let articles: Set<String> = ["den", "dem", "der", "die", "das", "the"]
+        if i >= 1, ["zum", "zur"].contains(tokens[i - 1]) { return true }
+        if i >= 1, preps.contains(tokens[i - 1]) { return true }
+        if i >= 2, preps.contains(tokens[i - 2]), articles.contains(tokens[i - 1]) { return true }
+        return false
+    }
+
     /// Fills states, step ingredients, durations. Keeps what the user edited.
+    /// A step lists only what it works on: ingredients of its own part of the recipe (a step after
+    /// "Glasur:" gets the glaze's cinnamon, not the filling's), each name once, and nothing it only adds
+    /// to ("zu den Pilzen geben" after the mushrooms were fried in an earlier step).
     public static func apply(_ recipe: Recipe) -> Recipe {
         var r = recipe
         for i in r.ingredients.indices where r.ingredients[i].note == nil && r.ingredients[i].edited != true {
@@ -99,23 +153,86 @@ public enum RecipeStructure {
             r.ingredients[i].name = name
             r.ingredients[i].note = note
         }
+        // Parts of the recipe: groups of ingredients that a step heading ("Päckchen:", "Salat:") or a step
+        // ("mit allen Zutaten der Marinade") names.
+        let stepWords = r.steps.map { words($0.text) }
+        let groups = parts(notes: r.ingredients.map(\.note), steps: r.steps.map(\.text))
+        var current: String? = nil
+        var sectionStart: [String: Int] = [:]
         var used = Set<UUID>()
         for s in r.steps.indices {
-            let text = r.steps[s].text.lowercased()
-            let textStems = Set(text.split(whereSeparator: { !$0.isLetter }).map { stem(String($0)) })
+            let tokens = stepWords[s]
+            if let h = header(r.steps[s].text), groups.contains(h) {
+                current = h
+                if sectionStart[h] == nil { sectionStart[h] = s }
+            }
+            // A part the step names ("die Gewürze der Sauce") counts for this step only.
+            let named = groups.filter { tokens.contains($0) }
+            let section = named.count == 1 ? named.first : current
+            for g in named where sectionStart[g] == nil { sectionStart[g] = s }
             if r.steps[s].edited != true || r.steps[s].ingredientIDs == nil {
-                r.steps[s].ingredientIDs = r.ingredients.filter { ing in
-                    searchWords(ing.name).prefix(2).contains { w in text.contains(w) || textStems.contains(stem(w)) }
-                }.map(\.id)
+                // Own part first; another part's ingredient only when this part has none of that name
+                // (the rice paper after the glaze step), so "Zimt" stays the filling's or the glaze's.
+                func inSection(_ ing: RecipeIngredient) -> Bool {
+                    guard let g = group(ing), groups.contains(g), let section else { return true }
+                    return g == section
+                }
+                var hits: [(ing: RecipeIngredient, at: [Int: Int])] = []
+                for ing in r.ingredients {
+                    let keys = ing.name.count < 3 ? [ing.name.lowercased()] : Array(searchWords(ing.name).prefix(2))
+                    var at: [Int: Int] = [:]
+                    for i in tokens.indices {
+                        let m = keys.map { match(tokens[i], $0) }.max() ?? 0
+                        if m > 0 { at[i] = m }
+                    }
+                    if !at.isEmpty { hits.append((ing, at)) }
+                }
+                let ownWords = Set(hits.filter { inSection($0.ing) }.flatMap { $0.at.keys })
+                hits = hits.map { h in (h.ing, inSection(h.ing) ? h.at : h.at.filter { !ownWords.contains($0.key) }) }
+                // A word that names one ingredient as itself is not also part of another's compound
+                // ("Öl zugeben" is the oil, not the sesame oil).
+                let exact = Set(hits.flatMap { h in h.at.filter { $0.value == 2 }.map(\.key) })
+                var picked: [RecipeIngredient] = []
+                for h in hits {
+                    let at = h.at.filter { $0.value == 2 || !exact.contains($0.key) }.map(\.key)
+                    guard !at.isEmpty else { continue }
+                    // Already worked on earlier and here only the thing the rest is added to.
+                    if used.contains(h.ing.id), at.allSatisfy({ isReference(tokens, at: $0) }) { continue }
+                    picked.append(h.ing)
+                }
+                // "Glasur: Zutaten in einem Topf köcheln" means all of that part's ingredients.
+                if let section, tokens.contains(where: { $0 == "zutaten" || $0 == "ingredients" }) {
+                    picked += r.ingredients.filter { group($0) == section && !used.contains($0.id) && !picked.contains($0) }
+                }
+                // Each name once: the one of this part, else one not used yet.
+                func rank(_ i: RecipeIngredient) -> Int {
+                    (section != nil && group(i) == section ? 0 : 2) + (used.contains(i.id) ? 1 : 0)
+                }
+                var best: [String: RecipeIngredient] = [:]
+                for i in picked {
+                    let k = i.name.lowercased()
+                    if let b = best[k], rank(b) <= rank(i) { continue }
+                    best[k] = i
+                }
+                var seen = Set<String>()
+                r.steps[s].ingredientIDs = picked.compactMap { i -> UUID? in
+                    let k = i.name.lowercased()
+                    guard seen.insert(k).inserted else { return nil }
+                    return best[k]?.id
+                }
             }
             used.formUnion(r.steps[s].ingredientIDs ?? [])
             if r.steps[s].minutes == nil { r.steps[s].minutes = minutes(in: r.steps[s].text) }
             if r.steps[s].passive == nil { r.steps[s].passive = isPassive(r.steps[s].text) }
         }
-        // Ingredients no step mentions go to the first step (mise en place).
-        let unused = r.ingredients.map(\.id).filter { !used.contains($0) }
-        if !unused.isEmpty, !r.steps.isEmpty {
-            r.steps[0].ingredientIDs = unused + (r.steps[0].ingredientIDs ?? []).filter { !unused.contains($0) }
+        // Ingredients no step mentions go to the first step of their part (mise en place), else to step 1.
+        for ing in r.ingredients where !used.contains(ing.id) && !r.steps.isEmpty {
+            let s = group(ing).flatMap { sectionStart[$0] } ?? 0
+            var ids = r.steps[s].ingredientIDs ?? []
+            if !ids.contains(where: { id in r.ingredients.first { $0.id == id }?.name.lowercased() == ing.name.lowercased() }) {
+                ids.append(ing.id)
+            }
+            r.steps[s].ingredientIDs = ids
         }
         r.structured = true
         return r

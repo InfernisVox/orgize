@@ -8,7 +8,9 @@ public enum RecipeText {
         var out = [r.title]
         out.append(meta(r, servings: servings, kcal: kcal).joined(separator: " · "))
         out += ["", "ZUTATEN"]
-        out += r.ingredients.map { "• " + line($0, factor: factor) + ($0.note.map { " (\($0))" } ?? "") }
+        out += IngredientTotals.of(r).map { t in
+            "• " + (t.amountText(factor: factor).map { "\($0) " } ?? "") + t.name + (t.note.map { " (\($0))" } ?? "")
+        }
         out += ["", "ZUBEREITUNG"]
         for (i, text) in r.steps.enumerated() {
             let d = r.stepDetails.flatMap { $0.indices.contains(i) ? $0[i] : nil }

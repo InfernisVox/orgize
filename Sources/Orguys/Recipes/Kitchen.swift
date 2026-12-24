@@ -73,15 +73,17 @@ struct IngredientPicker: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(r.ingredients) { ing in
-                        let on = chosen.contains(ing.id)
-                        Button { if on { chosen.remove(ing.id) } else { chosen.insert(ing.id) } } label: {
+                    // Each ingredient once with the whole amount (salt for the filling and the salad = one line).
+                    ForEach(Array(IngredientTotals.of(r).enumerated()), id: \.offset) { _, total in
+                        let ids = Set(total.indices.map { r.ingredients[$0].id })
+                        let on = !ids.isDisjoint(with: chosen)
+                        Button { if on { chosen.subtract(ids) } else { chosen.formUnion(ids) } } label: {
                             HStack(spacing: 10) {
                                 CheckCircle(done: on, size: 18)
-                                Text(ing.name).font(.ui(14))
-                                Text(ing.amount.map { RecipeFormat.amount($0 * factor, unit: ing.unit) } ?? "").font(.ui(13)).foregroundStyle(Theme.mutedText).monospacedDigit()
+                                Text(total.name).font(.ui(14))
+                                Text(total.amountText(factor: factor) ?? "").font(.ui(13)).foregroundStyle(Theme.mutedText).monospacedDigit()
                                 Spacer()
-                                if store.inPantry(ing.name) { Badge(text: "im Vorrat", systemImage: "cabinet") }
+                                if store.inPantry(total.name) { Badge(text: "im Vorrat", systemImage: "cabinet") }
                             }
                             .frame(minHeight: 32).contentShape(Rectangle())
                         }
@@ -90,7 +92,8 @@ struct IngredientPicker: View {
                 }
             }
             .frame(maxHeight: 360)
-            Button(chosen.count == 1 ? "1 Zutat hinzufügen" : "\(chosen.count) Zutaten hinzufügen") {
+            let count = IngredientTotals.of(r).filter { t in t.indices.contains { chosen.contains(r.ingredients[$0].id) } }.count
+            Button(count == 1 ? "1 Zutat hinzufügen" : "\(count) Zutaten hinzufügen") {
                 store.addIngredients(store.scaled(recipe, servings: servings, only: chosen), from: recipe.title)
                 dismiss()
             }

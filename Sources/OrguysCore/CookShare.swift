@@ -94,6 +94,9 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
     /// English version of every text, translated on the Mac. Each friend picks German or English on the page.
     /// nil = German only (older orguys versions, or not asked for).
     public var en: SharedTranslation?
+    /// The ingredient list with each ingredient once (indices into `ingredients`) and what it is for
+    /// ("Päckchen, Glasur"), like orguys shows it. nil from older orguys versions: one line per ingredient.
+    public var overview: [SharedTotal]?
 
     /// Only what cooking together needs: no photo, no source link, no notes, no IDs.
     /// `bullets`: steps as short lines like orguys shows them (off = whole text, „Schritte als ganzer Text“).
@@ -116,6 +119,7 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
                        minutes: s.minutes, passive: s.passive == true ? true : nil,
                        timer: RecipeStructure.timerMinutes(s.text))
         }
+        overview = IngredientTotals.of(self).map { SharedTotal(ings: $0.indices, note: $0.note) }
     }
 
     /// Every text a translation has to cover (title, ingredients, steps and their short lines), each once.
@@ -127,6 +131,7 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
         }
         add(title)
         for i in ingredients { add(i.name); add(i.note); add(i.text) }
+        overview?.forEach { add($0.note) }
         steps.forEach(add)
         stepDetails?.forEach { $0.lines.forEach(add) }
         return out
@@ -144,7 +149,8 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
                                              unit: Self.englishUnit($0.unit, amount: $0.amount))
             },
             steps: steps.map(t),
-            lines: stepDetails?.map { $0.lines.map(t) })
+            lines: stepDetails?.map { $0.lines.map(t) },
+            overview: overview?.map { $0.note.map(t) })
         return r
     }
 
@@ -191,6 +197,15 @@ public struct SharedTranslation: Codable, Hashable, Sendable {
     public var steps: [String]
     /// Short lines per step, like `SharedStep.lines`.
     public var lines: [[String]]?
+    /// What each line of `SharedRecipe.overview` is for, same order.
+    public var overview: [String?]? = nil
+}
+
+/// One line of the shared ingredient list: the ingredients it adds up and what they are for.
+public struct SharedTotal: Codable, Hashable, Sendable {
+    public var ings: [Int]
+    public var note: String?
+    public init(ings: [Int], note: String?) { self.ings = ings; self.note = note }
 }
 
 public enum CookEvent: Equatable, Sendable {

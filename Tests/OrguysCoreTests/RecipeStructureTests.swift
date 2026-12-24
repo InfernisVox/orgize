@@ -34,6 +34,33 @@ struct RecipeStructureTests {
         #expect(t[1].passive && t[1].minutes == 12)
         #expect(t[2].start < t[1].start + t[1].minutes, "the lemon can be pressed while the oven runs")
     }
+
+    @Test func stepsListOnlyWhatTheyWorkOn() {
+        func ing(_ name: String, _ note: String) -> RecipeIngredient { RecipeIngredient(text: "", name: name, note: note) }
+        let pilze = ing("Pilze", "Päckchen"), tofu = ing("Räuchertofu", "Päckchen · fest"), zwiebel = ing("rote Zwiebel", "Päckchen")
+        let knoblauch = ing("Knoblauchzehen", "Päckchen"), thymian = ing("Thymianblätter", "Päckchen · frisch")
+        let salz = ing("Salz", "Päckchen"), zimt = ing("Zimt", "Päckchen"), papier = ing("Reispapier", "Päckchen")
+        let saft = ing("Orangensaft", "Glasur"), zimtGlasur = ing("Zimt", "Glasur")
+        let kartoffeln = ing("kleine Kartoffeln", "Kartoffeln"), oel = ing("Olivenöl", "Kartoffeln"), salzK = ing("Salz", "Kartoffeln")
+        var r = Recipe(title: "Päckchen", ingredients: [pilze, tofu, zwiebel, knoblauch, thymian, salz, zimt, papier, saft, zimtGlasur,
+                                                         kartoffeln, oel, salzK], steps: [
+            RecipeStep(text: "Päckchen: Pilze klein hacken und kräftig anbraten."),
+            RecipeStep(text: "Räuchertofu zerbröseln, Zwiebel klein würfeln und beides zu den Pilzen geben."),
+            RecipeStep(text: "Knoblauch fein würfeln, Thymian dazugeben."),
+            RecipeStep(text: "Mit Salz und Zimt würzen."),
+            RecipeStep(text: "Glasur: Zutaten in einem Topf köcheln lassen."),
+            RecipeStep(text: "Reispapier befeuchten und Füllung darauf geben."),
+            RecipeStep(text: "Kartoffeln: einschneiden, mit 1 EL Öl und Salz einreiben."),
+        ])
+        r = RecipeStructure.apply(r)
+        #expect(r.steps[0].ingredientIDs == [pilze.id], "nothing else lands in step 1")
+        #expect(r.steps[1].ingredientIDs == [tofu.id, zwiebel.id], "the mushrooms are only what the rest goes to")
+        #expect(r.steps[2].ingredientIDs == [knoblauch.id, thymian.id])
+        #expect(r.steps[3].ingredientIDs == [salz.id, zimt.id], "the glaze's cinnamon and the potatoes' salt stay out")
+        #expect(r.steps[4].ingredientIDs == [saft.id, zimtGlasur.id])
+        #expect(r.steps[5].ingredientIDs == [papier.id], "back to the parcels after the glaze step")
+        #expect(r.steps[6].ingredientIDs == [kartoffeln.id, oel.id, salzK.id])
+    }
 }
 
 struct RecipeKeywordTests {
@@ -60,5 +87,29 @@ struct RecipeLaneTests {
         let porkLane = lanes.first { $0.name == "Schweinefleisch" }
         #expect(porkLane?.spans.count == 1 && porkLane?.spans.first?.steps == [0, 1], "two uses in a row merge")
         #expect(lanes.contains { $0.name == "Eier" })
+    }
+}
+
+struct IngredientTotalTests {
+    @Test func sameIngredientIsListedOnceWithWhatItIsFor() {
+        func ing(_ a: Double?, _ u: String?, _ name: String, _ note: String?) -> RecipeIngredient {
+            RecipeIngredient(text: "", amount: a, unit: u, name: name, note: note)
+        }
+        let r = Recipe(title: "P", ingredients: [
+            ing(0.5, "TL", "Salz", "Päckchen"), ing(1, "TL", "Rosmarin", "Päckchen · frisch gehackt"),
+            ing(1.0 / 3, "TL", "Zimt", "Päckchen"), ing(1, "Prise", "Zimt", "Glasur"), ing(1, "EL", "Ahornsirup", "Glasur"),
+            ing(1.0 / 3, "TL", "Salz", "Salat"), ing(1, "TL", "Ahornsirup", "Salat"),
+            ing(2.0 / 3, "TL", "Salz", "Kartoffeln"), ing(2, "TL", "Rosmarin", "Kartoffeln · frisch gehackt"),
+            ing(nil, nil, "Pilze", "Päckchen"),
+        ], steps: [RecipeStep(text: "Päckchen: …"), RecipeStep(text: "Glasur: …"), RecipeStep(text: "Salat: …"),
+                   RecipeStep(text: "Kartoffeln: …")])
+        let t = IngredientTotals.of(r)
+        #expect(t.map(\.name) == ["Salz", "Rosmarin", "Zimt", "Ahornsirup", "Pilze"])
+        #expect(t[0].amountText(factor: 1) == "1 ½ TL" && t[0].note == "Päckchen, Salat, Kartoffeln")
+        #expect(t[0].indices == [0, 5, 7])
+        #expect(t[1].amountText(factor: 1) == "3 TL" && t[1].note == "Päckchen, Kartoffeln · frisch gehackt")
+        #expect(t[2].amountText(factor: 1) == "⅓ TL + 1 Prise" && t[2].note == "Päckchen, Glasur")
+        #expect(t[3].amountText(factor: 2) == "2 EL + 2 TL")
+        #expect(t[4].note == "Päckchen", "a single entry keeps its own note")
     }
 }

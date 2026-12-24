@@ -292,20 +292,24 @@ struct IngredientList: View {
 
     var body: some View {
         let factor = Double(servings) / Double(max(recipe.servings, 1))
+        // Each ingredient once with the whole amount; below it what it is for ("Päckchen, Glasur").
+        let totals = IngredientTotals.of(recipe)
         VStack(alignment: .leading, spacing: compact ? 6 : 0) {
-            ForEach(Array(recipe.ingredients.enumerated()), id: \.element.id) { i, ing in
+            ForEach(Array(totals.enumerated()), id: \.offset) { i, total in
+                let members = total.indices.map { recipe.ingredients[$0] }
+                let ing = members[0]
                 HStack(alignment: .firstTextBaseline, spacing: Theme.m) {
-                    Text(ing.amount.map { RecipeFormat.amount($0 * factor, unit: ing.unit) } ?? "")
+                    Text(total.amountText(factor: factor) ?? "")
                         .font(.ui(compact ? 13 : 14, .medium)).monospacedDigit()
                         .foregroundStyle(Theme.foreground)
                         .frame(width: compact ? 64 : 84, alignment: .trailing)
                         .contentTransition(.numericText())
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(ing.name).font(.ui(compact ? 13 : 15)).foregroundStyle(Theme.foreground.opacity(0.9))
-                        if !compact, let n = ing.note, !n.isEmpty {
+                        Text(total.name).font(.ui(compact ? 13 : 15)).foregroundStyle(Theme.foreground.opacity(0.9))
+                        if !compact, let n = total.note, !n.isEmpty {
                             HStack(spacing: 6) {
                                 Text(n).font(.ui(12.5)).foregroundStyle(Theme.mutedText)
-                                if store.swaps[ing.id] != nil {
+                                if members.contains(where: { store.swaps[$0.id] != nil }) {
                                     Text("nur heute").font(.ui(11, .medium)).foregroundStyle(Theme.accent)
                                         .padding(.horizontal, 6).padding(.vertical, 1)
                                         .background(Capsule().fill(Theme.accentSoft))
@@ -315,12 +319,12 @@ struct IngredientList: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .background(RoundedRectangle(cornerRadius: 5).fill(ing.edited == true ? Theme.accent.opacity(0.07) : .clear).padding(-3))
+                .background(RoundedRectangle(cornerRadius: 5).fill(members.contains { $0.edited == true } ? Theme.accent.opacity(0.07) : .clear).padding(-3))
                 .contentShape(Rectangle())
                 .swapMenu(swappable ? recipe.id : nil, ing)
                 .padding(.vertical, compact ? 0 : 9)
                 .overlay(alignment: .bottom) {
-                    if !compact && i < recipe.ingredients.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) }
+                    if !compact && i < totals.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) }
                 }
             }
         }

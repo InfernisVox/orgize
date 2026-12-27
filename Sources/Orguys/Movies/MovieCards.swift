@@ -66,6 +66,15 @@ struct MovieCard: View {
                                 .accessibilityLabel("Gesehen")
                         }
                     }
+                    .overlay(alignment: .bottomLeading) {
+                        if let t = movie.tags.first {
+                            HStack(spacing: 4) {
+                                TagMark(name: t)
+                                if movie.tags.count > 1 { TagMark(name: "+\(movie.tags.count - 1)", symbol: false).layoutPriority(1) }
+                            }
+                            .padding(7)
+                        }
+                    }
                     .shadow(color: .black.opacity(hover ? 0.55 : 0.25), radius: hover ? 16 : 5, y: hover ? 10 : 3)
                     .scaleEffect(hover ? 1.05 : 1)
                 VStack(alignment: .leading, spacing: 4) {
@@ -89,7 +98,84 @@ struct MovieCard: View {
         .contextMenu {
             Button("Details") { store.sheet = .movie(movie.id) }
             Button(movie.isWatched ? "Zurück auf die Liste" : "Als gesehen markieren") { store.setMovieSeen(movie.id, !movie.isWatched) }
+            Menu("Tags") {
+                ForEach(MovieTags.all(store.data.movies), id: \.name) { t in
+                    Toggle(t.name, isOn: Binding(get: { movie.tags.contains(t.name) },
+                                                 set: { $0 ? store.addMovieTag(movie.id, t.name) : store.removeMovieTag(movie.id, t.name) }))
+                }
+                Button("Neuer Tag …") { store.sheet = .movie(movie.id) }
+            }
             Button("Entfernen", role: .destructive) { store.deleteMovie(movie.id) }
+        }
+    }
+}
+
+/// A tag on top of a picture.
+struct TagMark: View {
+    let name: String
+    var symbol = true
+    var body: some View {
+        HStack(spacing: 4) {
+            if symbol { Image(systemName: "tag.fill").font(.system(size: 8)) }
+            Text(name).font(.ui(11, .semibold)).lineLimit(1)
+        }
+        .foregroundStyle(Theme.accent)
+        .padding(.horizontal, 7).frame(height: 21)
+        .background(Capsule().fill(.black.opacity(0.78)))
+        .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.35)))
+        .accessibilityElement().accessibilityLabel("Tag \(name)")
+    }
+}
+
+/// The tags of a film: remove with ×, add a used one with a click or type a new one.
+struct MovieTagEditor: View {
+    @Environment(AppStore.self) private var store
+    let movie: Movie
+    @ViewState private var text: String?
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        let others = MovieTags.all(store.data.movies).map(\.name).filter { !movie.tags.contains($0) }
+        FlowLayout(spacing: 6) {
+            ForEach(movie.tags, id: \.self) { t in
+                Button { store.removeMovieTag(movie.id, t) } label: {
+                    HStack(spacing: 6) { Text(t); Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).opacity(0.7) }
+                        .modifier(Look(on: true))
+                }
+                .help("Tag entfernen").accessibilityLabel("Tag \(t) entfernen")
+            }
+            ForEach(others, id: \.self) { t in
+                Button { store.addMovieTag(movie.id, t) } label: { HStack(spacing: 5) { Image(systemName: "plus").font(.system(size: 9, weight: .bold)); Text(t) }.modifier(Look(on: false)) }
+                    .help("Tag hinzufügen").accessibilityLabel("Tag \(t) hinzufügen")
+            }
+            if let text {
+                TextField("Neuer Tag", text: Binding(get: { text }, set: { self.text = $0 })).textFieldStyle(.plain).focused($typing)
+                    .frame(width: 120).modifier(Look(on: false))
+                    .onSubmit(add)
+                    .onExitCommand { self.text = nil }
+                    .onChange(of: typing) { _, on in if !on { add() } }
+                    .onAppear { typing = true }
+            } else {
+                Button { text = "" } label: { Label("Neuer Tag", systemImage: "tag").modifier(Look(on: false)) }
+            }
+        }
+        .buttonStyle(.plain)
+        .animation(Theme.snappy, value: movie.tags)
+    }
+
+    private func add() {
+        if let text { store.addMovieTag(movie.id, text) }
+        text = nil
+    }
+
+    private struct Look: ViewModifier {
+        let on: Bool
+        func body(content: Content) -> some View {
+            content.font(.ui(12.5, .medium)).foregroundStyle(on ? Theme.accent : Theme.mutedText)
+                .padding(.horizontal, 10).frame(height: 26)
+                .background(Capsule().fill(on ? Theme.accentSoft : Theme.fill))
+                .overlay(Capsule().strokeBorder(on ? Theme.accent.opacity(0.45) : Theme.border))
+                .contentShape(Capsule())
         }
     }
 }

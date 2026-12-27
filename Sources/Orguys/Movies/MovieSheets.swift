@@ -37,6 +37,7 @@ struct MovieSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(.top, 130)
+            MovieTagEditor(movie: m)
             if let p = m.plot { Text(p).font(.ui(14.5)).lineSpacing(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
             if !m.directors.isEmpty || !m.cast.isEmpty {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Theme.l, verticalSpacing: 6) {

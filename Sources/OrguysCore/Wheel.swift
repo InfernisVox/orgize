@@ -140,7 +140,7 @@ public struct WheelEntry: Identifiable, Hashable, Sendable {
                 e.detail = m.plot ?? ""
                 e.emoji = "🎬"
                 e.group = m.genres.first
-                e.groups = m.genres
+                e.groups = m.tags + m.genres
                 e.minutes = m.minutes
                 e.timeLabel = m.lengthText
                 e.strictTime = true

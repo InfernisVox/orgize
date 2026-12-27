@@ -12,12 +12,13 @@ struct MoviesPage: View {
         Group {
             if store.data.movies.isEmpty { empty }
             else if !q.isEmpty {
-                grid("Suche", store.data.movies.filter { GlobalSearch.score(q, title: $0.title, body: ($0.genres + $0.directors + $0.cast).joined(separator: " ")) != nil })
+                grid("Suche", store.data.movies.filter { GlobalSearch.score(q, title: $0.title, body: ($0.tags + $0.genres + $0.directors + $0.cast).joined(separator: " ")) != nil })
             } else {
                 switch store.movieRoute {
                 case .start: start
                 case .all: grid("Alle Filme", store.data.movies.filter { !$0.isWatched })
                 case .seen: grid("Schon gesehen", store.data.movies.filter(\.isWatched))
+                case .tag(let t): grid(t, store.data.movies.filter { !$0.isWatched && $0.tags.contains(t) })
                 case .genre(let g): grid(g, store.data.movies.filter { !$0.isWatched && $0.genres.contains(g) })
                 }
             }
@@ -108,6 +109,7 @@ private struct MovieHero: View {
             Text("Vorschlag für heute").font(.ui(12.5, .semibold)).foregroundStyle(Theme.accent)
             Text(movie.title).font(.ui(38, .bold)).tracking(-0.8).lineLimit(2).minimumScaleFactor(0.6)
             MovieFacts(movie: movie)
+            if !movie.tags.isEmpty { HStack(spacing: 6) { ForEach(movie.tags.prefix(4), id: \.self) { TagMark(name: $0) } } }
             if let p = movie.plot { Text(p).font(.ui(14.5)).lineSpacing(3).lineLimit(3).foregroundStyle(Theme.foreground.opacity(0.85)) }
             HStack(spacing: Theme.s) {
                 Button(action: open) { Label("Details", systemImage: "info.circle") }.buttonStyle(PrimaryButtonStyle(height: 38))
@@ -163,7 +165,7 @@ private struct MovieRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.m) {
             Button {
-                store.movieRoute = shelf.genre.map { .genre($0) } ?? (shelf.movies.first?.isWatched == true ? .seen : .all)
+                store.movieRoute = shelf.tag.map { .tag($0) } ?? shelf.genre.map { .genre($0) } ?? (shelf.movies.first?.isWatched == true ? .seen : .all)
             } label: {
                 HStack(spacing: 6) {
                     Text(shelf.title).font(.ui(17, .semibold))
@@ -206,7 +208,7 @@ private struct MovieRow: View {
     }
 }
 
-/// Side panel: search in the list, seen films, genres.
+/// Side panel: search in the list, seen films, tags, genres.
 struct MoviesPanel: View {
     @Environment(AppStore.self) private var store
     var body: some View {
@@ -222,6 +224,11 @@ struct MoviesPanel: View {
                 row("Entdecken", "sparkles.tv", nil, .start)
                 row("Alle Filme", "square.grid.2x2", open.count, .all)
                 row("Schon gesehen", "checkmark.circle", store.data.movies.count - open.count, .seen)
+                let tags = MovieTags.all(open)
+                if !tags.isEmpty {
+                    SectionLabel("Tags").padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)
+                    ForEach(tags, id: \.name) { t in row(t.name, "tag", t.count, .tag(t.name)) }
+                }
                 let genres = MovieShelves.genres(open)
                 if !genres.isEmpty {
                     SectionLabel("Genres").padding(.horizontal, 10).padding(.top, Theme.m).padding(.bottom, Theme.xs)

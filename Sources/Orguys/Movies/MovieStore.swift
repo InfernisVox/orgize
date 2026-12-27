@@ -3,7 +3,7 @@ import OrguysCore
 
 /// What the film page shows.
 enum MovieRoute: Hashable {
-    case start, all, seen, genre(String)
+    case start, all, seen, genre(String), tag(String)
 }
 
 extension AppStore {
@@ -54,6 +54,17 @@ extension AppStore {
         checkpoint(seen ? "Als gesehen markieren" : "Zurück auf die Liste", .movies)
         mutate { d in if let i = d.movies.firstIndex(where: { $0.id == id }) { d.movies[i].watchedAt = seen ? Date() : nil } }
         toast = Toast(text: seen ? "Als gesehen markiert" : "Wieder auf der Liste")
+    }
+
+    func addMovieTag(_ id: UUID, _ tag: String) {
+        setMovieTags(id, MovieTags.adding(tag, to: movie(id)?.tags ?? [], known: MovieTags.all(data.movies).map(\.name)))
+    }
+    func removeMovieTag(_ id: UUID, _ tag: String) { setMovieTags(id, MovieTags.removing(tag, from: movie(id)?.tags ?? [])) }
+
+    private func setMovieTags(_ id: UUID, _ tags: [String]) {
+        guard let m = movie(id), m.tags != tags else { return }
+        checkpoint("Tags ändern", .movies)
+        mutate { d in if let i = d.movies.firstIndex(where: { $0.id == id }) { d.movies[i].tags = tags } }
     }
 
     func renameMovie(_ id: UUID, _ title: String) {

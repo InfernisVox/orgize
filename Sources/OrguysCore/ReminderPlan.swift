@@ -102,7 +102,7 @@ public enum GlobalSearch {
             add(.event(e.id), e.title, (e.location ?? "") + " " + (e.details ?? ""), "Termin · " + e.start.formatted(.dateTime.day().month().year().locale(Locale(identifier: "de_DE"))), "calendar", -5)
         }
         for i in d.shopping { add(.shopping(i.id), i.name, "", i.done ? "Gekauft" : "Einkaufsliste", "cart", -10) }
-        for m in d.movies { add(.movie(m.id), m.title, (m.genres + m.directors + m.cast).joined(separator: " "), m.isWatched ? "Gesehener Film" : "Film auf deiner Liste", "film") }
+        for m in d.movies { add(.movie(m.id), m.title, (m.tags + m.genres + m.directors + m.cast).joined(separator: " "), m.isWatched ? "Gesehener Film" : "Film auf deiner Liste", "film") }
         for r in d.receipts where !(hideLocked && d.receiptsLocked) { add(.receipt(r.id), r.merchant, r.note ?? "", "Beleg", "doc.text.viewfinder", -5) }
         return Array(out.sorted { ($0.score, $1.title) > ($1.score, $0.title) }.prefix(limit))
     }

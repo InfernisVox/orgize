@@ -78,4 +78,38 @@ struct MovieTests {
         #expect(old.movies.isEmpty && !old.network.movies)
         #expect(GlobalSearch.run("drama", in: d).map(\.target) == [.movie(d.movies[0].id)])
     }
+
+    @Test func tagsStayTidy() {
+        #expect(MovieTags.name("  #Zu   zweit ") == "Zu zweit")
+        #expect(MovieTags.name(" # ") == nil)
+        #expect(MovieTags.clean(["Zu zweit", "zu zweit", "", "Winter"]) == ["Zu zweit", "Winter"])
+        // Spelled like on the other films, never twice.
+        #expect(MovieTags.adding("zu ZWEIT", to: ["Winter"], known: ["Zu zweit"]) == ["Winter", "Zu zweit"])
+        #expect(MovieTags.adding("winter", to: ["Winter"]) == ["Winter"])
+        #expect(MovieTags.adding("  ", to: ["Winter"]) == ["Winter"])
+        #expect(MovieTags.removing("Winter", from: ["Winter", "Zu zweit"]) == ["Zu zweit"])
+    }
+
+    @Test func tagsGetTheirOwnRowAndSurvive() throws {
+        var a = film("A", 5, ["Drama"], age: 0), b = film("B", 5, ["Horror"], age: 1)
+        let c = film("C", 5, ["Krimi"], age: 2)
+        a.tags = ["Zu zweit"]; b.tags = ["Zu zweit", "Winter"]
+        let rows = MovieShelves.rows([a, b, c])
+        #expect(rows.map(\.title) == ["Meine Liste", "Zu zweit", "Winter"])
+        #expect(rows[1].tag == "Zu zweit" && rows[1].movies.map(\.title) == ["A", "B"])
+        // Every film has it: the row would only repeat the list.
+        #expect(MovieShelves.rows([a, b]).map(\.title) == ["Meine Liste", "Winter"])
+        #expect(MovieTags.all([a, b, c]).map(\.count) == [2, 1])
+
+        var d = AppData(); d.movies = [a, b, c]
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        #expect(try dec.decode(AppData.self, from: DataFile.encode(d)).movies.map(\.tags) == [["Zu zweit"], ["Zu zweit", "Winter"], []])
+        // Films saved before there were tags.
+        let old = #"{"movies":[{"id":"\#(UUID().uuidString)","title":"Alt","genres":["Drama"]}]}"#
+        #expect(try dec.decode(AppData.self, from: Data(old.utf8)).movies.map(\.tags) == [[]])
+        #expect(WheelEntry.entries(.movies, in: d).first { $0.title == "A" }?.groups == ["Zu zweit", "Drama"])
+        #expect(GlobalSearch.run("winter", in: d).map(\.target) == [.movie(b.id)])
+        a.refresh(from: Movie(title: "Neu", genres: ["Komödie"]))
+        #expect(a.tags == ["Zu zweit"] && a.title == "A")
+    }
 }

@@ -11,6 +11,8 @@ public struct Movie: Codable, Hashable, Identifiable, Sendable {
     public var rating: Double?
     /// German names, most important first.
     public var genres: [String]
+    /// Own labels, for example who to watch it with. Change them through `MovieTags`.
+    public var tags: [String] = []
     public var minutes: Int?
     public var plot: String?
     public var directors: [String]
@@ -28,7 +30,7 @@ public struct Movie: Codable, Hashable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, imdbID, title, year, rating, genres, minutes, plot, directors, cast, posterFile, backdropFile, addedAt, watchedAt
+        case id, imdbID, title, year, rating, genres, tags, minutes, plot, directors, cast, posterFile, backdropFile, addedAt, watchedAt
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -38,6 +40,7 @@ public struct Movie: Codable, Hashable, Identifiable, Sendable {
         year = try? c.decodeIfPresent(Int.self, forKey: .year)
         rating = try? c.decodeIfPresent(Double.self, forKey: .rating)
         genres = (try? c.decodeIfPresent([String].self, forKey: .genres)) ?? []
+        tags = MovieTags.clean((try? c.decodeIfPresent([String].self, forKey: .tags)) ?? [])
         minutes = try? c.decodeIfPresent(Int.self, forKey: .minutes)
         plot = try? c.decodeIfPresent(String.self, forKey: .plot)
         directors = (try? c.decodeIfPresent([String].self, forKey: .directors)) ?? []
@@ -59,7 +62,7 @@ public struct Movie: Codable, Hashable, Identifiable, Sendable {
     }
     public var imdbURL: URL? { imdbID.flatMap { URL(string: "https://www.imdb.com/title/\($0)/") } }
 
-    /// Takes over what the catalogue says now; title, dates and pictures stay as they are here.
+    /// Takes over what the catalogue says now; title, tags, dates and pictures stay as they are here.
     public mutating func refresh(from new: Movie) {
         imdbID = new.imdbID ?? imdbID; year = new.year ?? year; rating = new.rating ?? rating
         if !new.genres.isEmpty { genres = new.genres }
@@ -69,13 +72,43 @@ public struct Movie: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// Tags of films: free words, compared without regard to capitals and accents.
+public enum MovieTags {
+    static func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+
+    /// One tidy name; nil if nothing is left.
+    public static func name(_ text: String) -> String? {
+        let t = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#").union(.whitespaces))
+        return t.isEmpty ? nil : String(t.prefix(40))
+    }
+    public static func clean(_ tags: [String]) -> [String] {
+        tags.compactMap(name).reduce(into: []) { out, t in if !out.contains(where: { same($0, t) }) { out.append(t) } }
+    }
+    /// Adds the tag, spelled like it already is on other films.
+    public static func adding(_ text: String, to tags: [String], known: [String] = []) -> [String] {
+        guard let t = name(text) else { return tags }
+        return clean(tags + [known.first { same($0, t) } ?? t])
+    }
+    public static func removing(_ tag: String, from tags: [String]) -> [String] { tags.filter { !same($0, tag) } }
+
+    /// All tags in use, the most frequent first.
+    public static func all(_ m: [Movie]) -> [(name: String, count: Int)] {
+        Dictionary(m.flatMap(\.tags).map { ($0, 1) }, uniquingKeysWith: +)
+            .map { (name: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+}
+
 /// One horizontal row on the film page.
 public struct MovieShelf: Identifiable, Hashable, Sendable {
     public var title: String
     public var movies: [Movie]
     /// Set when the row is a genre, which can be opened on its own.
     public var genre: String?
-    public var id: String { title }
+    /// Set when the row is one of the user's tags.
+    public var tag: String?
+    public var id: String { tag.map { "#" + $0 } ?? title }
 }
 
 public enum MovieSort: String, CaseIterable, Sendable {
@@ -114,12 +147,15 @@ public enum MovieShelves {
         return from[n % from.count]
     }
 
-    /// The list itself, the best ones and a row per genre with at least two films. Extra rows only appear
+    /// The list itself, one row per tag, the best ones and a row per genre with at least two films. Extra rows only appear
     /// when they show a real selection, not the same handful again.
     public static func rows(_ m: [Movie]) -> [MovieShelf] {
         let open = sorted(m.filter { !$0.isWatched }, by: .added)
         var out: [MovieShelf] = []
         if !open.isEmpty { out.append(MovieShelf(title: "Meine Liste", movies: open)) }
+        for t in MovieTags.all(open) where t.count < open.count {
+            out.append(MovieShelf(title: t.name, movies: open.filter { $0.tags.contains(t.name) }, tag: t.name))
+        }
         let best = sorted(open.filter { ($0.rating ?? 0) >= 7.5 }, by: .rating)
         if best.count >= 3, best.count < open.count { out.append(MovieShelf(title: "Top bewertet auf IMDb", movies: Array(best.prefix(20)))) }
         for g in genres(open) where g.count >= 2 && g.count < open.count {

@@ -401,6 +401,18 @@ enum WindowSnapshot {
             ("m-delete", { let n = store.data.movies.count; store.deleteMovie(store.data.movies[0].id); let k = store.data.movies.count; store.undo(); print("CHECK delete", n, k, store.data.movies.count) }),
         ]
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "films" { run(filmSteps); return }
+        // Tags; starts with films that are already in the data folder.
+        func tags() { print("CHECK tags", store.data.movies.map { "\($0.title): \($0.tags)" }) }
+        let tagSteps: [(String, () -> Void)] = [
+            ("t-start", { UserDefaults.standard.set(true, forKey: "shell.panel"); size(1320, 840); tags(); store.section = .movies }),
+            ("t-tag", { store.movieRoute = .tag("Zu zweit") }),
+            ("t-sheet", { store.sheet = store.data.movies.first.map { .movie($0.id) } }),
+            ("t-add", { shootSheet("t-sheet-open"); if let m = store.data.movies.first { store.addMovieTag(m.id, "Winterabend"); store.addMovieTag(m.id, "zu ZWEIT") } }),
+            ("t-remove", { shootSheet("t-sheet-two"); tags(); if let m = store.data.movies.first { store.removeMovieTag(m.id, "Zu zweit") } }),
+            ("t-undo", { shootSheet("t-sheet-removed"); tags(); store.undo(); store.undo() }),
+            ("t-close", { tags(); store.sheet = nil; store.movieRoute = .start }), ("t-wheel", { store.openWheel(.movies) }), ("t-small", { size(980, 620); store.section = .movies }),
+        ]
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "tags" { run(tagSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "wheelflow" { run(flowSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "wheelsmall" { run(smallSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "overview" { run(overviewSteps); return }

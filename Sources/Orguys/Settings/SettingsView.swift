@@ -622,6 +622,8 @@ private struct PrivacySettings: View {
                       "oauth2.googleapis.com und www.googleapis.com. Jede Anfrage wird gegen diese Liste geprüft, andere Ziele sind gesperrt.")
                 point("link", "Rezept-Links nur auf deinen Klick und wenn erlaubt",
                       "Die eingefügte Seite und ihr Foto, sonst nichts. Adressen im lokalen Netz werden nicht geladen.")
+                point("film", "Filmsuche nur, wenn du suchst und es erlaubst",
+                      "Der gesuchte Titel und die IMDb-Nummern der Filme gehen an den offenen Katalog Cinemeta (strem.io), Cover kommen von metahub.space. Was du schon gesehen hast, bleibt auf diesem Mac.")
                 point("iphone", "iPhone über Erinnerungen, ohne eigene Verbindung",
                       "Die Liste „\(store.data.reminders.listName)“ gleicht Apple per iCloud ab. orguys liest sie lokal und baut dafür keine Verbindung auf.")
                 point("person.2.wave.2", "Gemeinsam kochen nur über deinen eigenen Dienst",
@@ -680,7 +682,7 @@ private struct PrivacySettings: View {
 private struct ShortcutSettings: View {
     var body: some View {
         SettingsCard(title: "Tastenkürzel") {
-            row("Start · Projekte · Kalender · Notizen · Rezepte · Einkauf · Belege", "⌘1 … ⌘7")
+            row("Start · Projekte · Kalender · Notizen · Rezepte · Einkauf · Belege · Glücksrad · Filme", "⌘1 … ⌘9")
             row("Einstellungen", "⌘,")
             row("Neue Aufgabe", "⌘N  oder Doppelklick aufs Board")
             row("Subtask der Auswahl", "⇧⌘N")

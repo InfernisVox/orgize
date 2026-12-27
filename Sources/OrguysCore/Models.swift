@@ -362,6 +362,10 @@ public struct AppData: Codable, Sendable {
     public var templates: [ProjectTemplate] = []
     /// Receipts are only shown after Touch ID or the Mac's password.
     public var receiptsLocked = false
+    /// Glücksrad: own lists and what was drawn last.
+    public var wheel = WheelState()
+    /// Film watchlist, seen films included.
+    public var movies: [Movie] = []
 
     public init() {}
 
@@ -369,7 +373,7 @@ public struct AppData: Codable, Sendable {
         case version, tasks, dependencies, people, events, calendar, viewport, showFocusInMenuBar
         case notes, shopping, quickNotes, inboxNoteID, islandEnabled, useAppleIntelligence
         case projects, recipes, reminders, share, island, ganttEventIDs, macCalendars, translateRecipes, colorNames, groups, presets, network, receipts
-        case savedFilters, trashedNotes, notifications, backup, holidayState, mealPlan, pantry, templates, receiptsLocked
+        case savedFilters, trashedNotes, notifications, backup, holidayState, mealPlan, pantry, templates, receiptsLocked, wheel, movies
     }
 
     // Tolerant decoding so new fields never break old data files.
@@ -411,6 +415,8 @@ public struct AppData: Codable, Sendable {
         pantry = (try? c.decodeIfPresent([PantryItem].self, forKey: .pantry)) ?? []
         templates = (try? c.decodeIfPresent([ProjectTemplate].self, forKey: .templates)) ?? []
         receiptsLocked = (try? c.decodeIfPresent(Bool.self, forKey: .receiptsLocked)) ?? false
+        wheel = (try? c.decodeIfPresent(WheelState.self, forKey: .wheel)) ?? WheelState()
+        movies = (try? c.decodeIfPresent([Movie].self, forKey: .movies)) ?? []
         if let n = try? c.decodeIfPresent(NetworkSettings.self, forKey: .network) {
             network = n
         } else {

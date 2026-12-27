@@ -286,6 +286,89 @@ enum WindowSnapshot {
                 for n in ["Umzug in die neue Wohnung organisieren", "Steuer", "Garten", "Portfolio", "Reise"] { _ = store.addProject(name: n) }; store.currentProjectID = nil }),
             ("ov-end", { for k in ["cluster.sidebar", "dock.visible", "dock.height"] { UserDefaults.standard.removeObject(forKey: k) } }),
         ]
+        // Glücksrad: the hub is clicked like a user would; `hub` finds it from the window size.
+        func hub() {
+            guard let v = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 600 })?.contentView else { return }
+            let left: CGFloat = 64 + 232, w = v.bounds.width - left, side: CGFloat = w < 860 ? 264 : 340, h = v.bounds.height - 76
+            let size = max(240, min(w - side - 72, h - 170, 600))
+            click(x: left + 24 + (w - 48 - side - 24) / 2, yFromTop: 76 + 24 + 34 + 16 + (h - 98) / 2 - (16 + 34 + 8 + 16) / 2)
+            print("CHECK hub", size)
+        }
+        let date = store.data.wheel.lists.first?.id ?? UUID()
+        func result() { print("CHECK drawn", store.data.wheel.recent.mapValues(\.count), store.data.wheel.recent[date.uuidString]?.last.map { id in store.wheelList(date)?.items.first { $0.id == id }?.title ?? "?" } ?? "-") }
+        let wheelSteps: [(String, () -> Void)] = [
+            ("w-all", { NSApp.windows.first { $0.isVisible && $0.frame.width > 600 }?.setContentSize(NSSize(width: 1320, height: 840)); store.section = .wheel }),
+            ("w-date", { store.wheelRoute = .wheel(.list(date)) }),
+            ("w-spin1", { hub() }), ("w-spin2", {}), ("w-spin3", {}), ("w-landed", { result() }), ("w-result", { result() }), ("w-calm", {}),
+            ("w-again", { hub() }), ("w-again2", {}), ("w-again3", {}), ("w-again4", {}), ("w-again5", { result() }),
+            ("w-leave", { store.wheelRoute = .all }),
+            ("w-ask", { store.wheelRoute = .wheel(.list(date)) }),
+            ("w-edit", { if let i = store.wheelList(date)?.items.first?.id { store.setWheelItemsDone([i], in: date, true) }; store.wheelRoute = .edit(date) }),
+            ("w-recipes", { store.wheelRoute = .wheel(.recipes) }),
+            ("w-tasks", { store.wheelRoute = .wheel(.tasks) }),
+            ("w-free", { store.wheelRoute = .wheel(.free) }),
+            ("w-free2", { store.addFreeWheelItems("Kino\nSofa\nBar\nSpazieren\nFreunde anrufen") }),
+            ("w-small", { store.wheelRoute = .wheel(.recipes)
+                NSApp.windows.first { $0.isVisible && $0.frame.width > 600 }?.setContentSize(NSSize(width: 980, height: 620)) }),
+            ("w-small2", { store.wheelRoute = .wheel(.list(date)) }),
+            ("w-small-spin", { hub() }), ("w-s2", {}), ("w-s3", {}), ("w-s4", {}), ("w-small-result", { result() }),
+        ]
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "wheel" { run(wheelSteps); return }
+        // The whole way by mouse in a 1320 × 840 window: list, choice, questions, spin, tick off, undo.
+        func size(_ w: CGFloat, _ h: CGFloat) { NSApp.windows.first { $0.isVisible && $0.frame.width > 600 }?.setContentSize(NSSize(width: w, height: h)) }
+        /// The two floating buttons below the list: 0 = help, 1 = spin.
+        func bottom(_ i: Int) {
+            guard let b = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 600 })?.contentView?.bounds else { return }
+            let left = 64 + CGFloat(UserDefaults.standard.bool(forKey: "shell.panel") ? 232 : 0), mid = left + (b.width - left) / 2
+            click(x: mid + (i == 0 ? -150 : 150), yFromTop: b.height - 50)
+        }
+        func state(_ s: WheelSource) { print("CHECK picks", store.wheelPicks[s.key]?.count ?? 0, "sounds", WheelAudio.shared.played.map { "\($0.key) \($0.value)" }.sorted()); result() }
+        let flowSteps: [(String, () -> Void)] = [
+            ("f-start", { UserDefaults.standard.set(true, forKey: "shell.panel"); size(1320, 840); store.section = .wheel }),
+            ("f-list", { store.wheelRoute = .wheel(.list(date)) }),
+            ("f-pick1", { click(x: 700, yFromTop: 310) }), ("f-pick2", { click(x: 700, yFromTop: 392); click(x: 700, yFromTop: 465); state(.list(date)) }),
+            ("f-spin", { bottom(1) }), ("f-spin1", {}), ("f-spin2", {}), ("f-spin3", {}), ("f-spin4", {}), ("f-few", { state(.list(date)) }),
+            ("f-back", { click(x: 337, yFromTop: 148) }), ("f-back2", { state(.list(date)); store.wheelPicks = [:] }),
+            ("f-ask1", { bottom(0) }), ("f-ask2", { click(x: 800, yFromTop: 470) }), ("f-ask3", { click(x: 800, yFromTop: 470) }), ("f-helped", { click(x: 650, yFromTop: 470) }),
+            ("f-helped2", { state(.list(date)); store.wheelPicks = [:] }),
+            ("f-all", { bottom(1) }), ("f-all1", {}), ("f-all2", {}), ("f-all3", {}), ("f-all4", {}), ("f-all5", { state(.list(date)) }),
+            ("f-done", { if let id = store.data.wheel.recent[date.uuidString]?.last { store.finishWheelResult(id, from: .list(date)) } }),
+            ("f-undo", { print("CHECK done", store.wheelList(date)?.items.filter { $0.doneAt != nil }.count ?? -1); store.undo(); print("CHECK undone", store.wheelList(date)?.items.filter { $0.doneAt != nil }.count ?? -1) }),
+        ]
+        let smallSteps: [(String, () -> Void)] = [
+            ("f-free0", { UserDefaults.standard.set(true, forKey: "shell.panel"); size(1320, 840); store.section = .wheel }),
+            ("f-free", { store.wheelRoute = .wheel(.free) }), ("f-free2", { store.addFreeWheelItems("Kino\nSofa\nBar\nSpazieren") }),
+            ("f-small", { size(980, 620); store.wheelRoute = .wheel(.list(date)) }), ("f-small-spin", { bottom(1) }), ("f-small1", {}), ("f-small2", {}), ("f-small3", {}), ("f-small4", {}), ("f-small5", {}),
+        ]
+        func shootSheet(_ name: String) {
+            guard let v = NSApp.windows.compactMap(\.attachedSheet).first?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { print("CHECK no sheet", name); return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+        }
+        // Films with real covers from the catalogue (needs the internet).
+        let filmSteps: [(String, () -> Void)] = [
+            ("m-empty", { UserDefaults.standard.set(true, forKey: "shell.panel"); size(1320, 840); store.section = .movies }),
+            ("m-permission", { store.sheet = .addMovie }), ("m-off", { shootSheet("m-sheet-permission"); store.sheet = nil; store.setNetwork(.movies, true)
+                Task {
+                    let ids = ["tt0795421", "tt15445056", "tt6902676", "tt0111161", "tt0405094", "tt1675434", "tt0133093", "tt0245429", "tt1375666", "tt0110912", "tt0816692", "tt0211915",
+                               "tt2582802", "tt0088763", "tt0109830", "tt5311514", "tt1160419", "tt3783958", "tt0118799", "tt6751668"]
+                    await withTaskGroup(of: Void.self) { g in
+                        for id in ids { g.addTask { if let m = try? await MovieService.details(id) { let p = await MovieService.poster(id); _ = await store.addMovie(m, poster: p) } } }
+                    }
+                    print("CHECK films", store.data.movies.count, "covers", store.data.movies.filter { $0.posterFile != nil }.count)
+                } }), ("m-load", {}), ("m-load2", {}), ("m-load3", {}), ("m-load4", {}),
+            ("m-start", { print("CHECK wide", store.data.movies.filter { $0.backdropFile != nil }.count) }),
+            ("m-genre", { store.movieRoute = .genre("Drama") }), ("m-all", { store.movieRoute = .all }),
+            ("m-seen", { if let m = store.data.movies.first { store.setMovieSeen(m.id, true) }; store.movieRoute = .start }),
+            ("m-detail", { store.sheet = store.data.movies.last.map { .movie($0.id) } }), ("m-detail2", { shootSheet("m-sheet-detail"); store.sheet = nil }),
+            ("m-list", { store.openWheel(.movies) }), ("m-run", { bottom(1) }),
+        ] + (0..<14).map { ("fast-\($0)", {}) } + [("m-landed", { state(.movies) }), ("m-landed2", {}),
+            ("m-small", { size(980, 620) }), ("m-small-start", { store.section = .movies }),
+            ("m-delete", { let n = store.data.movies.count; store.deleteMovie(store.data.movies[0].id); let k = store.data.movies.count; store.undo(); print("CHECK delete", n, k, store.data.movies.count) }),
+        ]
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "films" { run(filmSteps); return }
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "wheelflow" { run(flowSteps); return }
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "wheelsmall" { run(smallSteps); return }
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "overview" { run(overviewSteps); return }
         // Home at several sizes, also scrolled down.
         func homeSize(_ w: CGFloat, _ h: CGFloat) { NSApp.windows.first { $0.isVisible && $0.frame.width > 600 }?.setContentSize(NSSize(width: w, height: h)) }
@@ -435,7 +518,7 @@ enum WindowSnapshot {
             let (name, action) = steps[i]; i += 1
             action()
             print("clipboard count", name, NSPasteboard.general.changeCount, NSPasteboard.general.types?.prefix(3).map(\.rawValue) ?? [])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (name.hasPrefix("fast") ? 0.3 : 1.5)) {
                 if let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }),
                    let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
                     v.cacheDisplay(in: v.bounds, to: rep)

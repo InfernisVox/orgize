@@ -7,6 +7,10 @@ enum MainSheet: Identifiable, Hashable {
     case review([UUID])
     case saveTemplate(UUID)
     case templates
+    /// New Glücksrad list, with entries to start from (one per line).
+    case newWheelList(String)
+    case movie(UUID)
+    case addMovie
     var id: Self { self }
 }
 

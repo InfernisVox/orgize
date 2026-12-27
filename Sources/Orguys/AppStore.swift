@@ -5,10 +5,10 @@ import OrguysCore
 /// Single source of truth for the app. All mutations go through here so that
 /// saving, undo, widget refresh and calendar export stay consistent.
 enum AppSection: String, CaseIterable, Identifiable {
-    case home, projects, calendar, notes, recipes, shopping, receipts, settings
+    case home, projects, calendar, notes, recipes, shopping, receipts, wheel, movies, settings
     var id: String { rawValue }
     /// Sections in the icon rail (settings sits at the bottom of the rail).
-    static let rail: [AppSection] = [.home, .projects, .calendar, .notes, .recipes, .shopping, .receipts]
+    static let rail: [AppSection] = [.home, .projects, .calendar, .notes, .recipes, .shopping, .receipts, .wheel, .movies]
     var label: String {
         switch self {
         case .home: "Start"
@@ -19,6 +19,8 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .recipes: "Rezepte"
         case .shopping: "Einkaufsliste"
         case .receipts: "Belege"
+        case .wheel: "Glücksrad"
+        case .movies: "Filme"
         }
     }
     var symbol: String {
@@ -31,6 +33,8 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .recipes: "fork.knife"
         case .shopping: "cart"
         case .receipts: "doc.text.viewfinder"
+        case .wheel: "dice"
+        case .movies: "popcorn"
         }
     }
     var selectedSymbol: String { symbol }
@@ -102,6 +106,13 @@ final class AppStore {
     /// The dictation dialog; the string is what was already typed into quick-add.
     var voiceTasks: VoiceTasksRequest?
     var section: AppSection = .home
+    var wheelRoute: WheelRoute = .all
+    /// Entries chosen for the wheel, per `WheelSource.key`; none = all. Kept until orguys quits.
+    var wheelPicks: [String: Set<UUID>] = [:]
+    var movieRoute: MovieRoute = .start
+    var movieSearch = ""
+    /// Films whose missing pictures were already asked for since the start.
+    @ObservationIgnored var moviesTried: Set<UUID> = []
     var openNoteID: UUID?
     /// Project shown in "Projekte"; nil = Übersicht (all projects).
     var currentProjectID: UUID?
@@ -163,6 +174,7 @@ final class AppStore {
     init(sample: Bool) {
         data = AppStore.sampleData()
         data.notes = [AppStore.welcomeNote()]
+        data.wheel.seed()
         isPreview = true
     }
 
@@ -224,6 +236,7 @@ final class AppStore {
             }
             UserDefaults.standard.set(true, forKey: "recipes.categorized.v1")
         }
+        data.wheel.seed()
         NetworkPolicy.update(data.network)
         archiveOldTasks()
         // Checked again every hour, so tasks move into the archive while orguys stays open for days.
@@ -438,6 +451,8 @@ final class AppStore {
         static let shopping = UndoScope(rawValue: 8)
         static let receipts = UndoScope(rawValue: 16)
         static let kitchen = UndoScope(rawValue: 32)
+        static let wheel = UndoScope(rawValue: 64)
+        static let movies = UndoScope(rawValue: 128)
     }
 
     /// Records the current state for ⌘Z before a structural change.
@@ -479,6 +494,16 @@ final class AppStore {
         if scope.contains(.shopping) { d.shopping = snapshot.shopping }
         if scope.contains(.receipts) { d.receipts = snapshot.receipts }
         if scope.contains(.kitchen) { d.mealPlan = snapshot.mealPlan; d.pantry = snapshot.pantry }
+        if scope.contains(.wheel) { d.wheel.lists = snapshot.wheel.lists; d.wheel.free = snapshot.wheel.free }
+        if scope.contains(.movies) {
+            // Pictures that arrived after the step stay.
+            let now = Dictionary(d.movies.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            d.movies = snapshot.movies.map { m in
+                var m = m
+                m.posterFile = m.posterFile ?? now[m.id]?.posterFile; m.backdropFile = m.backdropFile ?? now[m.id]?.backdropFile
+                return m
+            }
+        }
         data = d
         if let s = selection, task(s) == nil { selection = nil }
         selectedIDs = selectedIDs.filter { task($0) != nil }
@@ -942,7 +967,7 @@ final class AppStore {
     func deleteRecipe(_ id: UUID) {
         checkpoint("Rezept löschen", .recipes)
         // The photos stay until quitting, so ⌘Z brings the recipe back complete.
-        recipeImagesToRemove.formUnion([recipe(id)?.imageFile].compactMap { $0 } + (recipe(id)?.galleryFiles ?? []))
+        imagesToRemove.formUnion([recipe(id)?.imageFile].compactMap { $0 } + (recipe(id)?.galleryFiles ?? []))
         data.recipes.removeAll { $0.id == id }
         toast = Toast(text: "Rezept gelöscht")
         if openRecipeID == id { openRecipeID = nil }
@@ -1446,11 +1471,12 @@ final class AppStore {
     /// Files of receipts deleted in this run. They stay until quitting, so ⌘Z works, and then go to the
     /// macOS trash (never removed for good by orguys).
     @ObservationIgnored private var receiptFilesToTrash: Set<String> = []
-    @ObservationIgnored private var recipeImagesToRemove: Set<String> = []
+    /// Recipe photos and film covers to delete at quitting, unless something uses them.
+    @ObservationIgnored var imagesToRemove: Set<String> = []
     func trashDeletedReceiptFiles() {
         guard !isPreview else { return }
-        let photos = Set(data.recipes.flatMap { [$0.imageFile].compactMap { $0 } + ($0.galleryFiles ?? []) })
-        for f in recipeImagesToRemove where !photos.contains(f) { RecipeImages.remove(f) }
+        let photos = Set(data.recipes.flatMap { [$0.imageFile].compactMap { $0 } + ($0.galleryFiles ?? []) } + data.movies.flatMap(\.files))
+        for f in imagesToRemove where !photos.contains(f) { RecipeImages.remove(f) }
         let used = Set(data.receipts.map(\.file))
         for f in receiptFilesToTrash where !used.contains(f) {
             try? FileManager.default.trashItem(at: ReceiptFiles.url(f), resultingItemURL: nil)

@@ -67,6 +67,9 @@ struct ContentView: View {
                 case .review(let ids): ReviewSheet(projects: ids) { store.sheet = nil }
                 case .saveTemplate(let id): if let p = store.project(id) { SaveTemplateSheet(project: p) { store.sheet = nil } }
                 case .templates: TemplatesSheet { store.sheet = nil }
+                case .newWheelList(let lines): NewWheelListSheet(lines: lines) { store.sheet = nil }
+                case .movie(let id): MovieSheet(id: id) { store.sheet = nil }
+                case .addMovie: AddMovieSheet { store.sheet = nil }
                 }
             }
             .environment(store).tint(Theme.accent).foregroundStyle(Theme.foreground).preferredColorScheme(.dark)
@@ -99,6 +102,8 @@ struct ContentView: View {
         case .recipes: RecipesView()
         case .shopping: ShoppingView()
         case .receipts: ReceiptsView()
+        case .wheel: WheelPage()
+        case .movies: MoviesPage()
         case .calendar: CalendarPage()
         case .settings: SettingsPage()
         }
@@ -145,6 +150,8 @@ struct ContentView: View {
         case "notes": store.section = .notes
         case "shopping": store.section = .shopping
         case "receipts", "belege": store.section = .receipts
+        case "wheel", "gluecksrad": store.section = .wheel
+        case "movies", "filme": store.section = .movies
         case "recipes": store.section = .recipes
         case "calendar": store.section = .calendar
         case "settings": store.section = .settings
@@ -166,10 +173,13 @@ struct IconRail: View {
     @Environment(AppStore.self) private var store
     @Namespace private var ns
     @ViewState private var hovered: AppSection?
+    /// Nine sections do not fit into the smallest window at full size.
+    @ViewState private var low = false
+    private var side: CGFloat { low ? 38 : 44 }
 
     var body: some View {
-        VStack(spacing: Theme.xs) {
-            Logo().padding(.top, 40).padding(.bottom, Theme.l)
+        VStack(spacing: low ? 2 : Theme.xs) {
+            Logo().padding(.top, 40).padding(.bottom, low ? Theme.s : Theme.l)
             ForEach(AppSection.rail) { s in
                 item(s)
             }
@@ -186,6 +196,7 @@ struct IconRail: View {
         }
         .frame(width: 64)
         .frame(maxHeight: .infinity)
+        .onGeometryChange(for: Bool.self) { $0.size.height < 690 } action: { low = $0 }
         .background(Theme.sidebarSurface)
         .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
         .animation(Theme.snappy, value: store.section)
@@ -195,7 +206,7 @@ struct IconRail: View {
         let on = store.section == s
         return Button { store.section = s } label: {
             RailIcon(symbol: s.symbol, on: on, hover: hovered == s)
-                .frame(width: 44, height: 44)
+                .frame(width: 44, height: side)
                 .background {
                     if on {
                         RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill)
@@ -454,6 +465,14 @@ struct TopBar: View {
                 Label("Rezept", systemImage: "plus")
             }
             .buttonStyle(PrimaryButtonStyle(height: 32))
+        case .movies:
+            HStack(spacing: Theme.s) {
+                if store.data.movies.contains(where: { !$0.isWatched }) {
+                    Button { store.openWheel(.movies) } label: { Label("Was schauen wir?", systemImage: "dice") }
+                        .buttonStyle(OutlineButtonStyle()).help("Das Glücksrad einen Film aussuchen lassen")
+                }
+                Button { store.sheet = .addMovie } label: { Label("Film", systemImage: "plus") }.buttonStyle(PrimaryButtonStyle(height: 32))
+            }
         case .calendar:
             HStack(spacing: Theme.s) {
                 if store.data.calendar.isConnected {

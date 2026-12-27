@@ -8,6 +8,8 @@ public enum NetworkFeature: String, CaseIterable, Codable, Sendable, Identifiabl
     case recipeImport
     /// The user's own relay for „Gemeinsam kochen“, only during a session.
     case cookShare
+    /// The open film catalogue Cinemeta (titles, ratings) and its covers, only for films the user looks up.
+    case movies
 
     public var id: String { rawValue }
 
@@ -16,6 +18,7 @@ public enum NetworkFeature: String, CaseIterable, Codable, Sendable, Identifiabl
         case .googleCalendar: "Google Kalender"
         case .recipeImport: "Rezepte aus Links laden"
         case .cookShare: "Gemeinsam kochen und einkaufen"
+        case .movies: "Filmsuche"
         }
     }
 
@@ -24,6 +27,7 @@ public enum NetworkFeature: String, CaseIterable, Codable, Sendable, Identifiabl
         case .googleCalendar: "Termine lesen und Aufgaben eintragen. Nur oauth2.googleapis.com und www.googleapis.com."
         case .recipeImport: "Nur die Seite, deren Link du einfügst, und ihre Fotos. Nichts im lokalen Netz."
         case .cookShare: "Nur zur Adresse deines eigenen Vercel-Projekts und nur während du ein Rezept oder die Einkaufsliste teilst."
+        case .movies: "Der Titel, den du suchst, und die IMDb-Nummer gefundener Filme gehen an den offenen Filmkatalog Cinemeta (strem.io). Cover kommen von metahub.space."
         }
     }
 
@@ -32,6 +36,7 @@ public enum NetworkFeature: String, CaseIterable, Codable, Sendable, Identifiabl
         case .googleCalendar: "calendar"
         case .recipeImport: "link"
         case .cookShare: "person.2.wave.2"
+        case .movies: "film"
         }
     }
 
@@ -46,6 +51,7 @@ public struct NetworkSettings: Codable, Hashable, Sendable {
     public var googleCalendar = false
     public var recipeImport = false
     public var cookShare = false
+    public var movies = false
 
     public init() {}
 
@@ -55,6 +61,7 @@ public struct NetworkSettings: Codable, Hashable, Sendable {
             case .googleCalendar: googleCalendar
             case .recipeImport: recipeImport
             case .cookShare: cookShare
+            case .movies: movies
             }
         }
         set {
@@ -62,18 +69,20 @@ public struct NetworkSettings: Codable, Hashable, Sendable {
             case .googleCalendar: googleCalendar = newValue
             case .recipeImport: recipeImport = newValue
             case .cookShare: cookShare = newValue
+            case .movies: movies = newValue
             }
         }
     }
 
     public var anyAllowed: Bool { NetworkFeature.allCases.contains { self[$0] } }
 
-    enum CodingKeys: String, CodingKey { case googleCalendar, recipeImport, cookShare }
+    enum CodingKeys: String, CodingKey { case googleCalendar, recipeImport, cookShare, movies }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         googleCalendar = (try? c.decodeIfPresent(Bool.self, forKey: .googleCalendar)) ?? false
         recipeImport = (try? c.decodeIfPresent(Bool.self, forKey: .recipeImport)) ?? false
         cookShare = (try? c.decodeIfPresent(Bool.self, forKey: .cookShare)) ?? false
+        movies = (try? c.decodeIfPresent(Bool.self, forKey: .movies)) ?? false
     }
 }
 

@@ -189,13 +189,13 @@ final class SafeRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable
 /// Recipe photos: downscaled JPEGs in ~/Library/Application Support/Orgize/images.
 enum RecipeImages {
     static var folder: URL { DataFile.folder.appendingPathComponent("images", isDirectory: true) }
-    /// A decoded photo takes about 3 MB; the ones on screen plus some is enough.
-    private static let cache: NSCache<NSString, NSImage> = { let c = NSCache<NSString, NSImage>(); c.countLimit = 40; return c }()
+    /// A decoded photo takes about 3 MB, a film cover 1 MB; the ones on screen plus some is enough.
+    private static let cache: NSCache<NSString, NSImage> = { let c = NSCache<NSString, NSImage>(); c.countLimit = 100; c.totalCostLimit = 160_000_000; return c }()
 
     static func store(_ data: Data, id: UUID) -> String? { store(data, name: id.uuidString) }
 
-    static func store(_ data: Data, name base: String) -> String? {
-        guard let jpeg = safeDownscaled(data, maxSide: 960) else { return nil }
+    static func store(_ data: Data, name base: String, maxSide: Int = 960) -> String? {
+        guard let jpeg = safeDownscaled(data, maxSide: maxSide) else { return nil }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let name = "\(base).jpg"
         do { try jpeg.write(to: folder.appendingPathComponent(name), options: .atomic) } catch { return nil }
@@ -214,7 +214,8 @@ enum RecipeImages {
         guard let file = file.flatMap(safeName) else { return nil }
         if let img = cache.object(forKey: file as NSString) { return img }
         guard let img = NSImage(contentsOf: folder.appendingPathComponent(file)) else { return nil }
-        cache.setObject(img, forKey: file as NSString)
+        let px = img.representations.first.map { $0.pixelsWide * $0.pixelsHigh } ?? 0
+        cache.setObject(img, forKey: file as NSString, cost: px * 4)
         return img
     }
 

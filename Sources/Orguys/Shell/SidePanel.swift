@@ -12,6 +12,8 @@ struct SidePanel: View {
             case .notes: NotesPanel()
             case .recipes: RecipesPanel()
             case .calendar: CalendarPanel()
+            case .wheel: WheelPanel()
+            case .movies: MoviesPanel()
             case .settings: SettingsPanel()
             default: EmptyView()
             }

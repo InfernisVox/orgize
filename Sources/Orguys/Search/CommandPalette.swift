@@ -100,6 +100,7 @@ struct CommandPalette: View {
             c("Neue Notiz", "⌥⌘N", "square.and.pencil") { store.newNote(); store.section = .notes },
             c("Tag planen", "Kalender", "calendar.day.timeline.left") { store.calendarMode = .day; store.calendarDay = Cal.day(Date()); store.section = .calendar },
             c("Essensplan", "Rezepte", "fork.knife.circle") { store.openRecipeID = nil; store.showMealPlan = true; store.section = .recipes },
+            c("Film hinzufügen", "Filme", "popcorn") { store.section = .movies; store.sheet = .addMovie },
             c("Was kann ich kochen?", "Aus dem Vorrat", "cabinet") { store.openRecipeID = nil; store.recipeFilter = .pantry; store.section = .recipes },
             c("Vorrat", "Einkaufsliste", "cabinet") { store.shoppingTab = .pantry; store.section = .shopping },
             c("Kanban zeigen", "Projekte", "rectangle.split.3x1") { store.taskView = .kanban; store.section = .projects },
@@ -114,6 +115,9 @@ struct CommandPalette: View {
         ]
         if let f = store.planner.focus { out.append(c("Fokus-Timer starten", f.title, "timer") { FocusTimer.shared.start(f.id, store: store) }) }
         if store.data.calendar.isConnected { out.append(c("Kalender synchronisieren", "Google", "arrow.triangle.2.circlepath") { Task { await sync.sync() } }) }
+        out += ([.recipes, .movies, .tasks, .free] + store.data.wheel.lists.map { .list($0.id) } as [WheelSource]).map { s in
+            c("Glücksrad: " + store.wheelName(s).name, "Drehen", "dice") { store.openWheel(s) }
+        }
         out += AppSection.allCases.map { s in c(s.label + " öffnen", "Seite", s.symbol) { store.section = s } }
         out += SettingsTab.allCases.map { t in c("Einstellungen: " + t.label, "Seite", t.symbol) { store.settingsTab = t; store.section = .settings } }
         return out
@@ -135,6 +139,7 @@ struct CommandPalette: View {
             }
         case .shopping: store.shoppingTab = .list; store.section = .shopping
         case .receipt: store.section = .receipts
+        case .movie(let id): store.section = .movies; store.sheet = .movie(id)
         }
     }
 }

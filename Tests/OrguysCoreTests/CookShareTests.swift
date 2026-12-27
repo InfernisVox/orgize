@@ -24,7 +24,8 @@ struct CookShareTests {
                                      RecipeIngredient(text: "Pfeffer", name: "Pfeffer")],
                        steps: [RecipeStep(text: "Kochen"), RecipeStep(text: "Mischen")])
         r.steps[0].done = true
-        r.sourceURL = "https://example.com/privat"
+        r.sourceURL = "https://example.com/carbonara"
+        r.remark = "geheime Notiz"; r.imageFile = "bild.jpg"
         let shared = SharedRecipe(r)
         #expect(shared.minutes == 25)
         #expect(shared.steps == ["Kochen", "Mischen"])
@@ -32,7 +33,12 @@ struct CookShareTests {
 
         let json = String(decoding: try JSONEncoder().encode(event), as: UTF8.self)
         #expect(json.contains(#""t":"recipe""#))
-        #expect(!(json.contains("example.com")))
+        #expect(shared.source == "https://example.com/carbonara")
+        #expect(!(json.contains("geheime Notiz")))
+        r.sourceURL = "file:///etc/passwd"
+        #expect(SharedRecipe(r).source == nil)
+        r.sourceURL = nil
+        #expect(SharedRecipe(r).source == nil)
         #expect(!(json.contains("imageFile")))
 
         let keyText = CookShareCrypto.newKey()

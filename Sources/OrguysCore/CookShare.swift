@@ -99,8 +99,10 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
     public var overview: [SharedTotal]?
     /// The parts of the method ("Päckchen", "Glasur", "Salat"), shown as dividers between the steps.
     public var sections: [StepSection]?
+    /// Web page the recipe came from, linked below the title. nil without one or from older orguys versions.
+    public var source: String?
 
-    /// Only what cooking together needs: no photo, no source link, no notes, no IDs.
+    /// Only what cooking together needs: no photo, no notes, no IDs.
     /// `bullets`: steps as short lines like orguys shows them (off = whole text, „Schritte als ganzer Text“).
     public init(_ r: Recipe, bullets: Bool = true) {
         title = r.title
@@ -124,6 +126,7 @@ public struct SharedRecipe: Codable, Hashable, Sendable {
         overview = IngredientTotals.of(self).map { SharedTotal(ings: $0.indices, note: $0.note, condiment: $0.condiment ? true : nil) }
         let parts = RecipeStructure.sections(r)
         sections = parts.isEmpty ? nil : parts
+        source = SafeFile.webURL(r.sourceURL)?.absoluteString
     }
 
     /// Heading of the part step `i` belongs to.

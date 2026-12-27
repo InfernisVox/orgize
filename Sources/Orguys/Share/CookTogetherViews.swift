@@ -295,7 +295,7 @@ struct CookShareSettings: View {
                 point("server.rack", "Der Server sieht nur Datensalat",
                       "Vercel und Upstash speichern verschlüsselte Einträge und Zeitstempel und sehen wie jeder Webserver die IP-Adressen. Nach 24 Stunden oder „Beenden“ wird alles gelöscht.")
                 point("square.and.arrow.up", "Nur was zum Kochen nötig ist",
-                      "Titel, Zutaten, Schritte, Portionen, Haken und der Name, den jemand selbst eingibt. Kein Foto, keine Quelle, keine anderen Daten aus orguys.")
+                      "Titel, Zutaten, Schritte, Portionen, Haken, der Link zum Originalrezept und der Name, den jemand selbst eingibt. Kein Foto, keine anderen Daten aus orguys.")
                 point("network", "Verbindung nur während einer Sitzung",
                       "orguys spricht nur mit der Adresse oben, nur per HTTPS, ohne Weiterleitungen, Cookies oder Cache. Beim Beenden von orguys wird eine laufende Sitzung mit beendet.")
                 point("doc.on.clipboard", "Schlüssel und Passwort in der Zwischenablage",

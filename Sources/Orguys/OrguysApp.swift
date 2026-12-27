@@ -111,9 +111,7 @@ struct OrguysApp: App {
                 .disabled(store.selection == nil)
         }
         CommandGroup(after: .toolbar) {
-            ForEach(Array(AppSection.rail.enumerated()), id: \.element) { i, s in
-                Button(s.label) { store.section = s }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
-            }
+            SectionMenuItems(store: store)
             Divider()
             Button("Zeitplan ein-/ausblenden") { NotificationCenter.default.post(name: .orgizeToggleTimeline, object: nil) }
                 .keyboardShortcut("j")
@@ -198,5 +196,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return AppDelegate.cookShare?.runningSession
         }
         if let running { CookShareSession.endOnQuit(server: running.server, id: running.id) }
+    }
+}
+
+/// ⌘1 … ⌘9 by position: the first icon of the rail is always ⌘1.
+private struct SectionMenuItems: View {
+    let store: AppStore
+    var body: some View {
+        ForEach(Array(store.rail.enumerated()), id: \.offset) { i, s in
+            // Looked up when chosen, in case the menu is still the one from before the icons were moved.
+            Button(s.label) { if store.rail.indices.contains(i) { store.section = store.rail[i] } }
+                .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+        }
     }
 }

@@ -18,6 +18,15 @@ enum WindowSnapshot {
         print("clicked", p, "hit:", v.hitTest(p).map { String(describing: type(of: $0)) } ?? "nil")
     }
 
+    /// One mouse event at a time, for dragging and hovering.
+    static func mouse(_ type: NSEvent.EventType, x: CGFloat, yFromTop: CGFloat) {
+        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 600 }), let v = w.contentView,
+              let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: v.bounds.height - yFromTop), modifierFlags: [],
+                                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+                                         eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { return }
+        if type == .mouseMoved { v.mouseMoved(with: e) } else { w.sendEvent(e) }
+    }
+
     /// Sends a key through the app's event queue like a real key press.
     static func key(_ chars: String, code: UInt16, flags: NSEvent.ModifierFlags = []) {
         guard let w = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 900 }),
@@ -314,6 +323,31 @@ enum WindowSnapshot {
             ("w-small-spin", { hub() }), ("w-s2", {}), ("w-s3", {}), ("w-s4", {}), ("w-small-result", { result() }),
         ]
         if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "wheel" { run(wheelSteps); return }
+        // The icon rail by mouse: names while hovering, dragging an icon, clicking it afterwards.
+        func railState(_ s: String) {
+            func items() -> [NSMenuItem] { NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? [] }
+            let names = Set(AppSection.standardRail.map(\.label))
+            func line() -> String { items().filter { names.contains($0.title) && !$0.keyEquivalent.isEmpty }.map { "\($0.keyEquivalent)=\($0.title)" }.joined(separator: " ") }
+            print("CHECK menu", line())
+            // What AppKit does before it opens a menu.
+            NSApp.mainMenu?.items.compactMap(\.submenu).forEach { $0.delegate?.menuNeedsUpdate?($0) }
+            print("CHECK menu opened", line())
+            print("CHECK rail", s, store.section, store.rail.map(\.rawValue).joined(separator: " "), "| saved:", AppStore.loadRail() == store.rail) }
+        let railSteps: [(String, () -> Void)] = [
+            ("r-start", { UserDefaults.standard.removeObject(forKey: "rail.order"); store.rail = AppStore.loadRail(); UserDefaults.standard.set(true, forKey: "shell.panel")
+                NSApp.windows.first { $0.isVisible && $0.frame.width > 600 }?.setContentSize(NSSize(width: 1320, height: 840)); store.section = .wheel }),
+            ("r-hover", { mouse(.mouseMoved, x: 32, yFromTop: 478) }), ("r-hover-badge", { mouse(.mouseMoved, x: 32, yFromTop: 190) }),
+            ("r-hover-add", { mouse(.mouseMoved, x: 32, yFromTop: 722) }), ("r-leave", { mouse(.mouseMoved, x: 700, yFromTop: 400) }),
+            ("r-drag", { railState("before"); mouse(.leftMouseDown, x: 32, yFromTop: 478) }),
+            ("fast-d1", { mouse(.leftMouseDragged, x: 32, yFromTop: 460) }), ("fast-d2", { mouse(.leftMouseDragged, x: 33, yFromTop: 380) }),
+            ("fast-d3", { mouse(.leftMouseDragged, x: 34, yFromTop: 250) }), ("r-held", { mouse(.leftMouseDragged, x: 34, yFromTop: 200) }),
+            ("fast-drop", { mouse(.leftMouseUp, x: 34, yFromTop: 200) }), ("r-dropped", { railState("dropped") }),
+            ("r-click", { click(x: 32, yFromTop: 142) }), ("r-clicked", { railState("clicked first") }),
+            ("r-key", { key("2", code: 19, flags: .command) }), ("r-key2", { railState("⌘2") }),
+            ("r-small", { NSApp.windows.first { $0.isVisible && $0.frame.width > 600 }?.setContentSize(NSSize(width: 980, height: 620)) }), ("r-small-hover", { mouse(.mouseMoved, x: 32, yFromTop: 300) }),
+            ("r-reset", { store.rail = AppSection.standardRail }), ("r-end", { railState("reset") }),
+        ]
+        if ProcessInfo.processInfo.environment["ORGIZE_SNAPSHOT_STEPS"] == "rail" { run(railSteps); return }
         // The whole way by mouse in a 1320 × 840 window: list, choice, questions, spin, tick off, undo.
         func size(_ w: CGFloat, _ h: CGFloat) { NSApp.windows.first { $0.isVisible && $0.frame.width > 600 }?.setContentSize(NSSize(width: w, height: h)) }
         /// The two floating buttons below the list: 0 = help, 1 = spin.

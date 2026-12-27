@@ -7,8 +7,8 @@ import OrguysCore
 enum AppSection: String, CaseIterable, Identifiable {
     case home, projects, calendar, notes, recipes, shopping, receipts, wheel, movies, settings
     var id: String { rawValue }
-    /// Sections in the icon rail (settings sits at the bottom of the rail).
-    static let rail: [AppSection] = [.home, .projects, .calendar, .notes, .recipes, .shopping, .receipts, .wheel, .movies]
+    /// Sections in the icon rail as delivered (settings sits at the bottom); the user's order is `AppStore.rail`.
+    static let standardRail: [AppSection] = [.home, .projects, .calendar, .notes, .recipes, .shopping, .receipts, .wheel, .movies]
     var label: String {
         switch self {
         case .home: "Start"
@@ -106,6 +106,10 @@ final class AppStore {
     /// The dictation dialog; the string is what was already typed into quick-add.
     var voiceTasks: VoiceTasksRequest?
     var section: AppSection = .home
+    /// Sections in the icon rail in the user's order (drag to change); ⌘1 … ⌘9 follow it.
+    var rail: [AppSection] = AppStore.loadRail() {
+        didSet { UserDefaults.standard.set(rail.map(\.rawValue).joined(separator: " "), forKey: "rail.order") }
+    }
     var wheelRoute: WheelRoute = .all
     /// Entries chosen for the wheel, per `WheelSource.key`; none = all. Kept until orguys quits.
     var wheelPicks: [String: Set<UUID>] = [:]
@@ -1028,6 +1032,15 @@ final class AppStore {
         data.people[i].name = n
         changed(tasks: false)
         return true
+    }
+
+    static func loadRail() -> [AppSection] {
+        RailOrder.merged(saved: (UserDefaults.standard.string(forKey: "rail.order") ?? "").split(separator: " ").map(String.init),
+                         standard: AppSection.standardRail.map(\.rawValue)).compactMap(AppSection.init)
+    }
+
+    func moveSection(_ s: AppSection, to target: Int) {
+        rail = RailOrder.moved(rail.map(\.rawValue), s.rawValue, to: target).compactMap(AppSection.init)
     }
 
     private static func loadFilter() -> TaskFilter {

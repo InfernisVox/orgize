@@ -680,9 +680,10 @@ private struct PrivacySettings: View {
 // MARK: - Tastenkürzel
 
 private struct ShortcutSettings: View {
+    @Environment(AppStore.self) private var store
     var body: some View {
         SettingsCard(title: "Tastenkürzel") {
-            row("Start · Projekte · Kalender · Notizen · Rezepte · Einkauf · Belege · Glücksrad · Filme", "⌘1 … ⌘9")
+            row(store.rail.map(\.label).joined(separator: " · "), "⌘1 … ⌘9")
             row("Einstellungen", "⌘,")
             row("Neue Aufgabe", "⌘N  oder Doppelklick aufs Board")
             row("Subtask der Auswahl", "⇧⌘N")

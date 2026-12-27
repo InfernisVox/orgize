@@ -14,7 +14,8 @@ struct ContentView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            IconRail()
+            // Above the panel and the page: the names of the icons float over them.
+            IconRail().zIndex(1)
             if showPanel && hasPanel {
                 SidePanel()
                     .background(Theme.sidebarSurface)
@@ -167,92 +168,7 @@ extension Notification.Name {
     static let orgizeTogglePanel = Notification.Name("orgize.togglePanel")
 }
 
-// MARK: - Icon rail
-
-struct IconRail: View {
-    @Environment(AppStore.self) private var store
-    @Namespace private var ns
-    @ViewState private var hovered: AppSection?
-    /// Nine sections do not fit into the smallest window at full size.
-    @ViewState private var low = false
-    private var side: CGFloat { low ? 38 : 44 }
-
-    var body: some View {
-        VStack(spacing: low ? 2 : Theme.xs) {
-            Logo().padding(.top, 40).padding(.bottom, low ? Theme.s : Theme.l)
-            ForEach(AppSection.rail) { s in
-                item(s)
-            }
-            Spacer()
-            Button { store.showQuickAdd.toggle() } label: { Image(systemName: "plus") }
-                .buttonStyle(IconButtonStyle(tint: Theme.accent, size: 36))
-                .help("Schnell hinzufügen (⌥ Leertaste)").accessibilityLabel("Schnell hinzufügen")
-            Button { store.voiceTasks = VoiceTasksRequest() } label: { Image(systemName: "mic") }
-                .buttonStyle(IconButtonStyle(tint: Theme.accent, size: 36))
-                .help("Aufgaben diktieren (⇧⌘D)").accessibilityLabel("Aufgaben diktieren")
-            item(.settings)
-                .help("Einstellungen (⌘,)")
-                .padding(.bottom, Theme.m)
-        }
-        .frame(width: 64)
-        .frame(maxHeight: .infinity)
-        .onGeometryChange(for: Bool.self) { $0.size.height < 690 } action: { low = $0 }
-        .background(Theme.sidebarSurface)
-        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
-        .animation(Theme.snappy, value: store.section)
-    }
-
-    private func item(_ s: AppSection) -> some View {
-        let on = store.section == s
-        return Button { store.section = s } label: {
-            RailIcon(symbol: s.symbol, on: on, hover: hovered == s)
-                .frame(width: 44, height: side)
-                .background {
-                    if on {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill)
-                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.border))
-                            .matchedGeometryEffect(id: "rail", in: ns)
-                    }
-                }
-                .overlay(alignment: .leading) {
-                    if on {
-                        Capsule().fill(Theme.accent).frame(width: 3, height: 18)
-                            .shadow(color: Theme.accent.opacity(0.7), radius: 6)
-                            .offset(x: -10)
-                            .matchedGeometryEffect(id: "rail-bar", in: ns)
-                    }
-                }
-                .overlay(alignment: .topTrailing) { badge(s) }
-                .contentShape(Rectangle())
-                .modifier(HoverHighlight(enabled: !on))
-                .onHover { h in
-                    if h { hovered = s } else if hovered == s { hovered = nil }
-                }
-        }
-        .buttonStyle(.plain)
-        .help(AppSection.rail.firstIndex(of: s).map { "\(s.label) (⌘\($0 + 1))" } ?? s.label)
-    }
-
-    @ViewBuilder
-    private func badge(_ s: AppSection) -> some View {
-        let n: Int = switch s {
-        case .projects: store.planner.allConflicts.count
-        case .shopping: store.data.shopping.filter { !$0.done }.count
-        default: 0
-        }
-        if n > 0 {
-            Text("\(n)")
-                .font(.ui(10, .semibold)).monospacedDigit()
-                .foregroundStyle(s == .projects ? Theme.beige : Theme.onAccent)
-                .padding(.horizontal, 4)
-                .frame(minWidth: 16, minHeight: 16)
-                .background(Capsule().fill(s == .projects ? Theme.conflict : Theme.accent))
-                .offset(x: 2, y: -2)
-                .transition(.scale.combined(with: .opacity))
-                .help(s == .projects ? "\(n) Terminkonflikte" : "\(n) offen")
-        }
-    }
-}
+// MARK: - Logo
 
 /// The stroke of the mark in assets/Logo.svg (viewBox 130×130), scaled to `rect`.
 struct LogoGlyph: Shape {
